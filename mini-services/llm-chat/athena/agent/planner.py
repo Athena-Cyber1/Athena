@@ -191,6 +191,17 @@ def _actions(type_tache: str, question: str, niveau: str) -> list[Action]:
     return actions
 
 
+OUTILS_PARALLELES = frozenset({"recherche_fichiers", "recherche_web", "mcp_inventaire"})
+
+
+def _marquer_paralleles(actions: list[Action]) -> list[Action]:
+    """v20261224 — DAG : les outils de lecture indépendants sont parallélisables."""
+    for a in actions:
+        if a.type == "outil" and a.outil in OUTILS_PARALLELES and not a.depend_de:
+            a.parallelisable = True
+    return actions
+
+
 def creer_plan(state: AgentState, skill_force: str | None = None) -> list[Action]:
     """Construit le plan via le registre de skills (fallback : templates historiques).
 
@@ -200,11 +211,11 @@ def creer_plan(state: AgentState, skill_force: str | None = None) -> list[Action
     """
     s = skill_reg.selectionner(state.type_tache, state.but, skill_force=skill_force)
     if s is not None:
-        actions = skill_reg.plan_de(s, state.but, state.complexite)
+        actions = _marquer_paralleles(skill_reg.plan_de(s, state.but, state.complexite))
         state.skill = s.nom
         state.plan = actions
         return actions
-    actions = _actions(state.type_tache, state.but, state.complexite)
+    actions = _marquer_paralleles(_actions(state.type_tache, state.but, state.complexite))
     state.skill = ""
     state.plan = actions
     return actions

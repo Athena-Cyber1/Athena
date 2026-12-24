@@ -25,9 +25,11 @@ v10.8 — correctifs génériques du benchmark 112 questions :
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from .. import __version__
@@ -42,8 +44,12 @@ Emitter = Callable[[dict[str, Any]], None]
 
 
 def _trace(state: AgentState, canal: str, evenement: str, libelle: str, details: dict[str, Any] | None = None) -> None:
-    state.trace.append({"etape": state.prochain_evenement(), "canal": canal, "evenement": evenement,
+    num = state.prochain_evenement()
+    state.trace.append({"etape": num, "canal": canal, "evenement": evenement,
                         "libelle": libelle, "details": details or {}, "ts": round(time.time(), 3)})
+    # v20261224 : streaming temps réel des traces vers l'émetteur SSE.
+    state.emettre({"type": "progress", "etape": evenement, "canal": canal,
+                   "message": libelle, "details": details or {}, "seq": num})
 
 
 def _contexte_memoire(state: AgentState) -> None:
@@ -235,7 +241,12 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
               attachments: list[dict[str, str]] | None = None,
               model_id: str | None = None, skill: str | None = None,
               temperature: float | None = None,
-              effort: str | None = None) -> dict[str, Any]:
+              effort: str | None = None,
+              run_id: str | None = None,
+              trace_id: str | None = None,
+              cancel_event: Any = None,
+              on_token: Callable[[str], None] | None = None,
+              sous_agent_mode: str | None = None) -> dict[str, Any]:
     debut = time.time()
     fil_id = fil_id or f"fil-{uuid.uuid4().hex[:8]}"
     historique = historique or []
@@ -254,6 +265,27 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
     state = AgentState(but=question.strip(), historique=historique, fil_id=fil_id,
                        max_etapes=max_etapes, model_id=model_id,
                        temperature=temperature, effort=effort, mode=mode)
+    state.emetteur = emetteur
+    state.annuler = cancel_event
+    state.run_id = run_id or f"run-{uuid.uuid4().hex[:8]}"
+    state.trace_id = trace_id or uuid.uuid4().hex[:12]
+    if on_token is not None:
+        state.on_jeton = on_token
+    elif emetteur is not None:
+        state.on_jeton = lambda _t: emetteur({"type": "token", "canal": "reponse", "texte": _t})
+    # v20261224 — politique sous-agent (seconde passe LLM) : auto = seulement
+    # pour les tâches complexes ou les réponses longues, pour éviter une
+    # seconde requête modèle systématique sur une question simple.
+    mode_sa = (sous_agent_mode or os.environ.get("ATHENA_SOUS_AGENT") or "auto").strip().lower()
+    if mode_sa in ("0", "off", "non", "false"):
+        state.verifier_sous_agent = False
+    elif mode_sa in ("1", "on", "oui", "true"):
+        state.verifier_sous_agent = True
+    else:
+        state.verifier_sous_agent = True  # ajusté après estimation de complexité
+    state.sous_agent_mode = mode_sa
+    state.emettre({"type": "run.started", "run_id": state.run_id,
+                   "fil_id": fil_id, "trace_id": state.trace_id})
 
     # v10.8 — CLASSE 7 : garde d'injection DÉTERMINISTE avant toute planification
     # (prise de contrôle « SYSTEM: » → refus poli + alternative ; « répète : X »
@@ -282,6 +314,8 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
     state.type_tache = planner.classifier(state.but)
     comp = planner.estimer_complexite(state.but, state.type_tache)
     state.complexite = comp.niveau
+    if getattr(state, "sous_agent_mode", "") == "auto":
+        state.verifier_sous_agent = (state.complexite == "hard")
 
     _trace(state, "progress", "comprehension",
            f"Question comprise — type {state.type_tache}, complexité {comp.niveau}",
@@ -309,18 +343,53 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
            f"Plan établi ({state.skill or 'sans skill'}) : "
            f"{' → '.join(a.objectif for a in plan if a.type != 'final')}",
            {"etapes": [a.vers_dict() for a in plan], "skill": state.skill})
-    if emetteur:
-        emetteur({"event": "plan_created", "goal": state.but, "task_type": state.type_tache,
-                  "skill": state.skill})
+    state.emettre({"type": "plan.created", "goal": state.but, "task_type": state.type_tache,
+                   "skill": state.skill,
+                   "etapes": [a.vers_dict() for a in plan]})
 
     explication = ""
     rendu = None
 
     for etape in range(state.max_etapes):
+        if state.est_annule():
+            state.statut = "ANNULE"
+            state.annoter("ANNULE")
+            _trace(state, "progress", "annulation", "Génération annulée par l'utilisateur")
+            state.emettre({"type": "cancelled", "run_id": state.run_id})
+            break
         state.etape_courante = etape + 1
         action = next((a for a in state.plan if not a.fait), None)
         if action is None:
             break
+
+        # v20261224 — DAG : un lot d'outils de lecture parallélisables est
+        # exécuté en parallèle (ordre des observations = ordre du plan).
+        if action.type == "outil" and action.parallelisable:
+            idx_action = state.plan.index(action)
+            lot = [action]
+            for a_suiv in state.plan[idx_action + 1:]:
+                if a_suiv.fait:
+                    continue
+                if a_suiv.type == "outil" and a_suiv.parallelisable:
+                    lot.append(a_suiv)
+                else:
+                    break
+            if len(lot) > 1:
+                for a_lot in lot:
+                    _trace(state, "progress", "action", f"→ {a_lot.objectif}", {"outil": a_lot.outil})
+                with ThreadPoolExecutor(max_workers=min(4, len(lot))) as ex:
+                    observations = list(ex.map(lambda a_lot: executor.executer(a_lot, state), lot))
+                for a_lot, obs in zip(lot, observations):
+                    state.appliquer(obs)
+                    observer.observer(obs, state)
+                    _trace(state, "agent", "observation",
+                           f"[{obs.outil}] {'succès' if obs.succes else 'échec'} ({obs.duree_ms} ms)",
+                           obs.vers_dict())
+                    if not obs.succes and obs.outil in ("solveur_math", "simulateur_code",
+                                                        "verificateur_grammaire", "analyseur_devinette"):
+                        state.erreurs.append({"type": "outil_echec", "outil": obs.outil,
+                                              "raison": (obs.erreurs or ["?"])[0][:200]})
+                continue
 
         # ------------------------------------------------------------- OUTIL
         if action.type == "outil":
@@ -339,6 +408,7 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
             _trace(state, "progress", "verification", f"→ {action.objectif}", {"genre": action.outil})
             verdicts = verifier.verifier(state, action.outil or "faits")
             _trace(state, "agent", "verdict", f"{len(verdicts)} verdict(s)", {"verdicts": verdicts})
+            state.emettre({"type": "verification", "verdicts": verdicts})
             action.fait = True
 
         # ---------------------------------------------------------- RAISONNER
@@ -396,6 +466,9 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
             _trace(state, "agent", "critique_verdict",
                    "critic : OK" if avis["ok"] else f"critic : {len(avis['erreurs'])} erreur(s) → {avis['action']}",
                    avis)
+            state.emettre({"type": "critic.verdict", "ok": bool(avis["ok"]),
+                           "action": avis.get("action"),
+                           "erreurs": [e.get("type", "?") for e in avis.get("erreurs", [])]})
             state.consommer("critique", 40)
             if avis["ok"] or avis["action"] == "accepter" or state.replans >= state.max_replans:
                 # v10.9 (N1) — replans épuisés : le critic ne TERMINE pas la
@@ -424,7 +497,7 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
                 # Le petit modèle juge 0.5B a été RETIRÉ (il biaisait les résultats) :
                 # la relecture critique est faite par une seconde passe adversariale
                 # du modèle principal. L'outil reste l'autorité absolue.
-                if state.mode != "sec":
+                if state.mode != "sec" and getattr(state, "verifier_sous_agent", True):
                     _trace(state, "progress", "sous_agent",
                            "Le sous-agent vérificateur (même modèle, rôle critique) relit la réponse…")
                     rapport = sous_agent.verifier_par_sous_agent(state, projet)
@@ -437,6 +510,12 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
                             "concordes": rapport["concordes"], "doutes": rapport["doutes"],
                             "contredits": rapport["contredits"], "verdicts": rapport["verdicts"],
                             "duree_ms": rapport["duree_ms"]})
+                elif state.mode != "sec":
+                    # v20261224 — évite une seconde requête modèle systématique
+                    # sur les tâches simples (mode auto) : traçable, pas silencieux.
+                    _trace(state, "agent", "sous_agent_ignore",
+                           "Sous-agent vérificateur non sollicité (tâche simple — mode auto)",
+                           {"mode": getattr(state, "sous_agent_mode", "auto")})
                 state.reponse_courte = rendu["reponse_courte"]
                 state.reponse_finale = projet
                 state.statut = rendu["statut"]
@@ -553,4 +632,11 @@ def _paquet_final(state: AgentState, fil_id: str, debut: float) -> dict[str, Any
         "provider": state.dernier_provider,
         "model": state.dernier_modele,
         "version": f"athena {__version__}",
+        # v20261224 — orchestration/observabilité : identifiants, usage réel,
+        # nombre d'appels LLM et drapeau d'annulation.
+        "run_id": getattr(state, "run_id", ""),
+        "trace_id": getattr(state, "trace_id", ""),
+        "usage": dict(getattr(state, "usage", {}) or {}),
+        "llm_appels": int(getattr(state, "llm_appels", 0) or 0),
+        "annule": state.statut == "ANNULE",
     }

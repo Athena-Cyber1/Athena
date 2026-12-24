@@ -2,6 +2,51 @@
 
 ---
 
+## 2026-12-24 — Orchestration : streaming réel, runs, annulation, une requête = un run (v20261224)
+
+### Pourquoi une requête IA déclenchait plusieurs appels
+- **Front** : `appelerApi` (NDJSON) retombait sur `appelerApiClassique` (2 essais)
+  après toute erreur réseau avant le premier événement, et `relancerSiPromesse`
+  relançait une génération complète après une simple formule de promesse
+  (même en mode manuel). → supprimés / rendus opt-in (`preferences.relanceAuto`).
+- **Moteur** : le sous-agent vérificateur était appelé **systématiquement**
+  (même pour une question simple). → mode `auto` par défaut : uniquement pour les
+  tâches `hard` (`ATHENA_SOUS_AGENT=auto|1|0`). Compteurs `llm_appels` et `usage`
+  exposés dans le paquet final.
+- **Bridge** : cascade retentait encore après un échec ; `/complete` coalesce
+  désormais les requêtes identiques en vol, et `/complete/stream` évite les
+  doubles appels non-stream.
+
+### Nouveautés
+- **Streaming réel de bout en bout** : bridge `POST /complete/stream` (NDJSON de
+  jetons, SSE amont NVIDIA/Pollinations), moteur `POST /chat/stream` (SSE typé :
+  `run.started`, `plan.created`, `progress`, `token`, `verification`,
+  `critic.verdict`, `final`, `cancelled`, `error`), passerelle Next qui relaie
+  le SSE moteur en NDJSON compatible frontend.
+- **Runs asynchrones** : `POST /runs` (202, idempotent par `message_id`),
+  `GET /runs/{id}`, `GET /runs/{id}/events` (SSE reprenable `Last-Event-ID` /
+  `?after=`), `POST /runs/{id}/cancel` (annulation coopérative), persistance
+  SQLite des runs/événements + reprise après redémarrage. Routes Next miroir
+  `/api/runs/*` et `/api/fils/{fil_id}/messages`.
+- **Source de vérité serveur** : `GET /fils/{fil_id}/messages` et mode `delta:true`
+  pour reconstruire l'historique depuis le fil serveur.
+- **Budget de contexte** : `athena/llm/budget.py` compacte avant appel
+  (`ATHENA_CONTEXTE_MAX_TOKENS`, défaut 30 000) en conservant système + tours
+  récents ; info de compaction dans la réponse.
+- **DAG d'outils** : les outils de lecture indépendants (`recherche_fichiers`,
+  `recherche_web`, `mcp_inventaire`) sont marqués parallélisables et exécutés en
+  lot (`ThreadPoolExecutor`, max 4).
+- **Contrat partagé** : `contracts/openapi.yaml` (chat, stream, runs, fils,
+  bridge `/complete`, `/complete/stream`, façade OpenAI `/v1/chat/completions`),
+  erreurs uniformisées `application/problem+json` (`erreur`, `code`, `status`,
+  `trace_id`) et en-têtes `X-Trace-Id` / `X-Athena-Run-Id`.
+- **Bridge** : `/complete/stream`, `/v1/chat/completions`, capacités par modèle
+  dans `GET /modeles` + ETag/304, coalescence des requêtes `/complete`.
+- **Observabilité** : `usage` (prompt/completion/total tokens, durée LLM,
+  provider/modèle) et `llm_appels` dans les réponses finales, journal HUD.
+
+---
+
 ## 2026-12-24 — Audit complet : sécurité, moteur, front, CI (v1.3)
 
 Correctifs issus de l'audit du 24/12 (4 sous-agents : sécurité, moteur Python,

@@ -59,6 +59,13 @@ _SCHEMA = """
     CREATE TABLE IF NOT EXISTS telemetrie_sorties (
         id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, fil_id TEXT, type_tache TEXT,
         classe TEXT, codes TEXT, duree_ms INTEGER, non_reponse TEXT);
+    CREATE TABLE IF NOT EXISTS runs (
+        run_id TEXT PRIMARY KEY, fil_id TEXT, message_id TEXT, statut TEXT,
+        payload TEXT DEFAULT '{}', resultat TEXT, erreur TEXT,
+        cree REAL, maj REAL);
+    CREATE TABLE IF NOT EXISTS run_events (
+        run_id TEXT, seq INTEGER, data TEXT, PRIMARY KEY (run_id, seq));
+    CREATE INDEX IF NOT EXISTS idx_runs_maj ON runs(maj);
 """
 
 
@@ -680,3 +687,99 @@ def entrainer(question: str, reponse_attendue: str, source: str = "api") -> dict
     id_fait = memoriser_fait(f"{question} → {reponse_attendue}", source=f"corpus:{source}",
                              confiance=0.7, verifie=False, scope="general")
     return {"statut": "SUPPORTED", "ajoute": True, "fait_id": id_fait}
+
+
+# ------------------------------------------------------------------ runs / checkpoints (v20261224)
+# Source de vérité serveur des runs : permet la reprise SSE (Last-Event-ID),
+# l'idempotence des envois (message_id) et l'inspection après redémarrage.
+_RUNS_MAX = 500
+
+
+def run_creer(run_id: str, fil_id: str | None, message_id: str | None,
+              payload: dict[str, Any] | None = None, statut: str = "queued") -> None:
+    maintenant = time.time()
+    with _transaction() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO runs (run_id, fil_id, message_id, statut, payload, resultat, erreur, cree, maj) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (run_id, fil_id or "", message_id or "", statut,
+             json.dumps(payload or {}, ensure_ascii=False), None, None, maintenant, maintenant))
+        conn.execute(
+            "DELETE FROM runs WHERE run_id NOT IN (SELECT run_id FROM runs ORDER BY maj DESC LIMIT ?)",
+            (_RUNS_MAX,))
+        conn.execute(
+            "DELETE FROM run_events WHERE run_id NOT IN (SELECT run_id FROM runs)")
+
+
+def run_maj(run_id: str, statut: str | None = None, resultat: dict[str, Any] | None = None,
+            erreur: str | None = None) -> None:
+    with _transaction() as conn:
+        champs = ["maj=?"]
+        vals: list[Any] = [time.time()]
+        if statut is not None:
+            champs.append("statut=?")
+            vals.append(statut)
+        if resultat is not None:
+            champs.append("resultat=?")
+            vals.append(json.dumps(resultat, ensure_ascii=False, default=str))
+        if erreur is not None:
+            champs.append("erreur=?")
+            vals.append(erreur[:2000])
+        vals.append(run_id)
+        conn.execute(f"UPDATE runs SET {', '.join(champs)} WHERE run_id=?", vals)
+
+
+def run_evenement(run_id: str, seq: int, evenement: dict[str, Any]) -> None:
+    with _transaction() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO run_events (run_id, seq, data) VALUES (?,?,?)",
+            (run_id, int(seq), json.dumps(evenement, ensure_ascii=False, default=str)))
+
+
+def run_lire(run_id: str) -> dict[str, Any] | None:
+    with _transaction() as conn:
+        row = conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    for cle in ("payload", "resultat"):
+        try:
+            d[cle] = json.loads(d[cle]) if d.get(cle) else None
+        except Exception:
+            d[cle] = None
+    return d
+
+
+def run_lire_evenements(run_id: str, apres_seq: int = 0) -> list[dict[str, Any]]:
+    with _transaction() as conn:
+        rows = conn.execute(
+            "SELECT seq, data FROM run_events WHERE run_id=? AND seq>? ORDER BY seq",
+            (run_id, int(apres_seq))).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            ev = json.loads(r["data"])
+        except Exception:
+            continue
+        ev["_seq"] = int(r["seq"])
+        out.append(ev)
+    return out
+
+
+def run_par_message_id(message_id: str) -> dict[str, Any] | None:
+    if not message_id:
+        return None
+    with _transaction() as conn:
+        row = conn.execute(
+            "SELECT run_id FROM runs WHERE message_id=? ORDER BY cree DESC LIMIT 1",
+            (message_id,)).fetchone()
+    return run_lire(row["run_id"]) if row else None
+
+
+def fil_messages(fil_id: str, limite: int = 50) -> list[dict[str, Any]]:
+    """Messages canoniques d'un fil (source de vérité serveur)."""
+    with _transaction() as conn:
+        rows = conn.execute(
+            "SELECT role, contenu, type_tache, statut, ts FROM tours WHERE fil_id=? "
+            "ORDER BY id DESC LIMIT ?", (fil_id, limite)).fetchall()
+    return [dict(r) for r in reversed(rows)]
