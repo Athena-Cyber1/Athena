@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..agent.state import AgentState, Claim, Observation
-from ..llm.engine import MOTEUR
+from ..llm.engine import MODE_SEC, MOTEUR
 
 
 def observer(obs: Observation, state: AgentState) -> None:
@@ -78,8 +78,18 @@ def observer(obs: Observation, state: AgentState) -> None:
                                       confiance=0.55, statut="SUPPORTED"))
 
     elif obs.outil == "llm_raisonnement":
-        state.hypotheses.append({"contenu": (obs.resultat.get("texte") or "")[:1200],
-                                 "source": "llm", "confiance": 0.3})
+        texte = ((obs.resultat or {}).get("texte") or "").strip()
+        state.hypotheses.append({"contenu": texte[:1200], "source": "llm", "confiance": 0.3})
+        # v1.3 — CLAIM LLM : le brouillon/explication du modèle est tracé comme
+        # HYPOTHESIS (source="llm", aucune preuve) → le juge faits, le critic et
+        # le sous-agent peuvent enfin le qualifier (avant : branche morte).
+        if obs.succes and texte:
+            extrait = texte[:400]
+            deja = any(c.source == "llm" and c.texte == extrait for c in state.claims)
+            if not deja:
+                state.ajouter_claim(Claim(
+                    id=state.prochain_id("C"), texte=extrait, type="fait",
+                    source="llm", preuves=[], confiance=0.3, statut="HYPOTHESIS"))
 
 
 def raisonner_llm(state: AgentState, prompt_messages: list[dict[str, str]], phase: str = "raisonnement",
@@ -100,6 +110,13 @@ def raisonner_llm(state: AgentState, prompt_messages: list[dict[str, str]], phas
     voie réelle (provider/model du pont) sont versés dans le state (item 9)."""
     debut = __import__("time").time()
     obs = Observation(action=None, outil="llm_raisonnement", succes=False, id=f"L-{state.etape_courante:02d}")
+    # v1.3 — mode "sec" : DÉTERMINISTE PUR. Aucun appel LLM (ni disponible() ni
+    # complete()) : le court-circuit est AVANT toute vérification de santé.
+    if getattr(state, "mode", "auto") == "sec" or MODE_SEC.get():
+        obs.erreurs = ["MODE_SEC"]
+        obs.resultat = {"statut": "UNKNOWN", "texte": "",
+                        "detail_interne": "mode sec — appel LLM court-circuité"}
+        return obs
     # v10.9.2 (P0) : PLUS AUCUNE chaîne technique (HTTP 502/429, corps du pont)
     # dans obs.erreurs — c'était le vecteur de fuite vers le raisonnement UI.
     # Les erreurs sont CODIFIÉES (codes stables du moteur), le détail brut

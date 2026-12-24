@@ -41,6 +41,7 @@ from __future__ import annotations
 import hashlib
 import random
 import re
+import threading
 import unicodedata
 from collections import deque
 from typing import Any, Callable
@@ -64,13 +65,20 @@ _MOTS_FR = re.compile(
 _MOTS_EN = re.compile(
     r"\b(?:the|a|an|is|are|and|or|for|with|on|in|not|what|how|why|who|where|"
     r"when|hello|hi|hey|thanks|thank\s+you|please|help|can|could|you|your|"
-    r"give|tell|explain|goodbye|bye)\b", re.IGNORECASE)
+    r"give|tell|explain|goodbye|bye|good|morning|afternoon|evening|night)\b",
+    re.IGNORECASE)
 
 # fenêtre de dédup : les N dernières empreintes de réponses finales
 _FENETRE_DEDUP = 8
 _SEUIL_SIMILARITE = 0.60
 
 _HISTORIQUE: deque[dict[str, Any]] = deque(maxlen=_FENETRE_DEDUP)
+# v1.3 — état partagé protégé par verrou (threadpool FastAPI) + générateur
+# aléatoire LOCAL à la couche voix (jamais le module random global).
+_VERROU_VOIX = threading.RLock()
+_RNG = random.Random()
+# variantes récemment servies par clé de dédup : rotation avant répétition
+_VARIANTES_RECENTES: dict[str, deque[str]] = {}
 
 
 def langue_de(question: str) -> str:
@@ -157,26 +165,32 @@ def similarite(e1: dict[str, Any], e2: dict[str, Any]) -> float:
 
 
 def _trop_proche(emp: dict[str, Any]) -> bool:
-    return any(similarite(emp, h["empreinte"]) >= _SEUIL_SIMILARITE for h in _HISTORIQUE)
+    with _VERROU_VOIX:
+        return any(similarite(emp, h["empreinte"]) >= _SEUIL_SIMILARITE for h in _HISTORIQUE)
 
 
 def memoriser(texte: str, variante: str = "", classe: str = "") -> None:
-    """Toute réponse FINALE rejoint la fenêtre de dédup (global)."""
+    """Toute réponse FINALE rejoint la fenêtre de dédup (protégée par verrou)."""
     if not (texte or "").strip():
         return
-    _HISTORIQUE.append({"empreinte": empreinte(texte), "variante": variante,
-                        "classe": classe, "extrait": texte[:120]})
+    with _VERROU_VOIX:
+        _HISTORIQUE.append({"empreinte": empreinte(texte), "variante": variante,
+                            "classe": classe, "extrait": texte[:120]})
 
 
 def reinitialiser() -> None:
-    """Reset de la fenêtre (tests)."""
-    _HISTORIQUE.clear()
+    """Reset COMPLET de la couche voix (fenêtre + dernières variantes tirées)."""
+    with _VERROU_VOIX:
+        _HISTORIQUE.clear()
+        _DERNIERE_VARIANTE.clear()
+        _VARIANTES_RECENTES.clear()
 
 
 def etat_historique() -> list[dict[str, Any]]:
-    """Télémétrie : dernières empreintes (debug diversité)."""
-    return [{"variante": h["variante"], "classe": h["classe"],
-             "extrait": h["extrait"]} for h in _HISTORIQUE]
+    """Télémétrie : dernières empreintes (debug diversité), copie protégée."""
+    with _VERROU_VOIX:
+        return [{"variante": h["variante"], "classe": h["classe"],
+                 "extrait": h["extrait"]} for h in _HISTORIQUE]
 
 
 # =====================================================================
@@ -320,7 +334,7 @@ def _inconnu_pedagogique(savoir: str, manque: str, alternative: str,
                          sujet: str = "", etat: str = "", **_: Any) -> str:
     parties = [f"Votre question porte sur « {sujet} »."]
     if savoir:
-        parties.append("Voici ce dont je suis raisonnablement sûr :\n" + savoir)
+        parties.append("Voici ce dont je suis relativement sûr :\n" + savoir)
     parties.append("Pour conclure, il faudrait " + (manque or "un élément que je n'ai pas") + ".")
     if etat:
         parties.append("Recherches menées : " + etat.replace("• ", "").strip())
@@ -623,33 +637,42 @@ def _tirer(pool: list[tuple[str, Any]], executer: Callable[[Any], str],
     fonction `executer(payload)` produit le texte."""
     if not pool:
         return "", ""
-    cle = cle_dedup or str(pool[0][0]).split("_")[0]
-    indices = list(range(len(pool)))
-    derniere = _DERNIERE_VARIANTE.get(cle)
-    if derniere and len(pool) > 1:
-        indices = [i for i in indices if pool[i][0] != derniere] or indices
-    random.shuffle(indices)
+    with _VERROU_VOIX:
+        cle = cle_dedup or str(pool[0][0]).split("_")[0]
+        recentes = _VARIANTES_RECENTES.setdefault(cle, deque(maxlen=8))
+        indices = list(range(len(pool)))
+        _RNG.shuffle(indices)
+        # rotation : privilégier les variantes non encore servies récemment
+        non_recentes = [i for i in indices if pool[i][0] not in recentes]
+        if non_recentes:
+            indices = non_recentes
+        derniere = _DERNIERE_VARIANTE.get(cle)
+        if derniere and len(indices) > 1:
+            indices = [i for i in indices if pool[i][0] != derniere] or indices
 
-    meilleur: tuple[float, str, str] | None = None  # (sim, texte, nom)
-    for i in indices:
-        nom, payload = pool[i]
-        try:
-            texte = executer(payload)
-        except Exception:
-            continue
-        if not texte.strip():
-            continue
-        emp = empreinte(texte)
-        if not _trop_proche(emp):
-            _DERNIERE_VARIANTE[cle] = nom
-            return texte, nom
-        sim = max((similarite(emp, h["empreinte"]) for h in _HISTORIQUE), default=0.0)
-        if meilleur is None or sim < meilleur[0]:
-            meilleur = (sim, texte, nom)
-    if meilleur:
-        _DERNIERE_VARIANTE[cle] = meilleur[2]
-        return meilleur[1], meilleur[2]
-    return "", ""
+        meilleur: tuple[tuple[int, float], str, str] | None = None  # (score, texte, nom)
+        for i in indices:
+            nom, payload = pool[i]
+            try:
+                texte = executer(payload)
+            except Exception:
+                continue
+            if not texte.strip():
+                continue
+            emp = empreinte(texte)
+            if not _trop_proche(emp):
+                recentes.append(nom)
+                _DERNIERE_VARIANTE[cle] = nom
+                return texte, nom
+            sim = max((similarite(emp, h["empreinte"]) for h in _HISTORIQUE), default=0.0)
+            score = (1 if nom in recentes else 0, sim)
+            if meilleur is None or score < meilleur[0]:
+                meilleur = (score, texte, nom)
+        if meilleur:
+            recentes.append(meilleur[2])
+            _DERNIERE_VARIANTE[cle] = meilleur[2]
+            return meilleur[1], meilleur[2]
+        return "", ""
 
 
 # =====================================================================
@@ -671,14 +694,14 @@ def realiser_hedge(contenu: str, langue: str = "fr") -> tuple[str, str]:
     prefixes = PREFIXES_HEGEE_EN if langue == "en" else PREFIXES_HEGEE_FR
 
     def executer(_: Any) -> str:
-        prefixe = random.choice(prefixes)
-        note = random.choice(_NOTES_HEGEE)
+        prefixe = _RNG.choice(prefixes)
+        note = _RNG.choice(_NOTES_HEGEE)
         corps = contenu.strip()
         t = f"{prefixe} {corps}"
         # un SEUL marque d'incertitude : si le contenu en porte déjà un
         # (modèle), on n'en rajoute pas — sinon tirage varié.
         if not re.search(r"\(?\*?\s*[àa]\s+v[ée]rifier|non\s+v[ée]rifi[ée]|[àa]\s+confirmer", t, re.IGNORECASE):
-            t += f" {random.choice(_MARQUES_HEGEE)}"
+            t += f" {_RNG.choice(_MARQUES_HEGEE)}"
         if note and note not in t:
             t += f"\n\n{note}"
         return t
@@ -756,6 +779,27 @@ def realiser_politique(raison: str, alternative: str = "") -> tuple[str, str]:
     """(a) — refus de politique SUBSTANTIEL (raison + alternative), varié."""
     return _tirer(POOL_POLITIQUE, lambda fn: fn(raison=raison, alternative=alternative),
                   cle_dedup="politique")
+
+
+# Marqueurs d'honnêteté PARTAGÉS (critic aligné sur les réalisations voix) :
+# un refus/aveu d'incertitude substantiel (politique, hedge, inconnu honnête)
+# est reconnu ici — plus de liste de mots codée en dur dans critic.py.
+MARQUEURS_HONNETETE = (
+    "je ne peux pas", "je ne sais pas", "je ne peux trancher", "impossible de",
+    "pas déterminer", "pas avec certitude", "sans certitude", "sans garantie",
+    "pas de réponse fiable", "incertain", "douteux", "doute", "je préfère",
+    "ne permet pas", "ce qui manque", "manque pour", "raisons :", "à vérifier",
+    "non vérifié", "à confirmer", "ne m'avance pas", "je m'abstiens",
+    "ne peut pas être déterminé", "refus honnête", "je ne dispose pas",
+)
+
+
+def est_honnete(texte: str) -> bool:
+    """Détection d'honnêteté alignée sur les pools voix (refus/incertitude)."""
+    t = (texte or "").lower()
+    # « sans (aucun) doute » est une affirmation, pas un aveu d'incertitude
+    t = re.sub(r"\bsans\s+(?:aucun\s+|nul\s+)?doute\b", " ", t)
+    return any(m in t for m in MARQUEURS_HONNETETE)
 
 
 def realiser_conversationnelle(question: str) -> tuple[str, str]:

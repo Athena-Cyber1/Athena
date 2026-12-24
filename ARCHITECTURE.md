@@ -1,6 +1,6 @@
-﻿# Athéna — Architecture complète du système
+# Athéna — Architecture complète du système
 
-> Dernière mise à jour : 2026-09-26 · pipeline v10.9.4 · Pages `?v=20260925cs`
+> Dernière mise à jour : 2026-12-24 · moteur v10.9.4 · sécurité v1.3 · version Pages : voir `docs/cache-manifest.json`
 
 ---
 
@@ -55,55 +55,53 @@ Athena/                          ← racine git (repo Athena-Cyber1/Athena)
 │
 ├── design/                      ★ SOURCE DE TOUS LES FICHIERS DESIGN
 │   ├── athena-demo.css          design monochrome (tokens + composants)
-│   ├── logo.svg                 favicon / marque
-│   ├── theme-loader.js          import de thème (/api/design)
-│   └── theme-importe.json       dernier thème importé
+│   └── logo.svg                 favicon / marque
 │
 ├── docs/                        ★ SOURCE DE LA GITHUB PAGES
-│   ├── index.html               coquille DOM (sidebar + chat)
+│   ├── index.html               coquille DOM (sidebar + chat), CSP en <meta>
 │   ├── api-shim.js              intercepteur fetch → providers réels
 │   ├── chat-demo.js             logique chat (stream, HUD, markdown)
-│   ├── keys.js                  clés API (PUBLIC — plafond limité)
+│   ├── keys.js                  vide (PUBLIC — ne jamais y mettre de clé)
+│   ├── cache-manifest.json      empreintes + epoch ?v= (généré par cache-version.js bump)
+│   ├── fonts/                   Inter auto-hébergée (woff2)
+│   ├── vendor/                  highlight.js auto-hébergé
 │   ├── .nojekyll                désactive Jekyll Pages
-│   └── design/                  sortie générée depuis design/ (servie par Pages)
+│   └── design/                  GÉNÉRÉ depuis design/ (gitignoré, préparé par prepare-assets)
 │
 ├── src/                         ★ APPLICATION NEXT.JS (dev local)
 │   ├── app/
-│   │   ├── page.tsx             coquille DOM alignée sur docs/index.html
-│   │   ├── layout.tsx           importe design/athena-demo.css
+│   │   ├── layout.tsx           404, thème, polices
 │   │   ├── not-found.tsx
 │   │   └── api/
 │   │       ├── chat/route.ts    passerelle → sidecar :3010
+│   │       ├── exec|write|browser/  relais agents (jeton + nonce)
+│   │       ├── read/list/grep via files/  outils lecture (sidecar / agent)
 │   │       ├── modeles/         catalogue modèles
-│   │       ├── files/           upload / fichiers
+│   │       ├── files/           upload / fichiers / ingestion
 │   │       ├── entrainer/       entraînement
-│   │       ├── design/          thèmes (lit/écrit design/theme-importe.json)
+│   │       ├── design/          thèmes (upload/theme-importe.json)
+│   │       ├── mcp/             serveurs MCP (connecter exige confirme)
+│   │       ├── relais/          relais LLM serveur
+│   │       ├── skills/          registre des skills
 │   │       └── route.ts         racine API
-│   ├── lib/                     db.ts, secu.ts (garde origine)
-│   └── proxy.ts                 en-têtes sécurité (ex-middleware)
+│   ├── lib/                     secu.ts (garde origine same-origin)
+│   └── middleware.ts            en-têtes sécurité + CSP, sert docs/index.html sur /
 │
-├── public/                      assets Next générés (design/ + docs/)
-│   ├── design/                  sortie générée depuis design/
-│   ├── robots.txt
-│   └── chat-demo.js             sortie générée depuis docs/chat-demo.js
+├── public/                      assets Next GÉNÉRÉS (gitignorés)
 │
 ├── mini-services/               ★ SERVICES LOCAUX INDÉPENDANTS
 │   ├── llm-bridge/              :3015  Bun — cascade multi-provider
-│   │   ├── index.ts             pollinations → zai → locaux, circuit-breaker
+│   │   ├── index.ts             cascade, circuit-breaker, cache LRU, limiteur
 │   │   ├── package.json / bun.lock / daemon.sh
 │   ├── llm-chat/                :3010  Python — moteur Athéna (agent)
-│   │   ├── serveur.py           HTTP mince → run_agent()
-│   │   ├── athena/
-│   │   │   ├── agent/           agent.py, planner, skills, executor, critic…
-│   │   │   ├── llm/             engine.py (→ bridge), prompts.py
-│   │   │   ├── tools/           registry, enregistres (solveur, sandbox…)
-│   │   │   ├── memory/          store.py (fils, faits, RAG)
-│   │   │   ├── verification/    canari, math, code, grammar, facts, riddle
-│   │   │   └── evals/           runner.py + datasets
-│   │   ├── tests/ qa/           suites golden
+│   │   ├── serveur.py           FastAPI → run_agent()
+│   │   ├── requirements.txt     dépendances épinglées
+│   │   ├── mcp.example.json     modèle de config MCP (mcp.json gitignoré)
+│   │   ├── athena/              agent/, llm/, tools/, memory/, verification/, evals/
+│   │   ├── tests/ qa/           suites golden + tests HTTP/concurrence
 │   │   └── daemon.sh
 │   └── local-agent/             :3020  Node — ★ commandes PC ★
-│       ├── index.js             HTTP 127.0.0.1, déni motifs, confirm
+│       ├── index.js             HTTP 127.0.0.1, jeton, nonce, déni motifs
 │       └── package.json
 │
 ├── worker/                      proxy CORS Cloudflare (tokenrouter, nvidia)
@@ -111,7 +109,10 @@ Athena/                          ← racine git (repo Athena-Cyber1/Athena)
 │   └── wrangler.toml
 │
 └── tools/                       scripts utilitaires (non prod)
-    └── check.js
+    ├── prepare-assets.js        sync-design + gen-pages-index + copies public
+    ├── cache-version.js         bump/vérifie les ?v= et le manifeste
+    ├── check.js                 contrôle statique (HTML/JS/CSS/cache)
+    └── sync-design.js, gen-pages-index.js, console-version.js
 ```
 
 ---
@@ -170,34 +171,31 @@ providers distants ou locaux (Ollama/LM Studio/llama.cpp)
 
 ```
 ┌─ Modèle (LLM) ─────────────────────────────────────────┐
-│  produit un bloc :                                      │
-│  ```athena-exec                                         │
-│  dir C:\Users                                           │
-│  ```                                                    │
+│  produit un bloc ```athena-exec …```                    │
 └──────────────────────┬──────────────────────────────────┘
                        │ chat-demo détecte le bloc (réponse fraîche)
                        ▼
-              exécution AUTOMATIQUE (préf. executionAuto, ON) :
-              POST /api/exec {commande, confirme:true} — sans modale
-              • si executionAuto est décoché : bouton « Exécuter »
-                puis modale de confirmation (flux428 → confirme:true)
+        MANUEL (défaut, executionAuto=false) :
+        sonde POST /api/exec {commande, confirme:false}
+        → 428 {besoin_confirmation:true, nonce}
+        → modale affichant la commande ENTIÈRE
+        → POST /api/exec {commande, confirme:true, nonce}
+        AUTO (executionAuto ON, opt-in) : sonde silencieuse pour le nonce
+        puis même POST confirmé, sans modale
                        │
                        ▼
-              POST /api/exec {commande}
+        Pages : api-shim (ajoute x-athena-token)
+        Stack : Next /api (relaie x-athena-token / nonce)
                        │
-          ┌────────────┴────────────┐
-          ▼                         ▼
-   Pages : api-shim          Stack : Next /api (option)
-          │                         │
-          └──────────┬──────────────┘
-                     ▼
-         http://127.0.0.1:3020/exec
-         mini-services/local-agent
-           • origin CORS (Pages + localhost)
-           • liste de refus (rm -rf, format, pipe sh…)
-           • confirme:true requis (ou --auto)
-           • timeout 20 s, sortie 64 Ko
-           • journal
+                       ▼
+        http://127.0.0.1:3020/exec
+        mini-services/local-agent (écoute 127.0.0.1)
+          • jeton OBLIGATOIRE (Authorization: Bearer ou x-athena-token)
+          • CORS : Pages + http://localhost:3000 + http://127.0.0.1:3000
+          • nonce serveur lié à commande+cwd (TTL 120 s, usage unique)
+          • liste de refus (rm -rf, format, pipe sh…), plafond concurrence
+          • timeout 60 s, sortie 64 Ko, journal (secrets masqués)
+          • --auto : confirmation ignorée (dev déconseillé)
                      │
                      ▼
               spawn powershell / sh
@@ -205,6 +203,10 @@ providers distants ou locaux (Ollama/LM Studio/llama.cpp)
                      ▼
               stdout / stderr / code → UI
 ```
+
+> ⚠️ La blocklist de refus n'est **pas un bac à sable**. Pour exécuter des
+> commandes issues d'un modèle non fiable, utiliser un compte dédié, une VM ou
+> un conteneur. Voir `SECURITY.md`.
 
 **Démarrage de l'agent :**
 
@@ -216,13 +218,17 @@ node mini-services/local-agent/index.js --auto
 node mini-services/local-agent/index.js --allow "C:\Users\me\Documents"
 ```
 
-**Contrat HTTP local-agent :**
+**Contrat HTTP local-agent (toutes les routes exigent le jeton) :**
 
 | Route | Méthode | Corps | Réponse |
 |-------|---------|-------|---------|
-| `/sante` | GET | — | `{ok, version, auto, allow_dir, platform, user, host}` |
-| `/journal` | GET | — | `{entrees: [...]}` |
-| `/exec` | POST | `{commande, confirme?, cwd?, timeout_ms?}` | `{ok, code, stdout, stderr, duree_ms}` ou `428` sans confirm |
+| `/sante` | GET | — | `{ok, version, auto, allow_dir, platform, user, host, nav_*}` |
+| `/journal` | GET | — | `{entrees: [...]}` (secrets masqués) |
+| `/exec` | POST | `{commande, confirme?, nonce?, cwd?, timeout_ms?, flux?}` | `{ok, code, stdout, stderr, duree_ms}` ou `428 {besoin_confirmation, nonce}` |
+| `/write` | POST | `{chemin, contenu, confirme?, nonce?, ecraser?, dossier?}` | `{ok, chemin, octets, ecrase}` ou `428`/`409` |
+| `/browser` | POST | `{action, arg?, confirme?, nonce?, taille?}` | résultat navigateur ou `428` |
+| `/read`, `/list`, `/grep` | GET/POST | — | résultats bornés (chaque fichier filtré) |
+| `/kill`, `/flux` | POST/GET | — | arrêt des processus / flux NDJSON |
 
 ---
 
@@ -438,12 +444,13 @@ Sans agent démarré : `{"erreur":"agent local injoignable…"}`.
 
 | Surface | Mesure |
 |---------|--------|
-| Clés API | dans `keys.js` **public** — uniquement plafonds limités/révocables ; priorité `localStorage.athena_api_keys` |
-| Pages shim | appels navigateur directs, pas de proxy serveur Athéna |
-| Next API | `garderOrigine()` CSRF + sanitization fuite infra (P0) |
-| local-agent | **127.0.0.1**, CORS + `Access-Control-Allow-Private-Network`, déni motifs dangereux, confirmation, timeout, journal |
-| sidecar | canari anti-injection, FILE_DATA = non fiable, refus exécutables upload |
-| Worker | relaie Authorization sans Origin (403 tokenrouter, CORS absent nvidia) |
+| Clés API | **aucune dans le HEAD** : `docs/keys.js` public et vide ; clés perso en `localStorage` ou env/secrets serveur ; ⚠️ anciennes clés dans l'historique git → à révoquer puis purger l'historique |
+| Pages shim | CSP en `<meta>`, polices auto-hébergées, appels navigateur directs, pas de proxy serveur Athéna |
+| Next API | `garderOrigine()` same-origin strict, plafonds de corps réels, `Content-Disposition` assaini, CSP en en-têtes |
+| local-agent | **127.0.0.1**, jeton obligatoire, CORS restreint, nonce de confirmation, listes de refus, confinement `/write`, timeout 60 s, concurrence plafonnée, journal masqué |
+| sidecar | bind 127.0.0.1, canari anti-injection, FILE_DATA non fiable, sandbox Python **opt-in** (`ATHENA_ALLOW_PYTHON_SANDBOX=1`), MCP mutants avec confirmation, SQLite WAL verrouillé |
+| bridge | bind **127.0.0.1**, contrôle d'origine, JSON obligatoire, validation stricte, clé NVIDIA env uniquement, jeton partagé optionnel `ATHENA_BRIDGE_TOKEN` |
+| Worker | origines autorisées, allowlist chemins/méthodes, timeout, plafond corps, rate-limit, `PROXY_KEY` optionnel |
 
 **Ce que le navigateur ne peut PAS faire seul :** exécuter une commande locale — d'où l'obligation du process `local-agent`.
 
@@ -455,14 +462,17 @@ Sans agent démarré : `{"erreur":"agent local injoignable…"}`.
 # A. Pages seule (déjà en prod)
 #    → https://athena-cyber1.github.io/Athena/
 
-# B. Agent commandes PC (toujours utile)
+# B. Agent commandes PC (jeton affiché au démarrage)
 node mini-services/local-agent/index.js
 
 # C. Stack complet local
-bun install && bun run dev          # Next :3000
-cd mini-services/llm-bridge && bun --hot index.ts   # :3015
-cd mini-services/llm-chat && pip install fastapi uvicorn && bash daemon.sh  # :3010
+npm ci && node tools/prepare-assets.js && npm run dev   # Next :3000
+cd mini-services/llm-bridge && bun install && bun --hot index.ts   # :3015
+cd mini-services/llm-chat && python -m pip install -r requirements.txt \
+  && python -m uvicorn serveur:app --host 127.0.0.1 --port 3010     # :3010
 ```
+
+Variables d'environnement : voir `.env.example` et `SECURITY.md`.
 
 ---
 
@@ -480,7 +490,7 @@ cd mini-services/llm-chat && pip install fastapi uvicorn && bash daemon.sh  # :3
 
 ---
 
-## 9. Design system CSS (`design/athena-demo.css`, ~4600 lignes)
+## 9. Design system CSS (`design/athena-demo.css`, ~7000 lignes dont commentaires)
 
 Ordre des couches (la source l’emporte à spécificité égale) :
 base `:root` clair → `@media prefers-color-scheme: dark` → composants →

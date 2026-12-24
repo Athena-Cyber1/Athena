@@ -112,7 +112,11 @@ def resoudre_charade(question: str) -> dict[str, Any]:
             "indices": indices,
         }
 
-    # tous les indices résolus → vérifie la cohérence « mon tout »
+    # tous les indices résolus → CONTRÔLE DIAGNOSTIQUE de cohérence « mon tout ».
+    # v1.3 (clarification) : cette vérification ne peut QUE produire un refus
+    # honnête (UNKNOWN) — elle sert à qualifier la raison (longueur annoncée
+    # incohérente vs « mon tout » non vérifiable), jamais à valider la réponse.
+    # Aucune devinette de charade n'est déclarée VERIFIED sans lexique « mon tout ».
     lettres = 0
     for candidats in resolu.values():
         lettres += len(candidats[0].replace(" ", ""))
@@ -122,11 +126,12 @@ def resoudre_charade(question: str) -> dict[str, Any]:
                 "reponse_courte": "Je ne peux pas déterminer la réponse avec certitude.",
                 "raisons": [f"« mon tout » annonce {n_attendu.group(1)} lettres, "
                             f"la concaténation des indices en donne {lettres}."],
-                "indices": indices}
+                "indices": indices, "coherence_longueur": "incoherente"}
     return {"statut": "UNKNOWN", "politique": "refus_honnete",
             "reponse_courte": "Je ne peux pas déterminer la réponse avec certitude.",
-            "raisons": ["indices résolus mais « mon tout » non vérifiable de façon déterministe"],
-            "indices": indices, "lettres_calculees": lettres}
+            "raisons": ["indices résolus mais « mon tout » de la charade non vérifiable de façon déterministe"],
+            "indices": indices, "lettres_calculees": lettres,
+            "coherence_longueur": "verifiable" if n_attendu else "non_annoncee"}
 
 
 # ------------------------------------------------------------- devinettes classiques

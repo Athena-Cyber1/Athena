@@ -137,7 +137,8 @@ def plan_de(s: Skill, question: str, niveau: str) -> list[Action]:
     # — « combien fait 2+2 ? » partait en tâche longue au lieu de math-exact.
     types=(),
     outils=("agent_local",),
-    motifs=(r"\b(refais|nettoie|complète|termine)\b",
+    motifs=(r"\b(?:refais|nettoie|complète|termine)\s+(?:tout\s+)?(?:le\s+|la\s+|les\s+|ce\s+|cette\s+|mon\s+|ma\s+|mes\s+|un\s+|une\s+)?"
+            r"(?:projet|code|fichier|application|app|site|t[âa]che|jeu|script|repo|d[ée]p[ôo]t|branche)\b",
             r"\b(fais|exécute|lance)\s+(?:une\s+)?(?:migration|upgrade|release)\b"),
 )
 def _plan_goal_longue_tache(question: str, niveau: str) -> list[Action]:
@@ -207,8 +208,13 @@ def _plan_superpower(question: str, niveau: str) -> list[Action]:
     types=("CODE",),
     outils=("agent_local", "simulateur_code"),
     genre_verificateur="code",
-    motifs=(r"\bbugs?\b", r"\bbogue?s?\b", r"\bne (?:marche|joue|funcionne) pas\b",
-            r"\bplante\b", r"\bcrash", r"\bne (?:se|l') (?:déplace|ouvre|charge)"),
+    # v1.3 — motifs resserrés : « plante » / « crash » ne matchent QUE dans un
+    # contexte logiciel (le jeu/le bot/le script plante…) et non « une plante »
+    # ou « le crash boursier » ; « ne se déplace plus » exige un sujet machine.
+    motifs=(r"\bbugs?\b", r"\bbogue?s?\b", r"\bne (?:marche|joue|fonctionne|fonce|tourne) pas\b",
+            r"\b(?:jeu|site|page|appli|application|script|programme|code|bot|serveur|logiciel|"
+            r"projet|interface|[çc]a|cela|il|elle)\b[^.!?]{0,40}\b(?:plante|crash(?:e|é)?)\b",
+            r"\bne (?:(?:se|l'|s') )(?:d[ée]place|ouvre|charge|lance|r[ée]pond)\b"),
 )
 def _plan_repair_code(question: str, niveau: str) -> list[Action]:
     return [
@@ -244,8 +250,14 @@ def _plan_repair_code(question: str, niveau: str) -> list[Action]:
                "erreurs console, DOM), au lieu de supposer que ça marche.",
     types=("CODE",),
     outils=("navigateur",),
+    # v1.3 — motifs resserrés : « rendu » seul (« le rendu 3D ») n'est plus une
+    # action navigateur ; il faut une demande de test/capture/rendu de page.
     motifs=(r"\bteste? (?:le |la )?(?:jeu|page|site|app|web|interface)\b",
-            r"\b(rendu|rendez|capture|screenshot|aperçu)\b",
+            r"\b(?:fais|faire|prends|prendre|lance|lancer)\s+(?:une\s+|un\s+)?(?:capture|screenshot|aper[çc]u)\b",
+            r"\bcapture\s+(?:d[eu']?\s*)?(?:la\s+|une\s+|du\s+)?(?:page|jeu|site|[ée]cran|rendu)\b",
+            r"\b(?:rendu|rendez)\s+(?:nous\s+)?(?:le\s+|la\s+|les\s+|ce\s+|cette\s+|du\s+|de la\s+)?"
+            r"(?:jeu|page|site|appli|application|interface|navigateur)\b",
+            r"\bscreenshot\b",
             r"\bouvr(?:e|ez|ir) (?:le jeu|la page|mon site)\b"),
 )
 def _plan_browser_rendu(question: str, niveau: str) -> list[Action]:

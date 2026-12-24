@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, garderOrigine, idPourEntete, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 import { z } from "zod";
 
 /**
@@ -38,6 +38,8 @@ const schemaUploadJson = z.object({
 /* ------------------------------------------------------------------ */
 
 export async function GET(req: Request) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   const params = new URL(req.url).searchParams;
   const id = (params.get("id") ?? "").trim();
   const raw = params.get("raw") === "1" || params.get("raw") === "true";
@@ -62,7 +64,7 @@ export async function GET(req: Request) {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "Content-Disposition": `attachment; filename="${id}.txt"`,
+          "Content-Disposition": `attachment; filename="${idPourEntete(id)}.txt"`,
           "Cache-Control": "no-store",
         },
       });
@@ -213,16 +215,14 @@ export async function POST(req: Request) {
     return reponseRefus(garde.raison ?? "origine non autorisée");
   }
 
-  /* v20261007 (B1) : plafond AVANT parsing/buffering. Calé sur le contrat
-     réel — un envoi légitime vaut au plus 50 Mio de binaire en base64
-     (≈ 69,9 Mo) — pas sur une valeur arbitraire : il s'agit d'écarter les
-     corps aberrants (upload torrent) avant qu'ils ne saturent la mémoire.
-     Au-delà, le sidecar applique encore MAX_OCTETS_INGEST côté fichier. */
-  const octets = Number(req.headers.get("content-length") || 0);
-  if (Number.isFinite(octets) && octets > CORPS_MAX_OCTETS) {
+  /* v20261007 (B1) / v1.3.8 : plafond réel du corps, compté sur le FLUX
+     (Content-Length n'est qu'un pré-contrôle, contournable en chunked).
+     Calé sur le pire envoi base64 légitime (50 Mio → ≈ 69,9 Mo de JSON). */
+  const lecture = await lireCorpsLimite(req, CORPS_MAX_OCTETS);
+  if (!lecture.ok) {
     return Response.json(
-      { erreur: "Fichier trop volumineux (max 50 Mio)." },
-      { status: 413 }
+      { erreur: lecture.statut === 413 ? "Fichier trop volumineux (max 50 Mio)." : lecture.erreur },
+      { status: lecture.statut }
     );
   }
 
@@ -230,10 +230,8 @@ export async function POST(req: Request) {
 
   // Contrat démo : JSON base64.
   if (contentType.includes("application/json")) {
-    let brut: unknown;
-    try {
-      brut = await req.json();
-    } catch {
+    const brut: unknown = decoderJson(lecture.octets);
+    if (brut === null) {
       return Response.json(
         { erreur: "Corps de requête invalide (JSON attendu)." },
         { status: 400 }
@@ -268,14 +266,14 @@ export async function POST(req: Request) {
   }
 
   try {
-    // Forward du body BRUT : on ne re-parse pas le multipart, le sidecar
-    // recoit exactement l'octet-stream d'origine avec son Content-Type
-    // (boundary incluse).
-    const corps = await req.arrayBuffer();
+    // Forward du body BRUT (déjà lu avec plafond de flux) : on ne re-parse pas
+    // le multipart, le sidecar recoit exactement l'octet-stream d'origine avec
+    // son Content-Type (boundary incluse).
+    const corps = lecture.octets;
     const reponse = await fetch(URL_SIDECAR_INGEST, {
       method: "POST",
       headers: { "Content-Type": contentType },
-      body: corps,
+      body: corps as unknown as BodyInit,
       signal: AbortSignal.timeout(120_000),
       cache: "no-store",
     });

@@ -132,6 +132,10 @@ def _hedge(state: AgentState) -> str:
     question « quel était SON rôle » retrouve son antécédent)."""
     if state.repli_hedge is not None:
         return state.repli_hedge
+    # v1.3 — mode "sec" : DÉTERMINISTE PUR, aucun appel LLM (même pas le hedge).
+    if getattr(state, "mode", "auto") == "sec":
+        state.repli_hedge = ""
+        return ""
     texte = ""
     from ..llm.engine import MOTEUR
     from . import observer

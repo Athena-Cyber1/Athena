@@ -6,7 +6,8 @@
     "dev": "node tools/prepare-assets.js && next dev -p 3000",
     "build": "node tools/prepare-assets.js && next build",
     "start": "next start -p 3000",
-    "lint": "next lint",
+    "typecheck": "node tools/prepare-assets.js && tsc --noEmit",
+    "lint": "node tools/prepare-assets.js && tsc --noEmit",
     "agent": "node mini-services/local-agent/index.js",
     "test:agent": "node tests/agent-fixes.test.cjs",
     "test:bench": "node tests/bench-jsdom.cjs",
@@ -16,8 +17,17 @@
     "test:coloration": "node tests/coloration-code.test.cjs",
     "test:cache": "node tests/cache-eol.test.cjs",
     "test:shader": "node tests/shader-threejs.test.cjs",
+    "test:borne": "node tests/agent-borne.test.cjs",
+    "test:gras": "node tests/gras-code.test.cjs",
+    "test:shader-webgl": "node tests/shader-webgl.test.cjs",
+    "test:streaming": "node tests/streaming-rendu.test.cjs",
+    "test:python": "cd mini-services/llm-chat && python -m pytest tests qa",
+    "test:node": "node tests/agent-borne.test.cjs && node tests/gras-code.test.cjs && node tests/cache-eol.test.cjs && node tests/shader-threejs.test.cjs && node tests/agent-fixes.test.cjs && node tests/bench-jsdom.cjs && node tests/shim-pauses.test.cjs && node tests/boucle-outils.test.cjs && node tests/xss-markdown.test.cjs && node tests/coloration-code.test.cjs && node tests/streaming-rendu.test.cjs",
     "sync:assets": "node tools/prepare-assets.js",
     "check": "node tools/prepare-assets.js && node tools/check.js"
+  },
+  "engines": {
+    "node": ">=18.18"
   },
   "dependencies": {
     "next": "^15.3.2",

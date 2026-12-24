@@ -17,7 +17,10 @@ MOTIFS = {
     "CODE": (r"```(?:python|py)", r"que va (?:t['’]?|il )?affich", r"quel (?:est le )?(?:r[ée]sultat|sortie) du (?:code|programme)",
              r"for\s+\w+\s+in\s+range\(", r"while\s+.*:", r"print\s*\(", r"compteur\s*[+\-]?=", r"def\s+\w+\(.*\)\s*:"),
     "MATH": (r"r[ée]duction|remise|rabais|solde|augment|hausse|pourcentage|tva|taxe", r"\d+\s*(?:€|euros?|%|kg|km\/h)",
-             r"combien\s+(?:co[ûu]te|font|fait|de)", r"\d+\s*[\+\-\*\/×÷\^]\s*\d+", r"quel\s+(?:est\s+le\s+)?(?:prix|montant|total|résultat)",
+             # v1.3 — « combien de » n'est PLUS un motif MATH générique :
+             # « Combien de pays y a-t-il en Afrique ? » est FACTUEL (RAG/web),
+             # pas un calcul. Seuls les comptages/conversions explicites restent.
+             r"combien\s+(?:co[ûu]te|font|fait)", r"\d+\s*[\+\-\*\/×÷\^]\s*\d+", r"quel\s+(?:est\s+le\s+)?(?:prix|montant|total|résultat)",
              # v10.8 (Classe 3) — comptage de lettres : outil déterministe, pas du LLM
              r"(?:combien\s+de\s+lettres\s+dans|nombre\s+de\s+lettres\s+dans)",
              # v10.9 (N3) — fractions en mots, conversions (ratio + températures
@@ -47,7 +50,11 @@ MOTIFS = {
                 r"\b(?:vpn|proxy|pare-?feu|firewall|chiffrement|cryptage|dns|ssh|https?|"
                 r"tcp|udp|adresse\s+ip|serveur|protocole|routeur|bande\s+passante|"
                 r"algorithme|base\s+de\s+donn[ée]es|blockchain|machine\s+learning|"
-                r"intelligence\s+artificielle|syst[eè]me\s+d'exploitation|ransomware|phishing)\b",),
+                r"intelligence\s+artificielle|syst[eè]me\s+d'exploitation|ransomware|phishing)\b",
+                # v1.3 — dénombrement du monde (« combien de pays en Afrique ») :
+                # FACTUEL. Les unités/comptages calculables sont déjà captés par
+                # MATH (évalué avant FACTUEL).
+                r"\bcombien\s+(?:de\s+[a-zà-ÿ'’\-]+|(?:y\s+a[\s\-t]*il|il\s+y\s+a)\s+de\s+[a-zà-ÿ'’\-]+)",),
 }
 
 
@@ -208,8 +215,25 @@ def replanifier(state: AgentState) -> list[Action]:
     state.replans += 1
     supplement: list[Action] = []
     if state.type_tache == "MATH":
-        m = re.search(r"-?\d+(?:[.,]\d+)?", state.reponse_courte or "")
-        expr = m.group(0).replace(",", ".") if m else "0"
+        # v1.3 — le nombre de référence est `resultat_num` de l'observation
+        # solveur_math (autorité), PAS le premier nombre du texte court (qui
+        # pouvait être un nombre de la question ou un autre chiffre).
+        expr = None
+        obs = state.observation_de("solveur_math")
+        if obs and obs.resultat.get("statut") == "VERIFIED":
+            num = obs.resultat.get("resultat_num")
+            if isinstance(num, (int, float)) and not isinstance(num, bool):
+                if float(num).is_integer():
+                    expr = str(int(num))
+                else:
+                    expr = repr(float(num))
+            if expr is None:
+                brut = str(obs.resultat.get("resultat", "")).replace(",", ".")
+                if re.fullmatch(r"-?\d+(?:\.\d+)?", brut.strip()):
+                    expr = brut.strip()
+        if expr is None:
+            m = re.search(r"-?\d+(?:[.,]\d+)?", state.reponse_courte or "")
+            expr = m.group(0).replace(",", ".") if m else "0"
         supplement = [Action("outil", "re-calcul par python sandboxé (contre-vérification)", "python_sandbox",
                              {"code": f"print({expr})"}, "verification", True)]
     elif state.type_tache == "CODE":

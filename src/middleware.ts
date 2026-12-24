@@ -4,9 +4,26 @@ import { PAGES_INDEX_HTML } from "@/lib/pages-index-html";
 
 /**
  * Proxy Next 16 (ex-middleware.ts) :
- *  - en-têtes de sécurité sur toutes les réponses ;
+ *  - en-têtes de sécurité sur toutes les réponses (dont CSP) ;
  *  - GET / sert docs/index.html octet à octet (parité 100 % GitHub Pages).
  */
+
+/* v1.3.8 (sécurité) : CSP raisonnable. `unsafe-inline` reste requis par
+   l'hydratation Next et les styles inline du shell ; `unsafe-eval` n'est
+   ajouté qu'hors production (outils de dev Next). connect-src liste
+   explicitement les providers LLM directs + le Worker + le relais local. */
+const CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
+  "connect-src 'self' https://api.openai.com https://api.groq.com https://openrouter.ai https://api.deepseek.com https://api.mistral.ai https://api.together.xyz https://generativelanguage.googleapis.com https://api.cerebras.ai https://api.studio.nebius.ai https://api.x.ai https://api.tokenrouter.com https://text.pollinations.ai https://athena.amineelbekkai8.workers.dev https://integrate.api.nvidia.com",
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join("; ");
+
 export default function proxy(request: NextRequest) {
   const url = request.nextUrl;
 
@@ -15,6 +32,7 @@ export default function proxy(request: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": CSP,
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "strict-origin-when-cross-origin",
         "X-Frame-Options": "SAMEORIGIN",
@@ -25,6 +43,7 @@ export default function proxy(request: NextRequest) {
   }
 
   const res = NextResponse.next();
+  res.headers.set("Content-Security-Policy", CSP);
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   res.headers.set("X-Frame-Options", "SAMEORIGIN");

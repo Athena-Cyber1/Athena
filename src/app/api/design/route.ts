@@ -108,7 +108,9 @@ function lireTheme(): {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   const theme = lireTheme();
   return Response.json(theme, {
     status: 200,

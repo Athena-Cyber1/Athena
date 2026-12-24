@@ -47,6 +47,10 @@ _OPS = {
     ast.FloorDiv: operator.floordiv, ast.USub: operator.neg, ast.UAdd: operator.pos,
 }
 
+# Bornes anti-DoS (v1.3) : exposants et taille des entiers résultats.
+MAX_EXPOSANT = 10_000
+MAX_BITS = 14_000  # ~4 200 chiffres décimaux (sous la limite str de Python)
+
 _MOTS_NOMBRES = {
     "zéro": 0, "zero": 0, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4,
     "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10,
@@ -329,11 +333,18 @@ def _fr(x: str) -> Fraction:
 
 
 def _afficher(f: Fraction) -> str:
+    """Affichage exact sans float : grands entiers et fractions non entières
+    ne passent jamais par float() (OverflowError / perte de précision)."""
     if f.denominator == 1:
         return str(f.numerator)
-    v = float(f)
-    s = f"{v:.4f}".rstrip("0").rstrip(".")
-    return s
+    from decimal import Decimal, localcontext
+    with localcontext() as ctx:
+        ctx.prec = 15
+        d = Decimal(f.numerator) / Decimal(f.denominator)
+        s = format(d.normalize(), "f")
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s or "0"
 
 
 # ------------------------------------------------------------------ arithmétique
@@ -354,7 +365,22 @@ def evaluer_expression_detaillee(expr: str) -> tuple[Fraction | None, str | None
             if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
                 return Fraction(str(node.value))
             if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-                return _OPS[type(node.op)](ev(node.left), ev(node.right))
+                gauche, droite = ev(node.left), ev(node.right)
+                if isinstance(node.op, ast.Pow):
+                    if abs(droite) > MAX_EXPOSANT:
+                        raise OverflowError("exposant trop grand")
+                    if isinstance(droite, int) and droite > 0:
+                        num = abs(int(gauche.numerator)) if isinstance(gauche, Fraction) else abs(int(gauche))
+                        if num > 1 and num.bit_length() * droite > MAX_BITS:
+                            raise OverflowError("résultat trop grand")
+                resultat = _OPS[type(node.op)](gauche, droite)
+                if isinstance(resultat, int) and resultat.bit_length() > MAX_BITS:
+                    raise OverflowError("résultat trop grand")
+                if isinstance(resultat, Fraction) and (
+                        abs(resultat.numerator).bit_length() > MAX_BITS
+                        or resultat.denominator.bit_length() > MAX_BITS):
+                    raise OverflowError("résultat trop grand")
+                return resultat
             if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
                 return _OPS[type(node.op)](ev(node.operand))
             raise ValueError("nœud non autorisé")
@@ -362,6 +388,8 @@ def evaluer_expression_detaillee(expr: str) -> tuple[Fraction | None, str | None
         return ev(arbre), None
     except ZeroDivisionError:
         return None, "division par zéro"
+    except OverflowError:
+        return None, "limite de calcul dépassée"
     except Exception:
         return None, None
 
@@ -431,18 +459,22 @@ def _resoudre_pourcentages(q: str) -> dict[str, Any] | None:
     prix = _fr(prix_m.group(1))
     p = _fr(pourcent_m.group(1))
 
-    if re.search(r"r[ée]duction|remise|rabais|solde|baisse|moins cher|coûte", ql):
-        res = prix * (1 - p / 100)
-        return {"methode": "reduction_pourcentage", "resultat": res,
-                "expression": f"{_afficher(prix)} × (1 − {p}/100)", "prix": prix, "taux": p}
+    # v1.3 — TVA/taxe et augmentation AVANT réduction : « coûte 100 € avec
+    # 20 % de TVA » ne contient aucun mot de réduction et doit donner 120.
+    # « coûte » n'est PAS un mot de réduction (100 € avec 20 % de réduction
+    # contient « réduction », pas seulement « coûte »).
+    if re.search(r"\b(?:tva|taxe)\b", ql):
+        res = prix * (1 + p / 100)
+        return {"methode": "taxe_pourcentage", "resultat": res,
+                "expression": f"{_afficher(prix)} × (1 + {p}/100)", "prix": prix, "taux": p}
     if re.search(r"augment|hausse|majoration|plus cher", ql):
         res = prix * (1 + p / 100)
         return {"methode": "augmentation_pourcentage", "resultat": res,
                 "expression": f"{_afficher(prix)} × (1 + {p}/100)", "prix": prix, "taux": p}
-    if re.search(r"\b(TVA|taxe)\b", ql):
-        res = prix * (1 + p / 100)
-        return {"methode": "taxe_pourcentage", "resultat": res,
-                "expression": f"{_afficher(prix)} × (1 + {p}/100)", "prix": prix, "taux": p}
+    if re.search(r"r[ée]duction|remise|rabais|solde|baisse|moins cher", ql):
+        res = prix * (1 - p / 100)
+        return {"methode": "reduction_pourcentage", "resultat": res,
+                "expression": f"{_afficher(prix)} × (1 − {p}/100)", "prix": prix, "taux": p}
     return None
 
 
@@ -481,24 +513,40 @@ def _resoudre_probleme(q: str) -> dict[str, Any] | None:
 # --------------------------------------------------------------------- API outil
 def _paquet_verifie(r: dict[str, Any]) -> dict[str, Any]:
     """Enveloppe commune des résultats VERIFIED : resultat affiché + resultat_num
-    pour le critic. Les notes de convention (ratio/affine) sont conservées pour
-    la preuve."""
+    pour le critic (None si trop grand pour un float — jamais d'OverflowError)."""
     res = r["resultat"]
     unite = r.get("unite", "")
     aff = _afficher(res) + (f" {unite}" if unite else "")
     note = f" ({r['note']})" if r.get("note") else ""
+    try:
+        num: float | None = float(res)
+        if num in (float("inf"), float("-inf")):
+            num = None
+    except (OverflowError, ValueError, TypeError):
+        num = None
     return {
-        "statut": "VERIFIED", "resultat": aff, "resultat_num": float(res),
+        "statut": "VERIFIED", "resultat": aff, "resultat_num": num,
         "expression": r["expression"], "methode": r["methode"],
         "preuve": f"calcul exact (fractions) : {r['expression']} = {aff}{note}",
     }
 
 
 def resoudre(question: str) -> dict[str, Any]:
-    """Résout de façon DÉTERMINISTE. Retourne statut VERIFIED + résultat, ou UNKNOWN.
-    v10.9 : nombres en lettres, fractions en mots, températures affines,
-    conversions par ratio, constantes triviales — et l'échec de parse donne un
-    CODE de raison interne (jamais de prose technique vers l'utilisateur, N4)."""
+    """Point d'entrée : capture OverflowError/MemoryError (limites de calcul)."""
+    try:
+        return _resoudre(question)
+    except (OverflowError, MemoryError) as e:
+        return {"statut": "UNKNOWN", "raison": "LIMITE_CALCUL",
+                "detail_interne": f"limite de calcul dépassée : {type(e).__name__}",
+                "nombres_detectes": re.findall(r"-?\d+(?:[.,]\d+)?", question or "")[:6]}
+    except ValueError as e:
+        return {"statut": "UNKNOWN", "raison": "LIMITE_CALCUL",
+                "detail_interne": f"valeur non calculable : {type(e).__name__}: {str(e)[:80]}",
+                "nombres_detectes": re.findall(r"-?\d+(?:[.,]\d+)?", question or "")[:6]}
+
+
+def _resoudre(question: str) -> dict[str, Any]:
+    """Résout de façon DÉTERMINISTE. Retourne statut VERIFIED + résultat, ou UNKNOWN."""
     q = question.strip()
 
     # v10.8 — comptage de lettres (outil déterministe, avant toute génération)

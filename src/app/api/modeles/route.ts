@@ -58,10 +58,14 @@ async function appelerSidecar(rafraichir: boolean): Promise<Response> {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   return appelerSidecar(false);
 }
 
-export async function POST() {
+export async function POST(req: Request) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   return appelerSidecar(true);
 }

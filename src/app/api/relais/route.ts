@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, entetesBridge, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/relais — v20261004 : relais NAVIGATEUR → PONT (llm-bridge :3015).
@@ -23,8 +23,11 @@ import { garderOrigine, reponseRefus } from "@/lib/secu";
 
 const URL_PONT_COMPLETE = "http://127.0.0.1:3015/complete";
 const TIMEOUT_MS = 60_000;
-const MAX_MESSAGES = 400;
-const MAX_CONTENU = 200_000;
+/* v1.3.8 : aligné sur la validation stricte du pont (max 50 messages,
+   100 000 car./message, 200 000 car. au total). */
+const MAX_MESSAGES = 50;
+const MAX_CONTENU = 100_000;
+const MAX_TOTAL = 200_000;
 /* v20261007 : plafond de corps (avant parsing) — 400 × 200 000 = 80 Mo
    théoriques, inacceptable à charger en mémoire. */
 const CORPS_MAX_OCTETS = 12_000_000;
@@ -35,30 +38,34 @@ export async function POST(request: Request) {
   const garde = garderOrigine(request);
   if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
 
-  /* v20261007 (B1) : plafond AVANT parsing (même raison que /api/chat : un
-     corps de 80 Mo était chargé en mémoire avant d'être rejeté). */
-  const octets = Number(request.headers.get("content-length") || 0);
-  if (Number.isFinite(octets) && octets > CORPS_MAX_OCTETS) {
-    return Response.json({ erreur: "corps trop volumineux (relais)" }, { status: 413 });
+  /* v20261007 (B1) / v1.3.8 : plafond réel compté sur le FLUX (Content-Length
+     seul est contournable en chunked). */
+  const lecture = await lireCorpsLimite(request, CORPS_MAX_OCTETS);
+  if (!lecture.ok) {
+    return Response.json({ erreur: "corps trop volumineux (relais)" }, { status: lecture.statut });
   }
 
-  let corps: Record<string, unknown> | null = null;
-  try {
-    corps = (await request.json()) as Record<string, unknown>;
-  } catch {
-    corps = null;
-  }
+  const decode = decoderJson(lecture.octets);
+  const corps = decode && typeof decode === "object" && !Array.isArray(decode)
+    ? (decode as Record<string, unknown>)
+    : null;
   const brut = Array.isArray(corps?.messages) ? corps.messages : null;
   if (!brut || brut.length === 0) {
     return Response.json({ erreur: "messages manquants" }, { status: 400 });
   }
+  /* v1.3.8 : on garde les MAX_MESSAGES derniers messages (contexte récent)
+     dans la limite totale de 200 000 caractères du pont. */
   const messages: MessageRelais[] = [];
-  for (const m of brut.slice(0, MAX_MESSAGES)) {
-    const o = (m ?? {}) as { role?: unknown; content?: unknown };
+  let total = 0;
+  const debutFenetre = Math.max(0, brut.length - MAX_MESSAGES);
+  for (let i = brut.length - 1; i >= debutFenetre; i--) {
+    const o = (brut[i] ?? {}) as { role?: unknown; content?: unknown };
     const role = typeof o.role === "string" ? o.role : "user";
     const content = typeof o.content === "string" ? o.content : "";
     if (!content || content.length > MAX_CONTENU) continue;
-    messages.push({ role, content });
+    if (total + content.length > MAX_TOTAL) break;
+    messages.unshift({ role, content });
+    total += content.length;
   }
   if (messages.length === 0) {
     return Response.json({ erreur: "aucun message exploitable" }, { status: 400 });
@@ -72,13 +79,14 @@ export async function POST(request: Request) {
     aEnvoyer.temperature = Math.max(0, Math.min(2, corps.temperature));
   }
   if (typeof corps?.max_tokens === "number" && Number.isFinite(corps.max_tokens)) {
-    aEnvoyer.max_tokens = Math.max(256, Math.min(32_000, corps.max_tokens));
+    aEnvoyer.max_tokens = Math.max(1, Math.min(8192, Math.floor(corps.max_tokens)));
   }
 
   try {
     const reponse = await fetch(URL_PONT_COMPLETE, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      /* v1.3.8 : jeton partagé du pont s'il est configuré côté serveur. */
+      headers: entetesBridge(),
       body: JSON.stringify(aEnvoyer),
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",

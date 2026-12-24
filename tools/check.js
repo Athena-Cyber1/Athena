@@ -116,6 +116,9 @@ if (uiMissing.length) signaler('contrat UI manquant : ' + uiMissing.join(', '));
 const needClasses = ['chat-shell', 'page-demo'];
 for (const c of needClasses) console.log('class ' + c + ': ' + (h.includes('class="' + c) || h.includes(' ' + c + '"') || h.includes(c + ' ')));
 
+if (!fs.existsSync(path.join(dir, 'design'))) {
+  signaler('miroirs générés absents (docs/design) — lancez d\'abord : node tools/prepare-assets.js (ou npm run check)');
+}
 const scripts = [...h.matchAll(/<script src="([^"]+)"/g)].map(x => x[1]);
 console.log('scripts: ' + JSON.stringify(scripts));
 for (const s of scripts) {

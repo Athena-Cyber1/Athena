@@ -7,7 +7,10 @@ const { execFileSync } = require('child_process');
 
 const dir = path.join(__dirname, '..');
 const outil = path.join(dir, 'tools', 'cache-version.js');
-const cible = path.join(dir, 'design', 'theme-loader.js');
+// Ce fichier est générique ; on modifie le manifesté `docs/api-shim.js`
+// car `design/theme-loader.js` n'est plus versionné (gitignoré). Le test
+// doit cibler un fichier traqué pour que le garde détecte la conversion CRLF/LF.
+const cible = path.join(dir, 'docs', 'api-shim.js');
 const avant = fs.readFileSync(cible, 'utf8');
 
 const lancer = () => execFileSync(process.execPath, [outil], { cwd: dir, encoding: 'utf8' });

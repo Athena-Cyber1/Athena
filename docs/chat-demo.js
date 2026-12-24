@@ -243,6 +243,16 @@ function signalCombine(ms, ...signaux) {
    des trois couches (le client, plus long, ne coupe pas un agent lent) et le
    diagnostic cite la borne réellement franchie. */
 const BORNES_AGENT = { exec: 95000, write: 40000, browser: 40000, lecture: 35000 };
+/* v20261224 : jeton d'accès de l'agent local (obligatoire). Source unique :
+   window.ATHENA_AGENT_TOKEN (jamais dans keys.js public !) ou la clé `agent`
+   de localStorage.athena_api_keys. Utilisé pour la voie directe (HUD :3020). */
+function jetonAgentLocal() {
+  try { if (window.ATHENA_AGENT_TOKEN) return String(window.ATHENA_AGENT_TOKEN).trim(); } catch (_) {}
+  try {
+    const k = JSON.parse(localStorage.getItem('athena_api_keys') || '{}') || {};
+    return String((k && k.agent) || '').trim();
+  } catch (_) { return ''; }
+}
 /* v20261007 : helper UNIQUE pour tous les appels à l'agent local. Cinq `fetch`
    partaient sans `signal` ni timeout (/api/exec en mode probe, /api/write ×2,
    /api/browser, /api/read, /api/read de relecture) : sur une connexion
@@ -256,6 +266,15 @@ function appelAgent(chemin, options, ms) {
   const jeu = (window.__athenaCtrlsExec = window.__athenaCtrlsExec || new Set());
   jeu.add(ctrl);
   const init = Object.assign({}, options || {}, { signal: ctrl.signal });
+  /* v20261224 : la voie Next relaie le jeton agent ; on l'ajoute s'il existe
+     (sur Pages, le shim le pose de son côté). */
+  {
+    const jAppel = jetonAgentLocal();
+    if (jAppel) {
+      init.headers = Object.assign({}, init.headers || {});
+      if (!init.headers['x-athena-token']) init.headers['x-athena-token'] = jAppel;
+    }
+  }
   const borne = ms || BORNES_AGENT.lecture;
   const minuterie = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, borne);
   /* v20261007 : on BUFFERISE le corps avant de rendre la main. La promesse
@@ -321,7 +340,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) arreterTachesFond();
   else demarrerTachesFond();
 });
-window.addEventListener('pagehide', () => { arreterTachesFond(); tachesFond.clear(); });
+/* Ne PAS vider le registre ici : en restauration bfcache (retour arrière/avant),
+   l'état JS survit mais pageshow ne recréerait pas les tâches — elles seraient
+   perdues jusqu'au rechargement. On met seulement en pause, pageshow relance. */
+window.addEventListener('pagehide', () => { arreterTachesFond(); });
 window.addEventListener('pageshow', () => { demarrerTachesFond(); });
 
 function fichierVersBase64(fichier) {
@@ -3793,16 +3815,21 @@ async function lancerActionNavigateur(ligne, bouton, codeEl, opts) {
   hnavOccupe = true;
   majBadgeNavigateur();
 
-  const poster = (confirme) => appelAgent('/api/browser', {
+  const poster = (confirme, nonce) => appelAgent('/api/browser', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: p.action, arg: p.arg || undefined, confirme: confirme === true }),
+    body: JSON.stringify({ action: p.action, arg: p.arg || undefined, confirme: confirme === true,
+      nonce: typeof nonce === 'string' && nonce ? nonce : undefined }),
   }, BORNES_AGENT.browser);
 
   try {
     let r;
     if (auto) {
       r = await poster(true);
+      if (r.status === 428) {
+        const dj = await r.json().catch(() => ({}));
+        r = await poster(true, dj && dj.nonce);
+      }
     } else {
       r = await poster(false);
       if (r.status === 428) {
@@ -3814,7 +3841,7 @@ async function lancerActionNavigateur(ligne, bouton, codeEl, opts) {
           titre: p.action === 'ouvrir' ? 'Ouvrir ce site dans le navigateur ?'
             : 'Évaluer du JavaScript dans la page ?',
           message: (dj.origine ? 'Site : ' + dj.origine + '\n' : '')
-            + 'Action : ' + brut.slice(0, 200)
+            + 'Action :\n' + brut
             + '\nAgent local 127.0.0.1:3020 — Firefox est piloté par le modèle.',
           labelOk: 'Lancer',
           danger: p.action === 'js',
@@ -3825,7 +3852,7 @@ async function lancerActionNavigateur(ligne, bouton, codeEl, opts) {
           if (bouton) { bouton.disabled = false; bouton.textContent = 'Lancer'; }
           return null;
         }
-        r = await poster(true);
+        r = await poster(true, dj && dj.nonce);
       }
     }
     const d = await r.json().catch(() => ({}));
@@ -3942,28 +3969,37 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
        flux qui cale laisse le bouton sur '…' pour toujours. */
     const BORNE_FLUX_MS = 90000;
   try {
-    if (!auto) {
+    /* v20261224 : sonde TOUJOURS (même en auto) pour obtenir le nonce serveur
+       de confirmation, lié à la commande (TTL 120 s, usage unique). En auto,
+       la modale est simplement sautée — le nonce reste exigé par l'agent. */
+    let nonceExec = '';
+    {
 const probe = await appelAgent('/api/exec', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ commande: brut, confirme: false }),
   }, BORNES_AGENT.exec);
       const dj = await probe.json().catch(() => ({}));
-      if (probe.status === 403 || (dj && dj.erreur && dj.motif)) {
-        return echec('Bloqué : ' + (dj.motif || dj.erreur));
+      if (probe.status === 403 || (dj && (dj.motif || dj.code === 'JETON_REQUIS'))) {
+        return echec('Bloqué : ' + (dj.motif || dj.erreur || 'jeton requis'));
       }
       if (probe.status !== 428 && !probe.ok) {
         const msgProbe = (dj && dj.erreur) || ('Erreur agent (' + probe.status + ')');
         return echec(msgProbe + (dj && dj.aide ? ' — ' + dj.aide : ''));
       }
-      const ok = await boiteModale({
-        titre: 'Exécuter sur ce PC ?',
-        message: 'Commande : ' + brut.slice(0, 180) + (brut.length > 180 ? '…' : '') +
-          '\nAgent local 127.0.0.1:3020 — confirmez seulement si vous faites confiance à cette commande.',
-        labelOk: 'Exécuter',
-        danger: true,
-      });
-      if (!ok) { zone().textContent = 'Annulé.'; return null; }
+      if (dj && typeof dj.nonce === 'string') nonceExec = dj.nonce;
+      if (!auto) {
+        const ok = await boiteModale({
+          titre: 'Exécuter sur ce PC ?',
+          /* Sécurité : la commande est affichée EN ENTIER (plus de troncature à
+             180 caractères qui masquait un suffixe malveillant). */
+          message: 'Commande :\n' + brut +
+            '\nAgent local 127.0.0.1:3020 — confirmez seulement si vous faites confiance à cette commande.',
+          labelOk: 'Exécuter',
+          danger: true,
+        });
+        if (!ok) { zone().textContent = 'Annulé.'; return null; }
+      }
     }
     /* v20260926b (direct) : UN SEUL POST avec flux:true — sortie EN DIRECT
        (terminal ci-dessus), ou JSON unique si l'agent est ancien. En cas de
@@ -3976,10 +4012,12 @@ const probe = await appelAgent('/api/exec', {
          d'une tâche longue — la commande est alors perdue à jamais et la
          chaîne s'arrête. On réessaie 3 fois avec attente : la garde le
          relance en 20 s, la commande repart. Seul l'échec RÉEL est rendu. */
+      const entetesFlux = { 'Content-Type': 'application/json' };
+      { const jFlux = jetonAgentLocal(); if (jFlux) entetesFlux['x-athena-token'] = jFlux; }
       const posterExec = () => fetch('/api/exec', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ commande: brut, confirme: true, flux: true }),
+        headers: entetesFlux,
+        body: JSON.stringify({ commande: brut, confirme: true, flux: true, nonce: nonceExec || undefined }),
         signal: ctrlFlux ? ctrlFlux.signal : undefined,
       });
       let rf = null;
@@ -4762,7 +4800,10 @@ async function enregistrerFichierLocal(chemin, contenu, bouton, carte, opts) {
   try {
     let existe = false;
     let cheminAbs = brutChemin;
-    if (!auto) {
+    let nonceEcriture = '';
+    /* v20261224 : sonde TOUJOURS (nonce lié au chemin + contenu) ; modale
+       seulement en manuel. */
+    {
 const probe = await appelAgent('/api/write', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4778,25 +4819,30 @@ const probe = await appelAgent('/api/write', {
       }
       existe = Boolean(dj && dj.existe);
       if (dj && dj.chemin) cheminAbs = String(dj.chemin);
-      const ok = await boiteModale({
-        titre: 'Enregistrer sur ce PC ?',
-        message: 'Fichier : ' + String(cheminAbs).slice(0, 180)
-          + '\nTaille : ' + tailleFichier(texte.length)
-          + (existe ? '\nRemplacera le fichier existant.' : '')
-          + '\nAgent local 127.0.0.1:3020 — confirmez seulement si vous faites confiance à ce contenu.',
-        labelOk: 'Enregistrer',
-        danger: existe,
-      });
-      if (!ok) {
-        statut('annulé');
-        occuper(false);
-        return null;
+      if (dj && typeof dj.nonce === 'string') nonceEcriture = dj.nonce;
+      if (!auto) {
+        const ok = await boiteModale({
+          titre: 'Enregistrer sur ce PC ?',
+          message: 'Fichier : ' + String(cheminAbs)
+            + '\nTaille : ' + tailleFichier(texte.length)
+            + (existe ? '\nRemplacera le fichier existant.' : '')
+            + '\n\nAperçu du contenu :\n' + (texte.length > 1200 ? texte.slice(0, 1200) + '\n[… ' + (texte.length - 1200) + ' caractères non affichés …]' : texte)
+            + '\n\nAgent local 127.0.0.1:3020 — confirmez seulement si vous faites confiance à ce contenu.',
+          labelOk: 'Enregistrer',
+          danger: existe,
+        });
+        if (!ok) {
+          statut('annulé');
+          occuper(false);
+          return null;
+        }
       }
     }
 const r = await appelAgent('/api/write', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: true, ecraser: true,
+      nonce: nonceEcriture || undefined,
       ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
   }, BORNES_AGENT.write);
     const d = await r.json().catch(() => ({}));
@@ -5481,13 +5527,15 @@ zone.className = 'diffusion';
         txtEl = document.createElement('div');   /* v20261007 (dp) : markdown, plus texte brut */
         txtEl.className = 'diffusion-texte';
         txtEl.textContent = queue;
-        zone.append(txtEl, curseur);
+        zone.append(txtEl);
         zone.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         afficheReponse = reponse;
         afficheQueue = queue;
         renduJusqua = limite;
       }
-    } catch {}
+    } catch (e) {
+      try { console.warn('diffusion progressive :', e && e.message ? e.message : e); } catch (eW) {}
+    }
     return blocOuvert;
   };
   let penseeEl = null;
@@ -5659,8 +5707,11 @@ zone.className = 'diffusion';
       const debutQueue = Math.max(renduJusqua, reponse.length - FENETRE_DIFFUSION);
       const queue = ouvertBloc ? '' : reponse.slice(debutQueue);
       if (queue !== afficheQueue) {
-        if (queue.startsWith(afficheQueue)) txtEl.append(document.createTextNode(queue.slice(afficheQueue.length)));
-        else txtEl.textContent = queue;
+        /* Rendu unifié avec le flux SSE : la queue est tronquée de ses
+           constructions inachevées puis rendue en markdown (avant : texte brut). */
+        txtEl.replaceChildren();
+        const affichable = tronquerQueue(queue);
+        if (affichable) txtEl.appendChild(formater(affichable));
         afficheQueue = queue;
       }
       afficheReponse = reponse;
@@ -5683,6 +5734,11 @@ zone.className = 'diffusion';
    plus les seuils arbitraires. Fenêtre large + compression par le shim. */
 const FENETRE_API = 400;
 const MAX_CONTENU_API = 380000;
+/* Plafond GLOBAL du corps envoyé : 400 × 380 000 caractères représentaient
+   ~152 Mo de JSON théorique (gel du navigateur, 413, quotas gaspillés). On
+   garde la fenêtre large par message mais on borne le total, en conservant
+   toujours les messages les plus récents en priorité. */
+const MAX_TOTAL_API = 400000;
 const MARQUEUR_COUPURE = '\n\n[… tronqué …]';
 
 function preparerHistorique(messages) {
@@ -5705,6 +5761,30 @@ function preparerHistorique(messages) {
       return { role, content };
     });
   if (propres.length === 0) return propres;
+  /* Plafond global : on parcourt du plus récent au plus ancien ; les messages
+     qui dépassent le budget total sont coupés (ou retirés s'ils sont trop
+     anciens), sans jamais dépasser MAX_TOTAL_API. */
+  (function bornerTotal() {
+    let total = 0;
+    for (let i = propres.length - 1; i >= 0; i -= 1) {
+      const c = propres[i].content;
+      if (total + c.length > MAX_TOTAL_API) {
+        const reste = Math.max(0, MAX_TOTAL_API - total);
+        if (reste > 400) {
+          const utile = reste - MARQUEUR_COUPURE.length;
+          if (utile > 0) {
+            const tete = Math.floor(utile * 0.55);
+            propres[i] = { role: propres[i].role, content: c.slice(0, tete) + MARQUEUR_COUPURE + c.slice(-(utile - tete)) };
+            total += propres[i].content.length;
+          }
+        } else {
+          propres.splice(i, 1);
+        }
+      } else {
+        total += c.length;
+      }
+    }
+  })();
   if (propres.length <= FENETRE_API) return propres;
   /* v1.2 (contexte) : l'ancienne formule ne gardait que le SYSTEME + les 399
      DERNIERS messages. Dès 400 messages de session, TOUT le début disparaissait
@@ -8986,9 +9066,12 @@ function hnavDirectOk() {
 }
 async function hudNavApi(payload) {
   const poster = async (url) => {
+    const entetes = { 'Content-Type': 'application/json' };
+    const j = jetonAgentLocal();
+    if (j) entetes['x-athena-token'] = j;
     const r = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: entetes,
       body: JSON.stringify(payload),
     });
     return { st: r.status, d: await r.json().catch(() => ({})) };
@@ -9067,7 +9150,10 @@ async function hudNavEtat() {
       /* v1.8 : même voie directe que le flux d'images (voir hudNavApi) —
          /sante passe aussi par Next uniquement en secours. */
       const url = hnavDirectOk() ? HNAV_AGENT + '/sante' : '/api/browser';
-      const r = await fetch(url, { cache: 'no-store' });
+      const entetesEtat = {};
+      const jEtat = jetonAgentLocal();
+      if (hnavDirectOk() && jEtat) entetesEtat['x-athena-token'] = jEtat;
+      const r = await fetch(url, { cache: 'no-store', headers: entetesEtat });
       d = await r.json();
       if (seq !== hnavSeq) return hnavEtat;
       if (d && typeof d.navigateur === 'string') etat = d.navigateur;
@@ -9223,7 +9309,9 @@ async function hudNavCapture(prioritaire) {
     if (!hnavBoiteSuivie) hnavSuivreBoite();
     const rep = await hudNavApi({
       action: 'cadre',
-      confirme: true,
+      /* v20261224 : pas de confirmation pour une lecture d'image — envoyer
+         confirme:true exigerait désormais un nonce serveur (428). */
+      confirme: false,
       /* taille de la boîte d'affichage (agent : setViewportSize si changée) */
       taille: (hnavBoite.w >= 240 && hnavBoite.h >= 200) ? hnavBoite : undefined,
     });
@@ -9663,7 +9751,7 @@ function hnavGeste(action, arg, opts) {
     hnavOccupe = true;
     majBadgeNavigateur();
     try {
-      const rep = await hudNavApi({ action: action, arg: arg, confirme: true });
+      const rep = await hudNavApi({ action: action, arg: arg, confirme: false });
       const d = rep.d || {};
       hnavSeq++;
       if (typeof d.navigateur === 'string') hnavEtat = d.navigateur;
@@ -9710,7 +9798,8 @@ function hnavOuvrirAdresse(brut) {
   const url = String(brut || '').trim();
   if (!url) return Promise.resolve();
   const avecScheme = /^(https?:|file:)/i.test(url) ? url : 'https://' + url;
-  const poster = (confirme) => hudNavApi({ action: 'ouvrir', arg: avecScheme, confirme: confirme === true });
+  const poster = (confirme, nonce) => hudNavApi({ action: 'ouvrir', arg: avecScheme,
+    confirme: confirme === true, nonce: typeof nonce === 'string' && nonce ? nonce : undefined });
   return hnavFile = hnavFile.then(async () => {
     hnavSaisie++;
     hnavOccupe = true;
@@ -9727,7 +9816,7 @@ function hnavOuvrirAdresse(brut) {
           labelOk: 'Lancer',
         });
         if (!confirme) { hnavInfo('Ouverture annulée.', false); return; }
-        rep = await poster(true);
+        rep = await poster(true, rep.d && rep.d.nonce);
       }
       const d = rep.d || {};
       hnavSeq++;

@@ -24,7 +24,13 @@ import os
 import time
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
 from typing import Any
+
+# v1.3 — mode "sec" déterministe : quand ce ContextVar est True (positionné par
+# l'executor pendant l'exécution d'un outil en mode sec), AUCUN chemin ne doit
+# appeler le LLM (ex. sélection d'outil MCP par LLM).
+MODE_SEC: ContextVar[bool] = ContextVar("athena_mode_sec", default=False)
 
 BRIDGE = os.environ.get("ATHENA_LLM_BRIDGE", "http://127.0.0.1:3015")
 TIMEOUT = 60
@@ -55,6 +61,19 @@ class MoteurLLM:
         self._modeles: dict[str, Any] | None = None
         self._modeles_ts = 0.0
 
+    @staticmethod
+    def _entetes(extra: dict[str, str] | None = None) -> dict[str, str]:
+        """En-têtes du pont ; ajoute le jeton partagé s'il est configuré
+        (ATHENA_BRIDGE_TOKEN, repli ATHENA_AGENT_TOKEN) — le bridge l'exige
+        alors sur TOUTES ses routes, /sante comprise."""
+        h = {"Content-Type": "application/json"}
+        if extra:
+            h.update(extra)
+        jeton = os.environ.get("ATHENA_BRIDGE_TOKEN") or os.environ.get("ATHENA_AGENT_TOKEN") or ""
+        if jeton:
+            h["x-athena-token"] = jeton
+        return h
+
     # ----------------------------------------------------------------- santé
     def disponible(self, cache_s: float = 15.0) -> bool:
         """v10.9.2 : santé = le pont répond ET son circuit n'est pas OUVERT.
@@ -65,7 +84,8 @@ class MoteurLLM:
         ok = False
         llm_dispo = False
         try:
-            with urllib.request.urlopen(f"{self.base}/sante", timeout=3) as r:
+            req_sante = urllib.request.Request(f"{self.base}/sante", headers=self._entetes())
+            with urllib.request.urlopen(req_sante, timeout=3) as r:
                 data = json.loads(r.read().decode())
                 ok = (r.status == 200)
                 # v20260926d (kimi) : champ absent = on ne sait pas — défaut
@@ -112,7 +132,7 @@ class MoteurLLM:
         timeout_effort = TIMEOUT_EFFORT if effort in EFFORTS_LONGS else TIMEOUT
         for essai in range(2):  # 1 reprise : uniquement pannes réseau pures
             req = urllib.request.Request(f"{self.base}/complete", data=corps,
-                                         headers={"Content-Type": "application/json"}, method="POST")
+                                         headers=self._entetes(), method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=timeout_effort) as r:
                     data = json.loads(r.read().decode())
@@ -131,8 +151,10 @@ class MoteurLLM:
                 dernier = {"erreur": LIBELLE_INDISPONIBLE, "code": code,
                            "detail_interne": brut,
                            "duree_ms": int((time.time() - debut) * 1000)}
-                if code in ("RATE_LIMITED", "CIRCUIT_OUVERT", "QUEUE_SATUREE"):
-                    break  # quota/circuit : une reprise immédiate ne sert à rien
+                if code in ("RATE_LIMITED", "CIRCUIT_OUVERT", "QUEUE_SATUREE", "JETON_REQUIS", "ORIGINE_REFUSEE"):
+                    break  # quota/circuit/auth : une reprise immédiate ne sert à rien
+                if 400 <= e.code < 500 and e.code not in (408, 429):
+                    break  # 4xx (validation, type, non autorisé) : ne pas rejouer
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
                 # v20260926d (kimi) : réseau pur UNIQUEMENT — une reprise peut
                 # suffire (HTTPError est déjà traité ci-dessus, pas ici).
@@ -154,7 +176,7 @@ class MoteurLLM:
     def search(self, query: str, num: int = 6) -> dict[str, Any] | None:
         corps = json.dumps({"query": query, "num": num}).encode()
         req = urllib.request.Request(f"{self.base}/search", data=corps,
-                                     headers={"Content-Type": "application/json"}, method="POST")
+                                     headers=self._entetes(), method="POST")
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read().decode())
@@ -168,7 +190,8 @@ class MoteurLLM:
         if self._statut is not None and time.time() - self._statut_ts < cache_s:
             return self._statut
         try:
-            with urllib.request.urlopen(f"{self.base}/statut", timeout=2) as r:
+            req_statut = urllib.request.Request(f"{self.base}/statut", headers=self._entetes())
+            with urllib.request.urlopen(req_statut, timeout=2) as r:
                 self._statut = json.loads(r.read().decode())
         except Exception:
             self._statut = {"dispo": False, "erreur": "PONT_INJOIGNABLE"}
@@ -187,7 +210,7 @@ class MoteurLLM:
         if not rafraichir and cache is not None and time.time() - self._modeles_ts < 5.0:
             return cache
         methode = "POST" if rafraichir else "GET"
-        req = urllib.request.Request(f"{self.base}/modeles", method=methode)
+        req = urllib.request.Request(f"{self.base}/modeles", headers=self._entetes(), method=methode)
         try:
             with urllib.request.urlopen(req, timeout=14 if rafraichir else 6) as r:
                 data = json.loads(r.read().decode())

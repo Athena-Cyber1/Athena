@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { entetesAgent, garderOrigine, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/browser — proxy local-agent (127.0.0.1:3020), route navigateur.
@@ -100,12 +100,27 @@ async function proxyFlux(spec: string, req: Request): Promise<Response> {
   } catch {
     /* signal absent : on repose sur la déconnexion du lecteur */
   }
-  return relayerFlux(m[1], m[2], amont.signal);
+  return relayerFlux(m[1], m[2], amont.signal, entetesAgentSansType(req));
 }
 
-async function relayerFlux(w: string, h: string, signal: AbortSignal): Promise<Response> {
+function entetesAgentSansType(req: Request): Record<string, string> {
+  const h = entetesAgent(req);
+  delete h["Content-Type"];
+  return h;
+}
+
+async function relayerFlux(
+  w: string,
+  h: string,
+  signal: AbortSignal,
+  headers: Record<string, string>
+): Promise<Response> {
   try {
-    const r = await fetch(`${AGENT}/flux?w=${w}&h=${h}`, { cache: "no-store", signal });
+    const r = await fetch(`${AGENT}/flux?w=${w}&h=${h}`, {
+      cache: "no-store",
+      signal,
+      headers,
+    });
     if (!r.ok || !r.body) {
       const txt = await r.text().catch(() => "");
       return new Response(txt || JSON.stringify({ erreur: `flux amont HTTP ${r.status}` }), {
@@ -138,7 +153,7 @@ export async function GET(req: Request) {
   if (refus) return refus;
   const flux = new URL(req.url).searchParams.get("flux");
   if (flux !== null) return proxyFlux(flux, req);
-  return proxy("/sante");
+  return proxy("/sante", { headers: entetesAgentSansType(req) });
 }
 
 export async function POST(req: Request) {
@@ -151,6 +166,7 @@ export async function POST(req: Request) {
     action?: unknown;
     arg?: unknown;
     confirme?: unknown;
+    nonce?: unknown;
     taille?: { w?: unknown; h?: unknown };
   } = {};
   try {
@@ -165,6 +181,7 @@ export async function POST(req: Request) {
     action: string;
     arg?: string;
     confirme?: boolean;
+    nonce?: string;
     taille?: { w: number; h: number };
   } = {
     action: corps.action.trim().slice(0, 32),
@@ -182,6 +199,10 @@ export async function POST(req: Request) {
     corpsNettoye.arg = corps.arg;
   }
   if (corps.confirme === true) corpsNettoye.confirme = true;
+  /* v1.3.8 : nonce de confirmation (428) relayé tel quel à l'agent. */
+  if (typeof corps.nonce === "string" && corps.nonce.length > 0 && corps.nonce.length <= 64) {
+    corpsNettoye.nonce = corps.nonce;
+  }
   /* v1.3.6 : la taille de .navigateur-corps (pixels écran) accompagne `cadre` :
      sans elle, l'agent garde son viewport par défaut et le relais affiche une
      image qui ne remplit plus la boîte. On ne la propage QUE si elle est
@@ -197,7 +218,7 @@ export async function POST(req: Request) {
 
   return proxy("/browser", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: entetesAgent(req),
     body: JSON.stringify(corpsNettoye),
   });
 }
