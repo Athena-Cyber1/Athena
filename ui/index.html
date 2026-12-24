@@ -1,0 +1,390 @@
+﻿<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>/* v20260926l : thème avant le premier rendu (pas de flash). */
+    try { var p = JSON.parse(localStorage.getItem('chat-preferences') || '{}'); document.documentElement.dataset.theme = (p && p.theme === 'light') ? 'light' : 'dark'; } catch (e) {}</script>
+  <title>Athéna — assistant</title>
+  <meta name="description" content="Athena" />
+  <meta name="keywords" content="Athena" />
+  <!-- v20261224 : CSP. Le site est statique (GitHub Pages) : pas d'en-têtes
+       possibles, donc meta. 'unsafe-inline' reste nécessaire pour les scripts
+       inline (thème) et les styles injectés ; tout le reste est verrouillé.
+       connect-src autorise https: (providers LLM variés) + le stack local. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261224d" />
+  <link rel="stylesheet" href="./css/athena-demo.css?v=20261224d" />
+  <!-- v20261224 : polices 100 % auto-hébergées (Inter dans ./fonts), plus aucun
+       appel à Google Fonts (confidentialité, hors-ligne, zéro CDN). -->
+  <style>
+    :root {
+      --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-geist-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+  </style>
+  <style>
+    /* v20260926h : Inter auto-hébergée (./fonts) — plus proche équivalent
+       libre de Styrene (police de Claude). woff2 latin, swap, zéro CDN. */
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("./fonts/inter-400.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("./fonts/inter-500.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("./fonts/inter-700.woff2") format("woff2");
+    }
+  </style>
+</head>
+<body>
+  <div class="page-demo">
+    <div id="app">
+      <!-- ————— Barre latérale ————— -->
+      <aside id="sidebar" class="sidebar" aria-label="Barre latérale">
+        <div class="side-corps">
+          <div class="side-brand">
+            <span>Athena</span>
+          </div>
+          <button id="nouvelle-discussion" type="button" class="btn-nouvelle">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /> <path d="M12 5v14" /></svg>
+            Nouvelle discussion
+          </button>
+
+          <nav class="side-nav" aria-label="Navigation principale">
+            <button id="nav-projets" class="side-nav-item" type="button">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
+              <span>Projets</span>
+            </button>
+<button id="nav-personnaliser" class="side-nav-item" type="button">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /> <rect width="20" height="14" x="2" y="6" rx="2" /></svg>
+                <span>Personnaliser</span>
+              </button>
+          </nav>
+
+          <div class="side-bloc">
+            <div class="side-bloc-titre">
+              <span>Discussions et tâches</span>
+              <button id="filtre-discussions" class="filtre-discussions" type="button" title="Filtrer les discussions" aria-label="Filtrer les discussions">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20" /> <path d="M6 12h12" /> <path d="M9 19h6" /></svg>
+              </button>
+            </div>
+            <div class="side-recherche">
+              <input
+                id="recherche-conversations"
+                type="search"
+                class="recherche"
+                placeholder="Rechercher…"
+                aria-label="Rechercher une conversation"
+                autocomplete="off"
+              />
+              <button
+                id="plier-conversations"
+                type="button"
+                class="plier"
+                title="Plier / déplier la liste"
+                aria-label="Plier la liste des conversations"
+                aria-expanded="true"
+                aria-controls="liste-conversations"
+              ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+            </div>
+            <nav id="liste-conversations" class="liste-conversations" aria-label="Conversations"></nav>
+            <p id="aucun-resultat" class="aucun-resultat" hidden>Aucun résultat pour cette recherche.</p>
+          </div>
+
+<!-- v20261007 (dq) : section « Projets » de la barre latérale retirée — les
+             projets restent gérables depuis la vue #nav-projets, qui affiche la
+             même liste. ATTENTION : le </div> qui suit ferme la <aside class="side">
+             ; le retirer ferait avaler tout le document par la barre latérale. -->
+          </div>
+
+        <div class="side-pied">
+          <!-- v20260926n : le compte est la 3e icône des utilitaires. -->
+          <div class="side-utilitaires">
+            <button id="telecharger-conversations" type="button" title="Télécharger les conversations" aria-label="Télécharger les conversations">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17V3" /> <path d="m6 11 6 6 6-6" /> <path d="M19 21H5" /></svg>
+            </button>
+            <button id="rechercher-conversations" type="button" title="Rechercher une discussion" aria-label="Rechercher une discussion">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></svg>
+            </button>
+<!-- v20261007 (dw) : #ouvrir-journal retiré de la barre latérale sur demande.
+     Le HUD journal reste rendu par rendreHudJournal() mais n'a plus de
+     déclencheur : c'est le seul point d'entrée qui disparaît, le code
+     n'était pas câblé ailleurs. -->
+<div class="compte-wrap">
+              <button
+                id="ouvrir-compte"
+                type="button"
+                class="compte-bouton"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="menu-compte"
+                title="Compte"
+              >
+                <span class="avatar" aria-hidden="true">N</span>
+                <span class="compte-infos">
+                  <span class="compte-nom">Neyzoxx</span>
+                  <small>Free</small>
+                </span>
+              </button>
+              <div id="menu-compte" class="menu-compte" hidden role="menu" aria-label="Menu du compte">
+                <button id="gerer-compte" type="button" role="menuitem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /> <circle cx="12" cy="7" r="4" /></svg> Gérer le compte</button>
+                <button id="preferences-compte" type="button" role="menuitem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H3" /> <path d="M12 19H3" /> <path d="M14 3v4" /> <path d="M16 17v4" /> <path d="M21 12h-9" /> <path d="M21 19h-5" /> <path d="M21 5h-7" /> <path d="M8 10v4" /> <path d="M8 12H3" /></svg> Préférences</button>
+                <button id="aide-compte" type="button" role="menuitem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /> <path d="M12 17h.01" /></svg> Aide et assistance</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ————— Zone de discussion ————— -->
+      <main class="chat-shell">
+        <header class="chat-tete">
+          <button
+            id="bascule-sidebar"
+            type="button"
+            class="bascule"
+            title="Réduire la barre latérale (Ctrl+B)"
+            aria-label="Réduire la barre latérale"
+            aria-expanded="true"
+            aria-controls="sidebar"
+          >
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M9 3v18" /></svg>
+          </button>
+          <div class="chat-marque">
+            <h1 id="titre-conversation">Nouvelle discussion</h1>
+          </div>
+          <div class="zone-fichiers">
+            <button
+              id="liste-fichiers"
+              class="btn-fichiers"
+              type="button"
+              title="Fichiers de la conversation"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="panneau-fichiers"
+            >
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
+              <span>Fichiers</span>
+            </button>
+            <div id="panneau-fichiers" class="panneau-fichiers" hidden role="menu" aria-label="Fichiers de la conversation"></div>
+          </div>
+          <!-- v1.5 : le bouton ouvre un HUD DOCKÉ À DROITE (coquille du rendu
+               de l'interpréteur). Le HUD lui-même vit AU NIVEAU DU CORPS,
+               à côté de #interpreteur : un position:fixed reste prisonnier
+               d'un ancêtre transformé/flouté, donc un HUD imbriqué dans
+               l'en-tête n'aurait que la hauteur de l'en-tête. -->
+          <button id="btn-navigateur" type="button" class="btn-fichiers btn-nav" aria-expanded="false" aria-controls="hud-navigateur" title="Navigateur du modèle — clique dans la page pour naviguer, molette pour défiler, clavier pour saisir">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" /></svg>
+            <span class="hnav-lbl">Navigateur</span>
+          </button>
+          <!-- v20261007 (dw) : l'icône de #partager est retirée et le texte centré. Le
+     bouton est le seul labelled par du texte seul dans cette barre : l'icône
+     de partage y apportait une seconde lecture pour rien. -->
+          <button id="partager" class="btn-partager" type="button" title="Copier la conversation">
+            <span>Partager</span>
+          </button>
+        </header>
+
+        <!-- §8.7-4 : plan de travail visible — alimenté par le bloc athena-plan
+             (majPlan), persisté par conversation (_plan), réinjecté à chaque
+             tour (body.plan → consigne système). Masqué quand il est vide. -->
+<div id="hud-plan" class="hud-plan" hidden role="status" aria-label="Plan de travail en cours">
+             <!-- v20261007 (dm) : le plan est REPLABLE et compact. Il prenait
+                  jusqu'à 34vh et poussaient le fil de discussion hors de
+                  l'écran. Enfolded par defaut, avec le suivi "2/5" dans
+                  l'entete : l'information utile (ou le travail est-il encore
+                  en cours) reste visible sans occuper l'ecran.
+                  Le point anime de l'entete indique que le modele travaille. -->
+             <button id="plan-tete" class="plan-tete" type="button" aria-expanded="false" aria-controls="plan-corps">
+               <span class="plan-tete-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+               <span class="plan-tete-nom">Plan de travail</span>
+               <span id="plan-suivi" class="plan-suivi" aria-live="polite"></span>
+               <span id="plan-actif" class="plan-actif" aria-hidden="true"><i></i></span>
+             </button>
+             <div id="plan-corps" class="plan-corps" hidden>
+               <ol class="plan-liste"></ol>
+             </div>
+           </div>
+        <div id="msgs" class="msgs" role="log" aria-live="polite" aria-label="Fil de discussion"></div>
+
+        <div id="file-preview" class="file-preview" aria-live="polite"></div>
+
+        <form id="form" class="composeur">
+          <div class="composeur-carte">
+            <button
+              id="attacher"
+              type="button"
+              class="btn-attacher"
+              title="Joindre un fichier (Alt+A)"
+              aria-label="Joindre un fichier"
+            ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /> <path d="M12 5v14" /></svg></button>
+            <div class="saisie-zone">
+              <span id="saisie-mirror" class="saisie-mirror" aria-hidden="true"></span>
+              <textarea
+                id="saisie"
+                name="saisie"
+                class="saisie"
+                rows="1"
+                maxlength="8000"
+                autocomplete="off"
+                placeholder="Écrivez votre message…"
+                aria-label="Votre message"
+              ></textarea>
+            </div>
+            <span id="compteur-saisie" class="compteur-saisie" aria-live="off">0 / 8000</span>
+            <button id="btn" type="submit" class="btn-envoyer" title="Envoyer" aria-label="Envoyer">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v7a4 4 0 0 1-4 4H4" /> <path d="m9 10-5 5 5 5" /></svg>
+            </button>
+          </div>
+          <div class="composeur-pied">
+            <span>Les IA peuvent commettre des erreurs. Vérifiez les réponses.</span>
+            <div class="composeur-modele">
+              <!-- v20261007 (dh) : modèle, effort et température réunis dans UN
+                   seul bouton. Ils étaient trois boutons (plus contexte et
+                   journal) dans un pied large de 744 px : le conteneur passait
+                   à la ligne, la mention d'avertissement flottait seule en
+                   haut et les commandes en bas, sans lien. Un bouton unique
+                   affiche les trois valeurs séparées par des filets et ouvre
+                   un panneau unique regroupant les trois listes. Les ids des
+                   valeurs (modele/effort/temp) et des trois sections sont
+                   conservés : le JS existant continue de les alimenter. -->
+              <div class="hud-reglages-wrap hud-reglages-bas">
+                <button id="btn-reglages" type="button" class="btn-modele btn-reglages" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Modèle, effort de raisonnement et température — clic pour changer">
+                  <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
+                  <span class="reglage-sep" aria-hidden="true"></span>
+                  <span class="reglage-partie reglage-partie-effort"><span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" /></svg></span><span id="effort-actif-nom" class="reglage-val">max</span></span>
+                  <span class="reglage-sep" aria-hidden="true"></span>
+                  <span class="reglage-partie reglage-partie-temp"><span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></svg></span><span id="temp-actif-nom" class="reglage-val">0.6</span></span>
+                  <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+                </button>
+                <div id="hud-reglages" class="hud-modeles hud-reglages" hidden role="dialog" aria-label="Réglages : modèle, effort de raisonnement et température">
+                  <div id="hud-modeles" class="hud-reglage-section"></div>
+                  <div id="hud-efforts" class="hud-reglage-section"></div>
+                  <div id="hud-temp" class="hud-reglage-section"></div>
+                </div>
+              </div>
+              <div class="hud-effort-wrap hud-effort-bas">
+                <button id="btn-contexte" type="button" class="btn-modele btn-effort" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Contexte de la discussion — tokens utilisés et limite">
+                  <span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M12 6v6l4 2" /></svg></span>
+                  <span id="contexte-actif-nom" class="modele-actif-nom effort-valeur">–</span>
+                </button>
+                <div id="hud-contexte" class="hud-modeles hud-efforts" hidden role="dialog" aria-label="Contexte de la discussion"></div>
+              </div>
+              <!-- v banc 20261006 (§3 observabilité) : journal debug — payload,
+                   modèle servi, finish_reason, usage et latence par appel. -->
+              <div class="hud-effort-wrap hud-effort-bas">
+<!-- v20261007 (dq) : #btn-journal retiré du pied du composeur. Le journal reste
+     accessible par #ouvrir-journal dans la barre latérale. -->
+                <div id="hud-journal" class="hud-modeles hud-efforts" hidden role="dialog" aria-label="Journal debug des appels"></div>
+              </div>
+            </div>
+          </div>
+          <input id="fichiers" type="file" multiple hidden aria-hidden="true" tabindex="-1" />
+        </form>
+      </main>
+
+      <!-- v1.5 : HUD navigateur DOCKÉ À DROITE, même coquille que le rendu.
+           Au NIVEAU DU CORPS (pas dans l'en-tête) : position:fixed reste
+           prisonnier d'un ancêtre transformé, donc imbriqué dans .chat-tete
+           il n'aurait pris que la hauteur de l'en-tête. La page réserve sa
+           largeur en padding-right (.page-demo.hud-ouvert), comme le rendu. -->
+      <div id="hud-navigateur" class="navigateur-hud" hidden role="region" aria-label="Navigateur du modèle">
+        <div id="navigateur-bord" class="navigateur-bord" role="separator" aria-orientation="vertical" title="Glisser pour redimensionner le HUD"></div>
+        <div class="navigateur-tete">
+          <span class="navigateur-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" /></svg></span>
+          <span id="navigateur-nom" class="navigateur-nom">Navigateur du modèle</span>
+          <div class="navigateur-actions">
+            <!-- v1.6 : barre d'outils réelle — un panneau qui affiche une page
+                 sans retour arrière ni recharge n'est pas un navigateur, et un
+                 mauvais clic ne se rattrapait pas. -->
+            <button id="navigateur-precedent" class="btn-navigateur-fermer hnav-outil" type="button" title="Page précédente (retour)" aria-label="Page précédente" disabled>
+              <svg class="ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <button id="navigateur-suivant" class="btn-navigateur-fermer hnav-outil" type="button" title="Page suivante" aria-label="Page suivante" disabled>
+              <svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+            <button id="navigateur-recharger" class="btn-navigateur-fermer hnav-outil" type="button" title="Recharger la page" aria-label="Recharger la page">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /></svg>
+            </button>
+            <button id="navigateur-session" class="btn-navigateur-fermer hnav-outil" type="button" title="Fermer la session Firefox (la page du modèle)" aria-label="Fermer la session du navigateur">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+            </button>
+            <button id="navigateur-fermer" class="btn-navigateur-fermer" type="button" title="Fermer le navigateur (Échap)" aria-label="Fermer le navigateur">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg>
+            </button>
+          </div>
+          <!-- barre d'adresse : éditable, Entrée = ouvrir -->
+          <input id="navigateur-url" class="hnav-url" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="Adresse du modèle — Entrée pour ouvrir" aria-label="Adresse de la page">
+          <!-- bandeau d'état : erreurs de geste, occupé, session fermée -->
+          <div id="navigateur-info" class="hnav-info" role="status" hidden></div>
+        </div>
+        <div id="navigateur-corps" class="navigateur-corps" tabindex="0"></div>
+      </div>
+
+      <!-- v20261001 : HUD interpréteur HTML ancré à DROITE — la page
+           (.page-demo) réserve sa largeur en padding-right : la conversation
+           et la barre latérale se réadaptent, jamais recouvertes. Code masqué
+           par défaut (rendu seul) ; iframe sandboxée à l'exécution. -->
+      <div id="interpreteur" class="interpreteur" hidden role="region" aria-labelledby="interpreteur-nom">
+        <div id="interpreteur-bord" class="interpreteur-bord" role="separator" aria-orientation="vertical" title="Glisser pour redimensionner le HUD"></div>
+        <div class="interpreteur-tete">
+          <span class="interpreteur-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" /> <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" /></svg></span>
+          <span id="interpreteur-nom" class="interpreteur-nom">sans-titre.html</span>
+          <div class="interpreteur-actions">
+            <button id="interpreteur-toggle" class="btn-interpreteur" type="button" aria-pressed="true" title="Afficher ou masquer le code source">Code</button>
+            <button id="interpreteur-exe" class="btn-interpreteur btn-interpreteur-plein" type="button" title="Exécuter le code (Ctrl+Entrée)">Exécuter</button>
+            <button id="interpreteur-fermer" class="btn-interpreteur" type="button" title="Fermer l’interpréteur (Échap)" aria-label="Fermer l’interpréteur">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg>
+            </button>
+          </div>
+        </div>
+        <div id="interpreteur-corps" class="interpreteur-corps">
+          <textarea id="interpreteur-code" class="interpreteur-code" spellcheck="false" aria-label="Code HTML à interpréter"></textarea>
+          <div id="interpreteur-split" class="interpreteur-split" role="separator" aria-orientation="vertical" title="Glisser pour ajuster la largeur du code et du rendu"></div>
+          <div class="interpreteur-apercu">
+            <iframe id="interpreteur-cadre" class="interpreteur-cadre" title="Rendu de l’interpréteur" sandbox="allow-scripts allow-modals allow-popups"></iframe>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- v20261224 : chargeur de thème importé RETIRÉ — le bouton #btn-theme
+         n'existe pas et /api/design n'est pas disponible sur Pages ; c'était
+         du code mort qui ne pouvait jamais s'appliquer. -->
+    <!-- Clés API des modèles cloud (voir keys.js) + interception /api/* → providers réels. -->
+    <script src="./keys.js?v=20261224d"></script>
+    <script src="./api-shim.js?v=20261224d"></script>
+    <!-- v20261007 (ez) : plus de Twemoji. Les emoji sont rendus par l'OS
+         (pile --police-emoji, Apple Color Emoji en tete) : vrai rendu Apple
+         sur macOS/iOS, zero fichier, zero requete. -->
+    <!-- v20261008 (fj) : coloration syntaxique. Auto-hebergee (zero requete
+     reseau, comme le reste du site). L ATTENTION est posee avant chat-demo.js :
+     la coloration est appliquee a la creation de chaque bloc, donc le vendor
+     doit etre pret quand le premier message s'affiche. -->
+<!-- v20261011 (fa) — INVALIDATION DE CACHE. `chat-demo.js` et
+     `athena-demo.css` avaient ete modifies pour la coloration SANS que leur
+     `?v=` bouge : un navigateur qui avait visite le site avant servait encore
+     l'ancien JS et l'ancien CSS. Resultat : aucune coloration, et surtout
+     AUCUNE erreur — une panne silencieuse, la plus dure a diagnostiquer.
+     La regle : tout fichier MODIFIE change son `?v=`. Les quatre balises
+     portent la meme epoch. -->
+<script src="./vendor/hljs/highlight.min.js?v=20261224d"></script>
+<script src="./vendor/hljs/languages/powershell.min.js?v=20261224d"></script>
+<script src="./chat-demo.js?v=20261224d"></script>
+  </div>
+</body>
+</html>
