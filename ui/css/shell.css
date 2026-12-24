@@ -1,0 +1,693 @@
+/* ————— Fil de discussion ————— */
+.msgs {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(22px * var(--dens)) 18px calc(10px * var(--dens));
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bord-fort) transparent;
+}
+.msgs::-webkit-scrollbar {
+  width: 9px;
+}
+.msgs::-webkit-scrollbar-thumb {
+  background: var(--bord-fort);
+  border-radius: var(--rayon-s);
+  border: 2px solid var(--fond);
+}
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: var(--colonne);
+  margin: calc(14px * var(--dens)) auto;
+  width: 100%;
+}
+.row.user {
+  justify-content: flex-end;
+}
+.row.bot {
+  justify-content: flex-start;
+}
+.bubble {
+  box-sizing: border-box;
+  max-width: min(576px, 100%);
+  padding: calc(11px * var(--dens)) 16px;
+  border-radius: 14px;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  box-shadow: var(--ombre);
+  overflow-wrap: break-word;
+  /* v20261007 (dz) — L'ENCADRAGE POUVAIT ÉTRE COUPÈ. */
+  min-width: 0;
+  overflow-x: auto;
+  animation: apparait 0.18s ease;
+}
+.row.user .bubble {
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  border-color: var(--primaire-fort);
+  border-bottom-right-radius: 4px;
+}
+.row.bot .bubble {
+  border-bottom-left-radius: 4px;
+}
+.copier {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte-doux);
+  cursor: pointer;
+  font-size: 0.8rem;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s, border-color 0.15s;
+  margin-bottom: 4px;
+}
+.row:hover .copier,
+.copier:focus-visible {
+  opacity: 1;
+}
+.copier.copie-ok {
+  opacity: 1;
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.copier .ico {
+  width: 15px;
+  height: 15px;
+}
+.fichier-joint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 10px;
+  padding: 9px 11px;
+  font-size: 0.78rem;
+  color: var(--texte-doux);
+  background: var(--gris-fond);
+  border: 1px solid var(--bord-fort);
+  border-radius: 11px;
+}
+.fichier-joint-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+.fichier-joint-tete .ico {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+.fichier-joint-titre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fichier-joint-compte {
+  flex: 0 0 auto;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--carte);
+  border: 1px solid var(--bord-fort);
+  color: var(--texte);
+}
+.fichier-joint-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fichier-joint-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  border-radius: 9px;
+}
+.fichier-joint-extension {
+  flex: 0 0 auto;
+  min-width: 38px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: var(--primaire-doux);
+  color: var(--primaire-texte);
+}
+.fichier-joint-nom {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--texte);
+}
+.fichier-joint-meta {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  color: var(--texte-doux);
+}
+.row.user .fichier-joint {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  color: inherit;
+}
+.row.user .fichier-joint-item {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+.row.user .fichier-joint-compte,
+.row.user .fichier-joint-extension {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  border-color: color-mix(in srgb, currentColor 34%, transparent);
+  color: inherit;
+}
+.row.user .fichier-joint-titre,
+.row.user .fichier-joint-nom,
+.row.user .fichier-joint-meta {
+  color: inherit;
+}
+/* v1.2 (anti-bâclage) : badge de réponse coupée par le budget. */
+.coupe-badge {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--ambre-bord);
+  background: var(--ambre-fond);
+  color: var(--ambre-texte);
+  font-size: 0.76rem;
+}
+/* v banc 20261006 (§8.2) : le badge coupe propose ENCORE la suite — un clic
+   envoie « continue », la réponse reprend dans la MÉME bulle. */
+.coupe-continue {
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--ambre-bord);
+  border-radius: var(--rayon-s);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.coupe-continue:hover { background: var(--ambre-bord); }
+.coupe-continue:disabled { opacity: 0.5; cursor: default; }
+/* v20261007 (ey) : `.voie-modele` est SUPPRIMEE (le noeud n'est plus cree).
+   La regle disparait avec lui — la garder n'aurait servi a rien. */
+/* v20261007 (ey) : plus de `.suite-sep`. C'etait une bordure pointillee posee
+   entre chaque reprise — la coupure la plus visible du fil, pour une information
+   que porte deja l'etiquette. La regle est supprimee, pas masquee : aucun noeud
+   ne la cree plus. */
+.suite-nom {
+  display: block;
+  margin: 0 0 var(--espace-2);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+}
+.outil-badge {
+  display: inline-block;
+  margin: 10px 6px 0 0;
+  padding: 3px 11px;
+  font-size: 0.72rem;
+  border-radius: 999px;
+  background: var(--violet-doux);
+  color: var(--violet-texte);
+  border: 1px solid var(--bord);
+}
+.row.user .outil-badge {
+  background: color-mix(in srgb, var(--sur-primaire) 16%, transparent);
+  color: var(--sur-primaire);
+}
+/* Rendu Markdown (.md) */
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p {
+  margin: 0.45em 0;
+}
+.md h1,
+.md h2,
+.md h3 {
+  margin: 0.8em 0 0.35em;
+  line-height: 1.25;
+}
+.md h1 {
+  font-size: 1.15rem;
+}
+.md h2 {
+  font-size: 1.05rem;
+}
+.md h3 {
+  font-size: 0.95rem;
+}
+.md hr {
+  border: none;
+  border-top: 1px solid var(--bord);
+  margin: 0.9em auto;
+  width: 72%;
+}
+.md ul,
+.md ol {
+  margin: 0.4em 0;
+  /* v20261007 (ei) : la liste redevient un BLOC, plus un conteneur flex.
+     C etait la cause du marqueur rogne : un `ol` en `display:flex` perd sa
+     boite de marqueur, le contenu du `li` deborde a gauche de sa propre boite,
+     et le premier chiffre part sous le `padding-left` du parent. Mesure :
+     `10.` s'affichait `.0.`, `11.` -> `.1.`, `12.` -> `.2.`
+     L espacement passe de `gap` a `margin` sur les `li`, valeur identique
+     (0.25em), pour ne rien changer d'autre. */
+  padding-left: 1.9em;
+  display: block;
+}
+.md ul li,
+.md ol li {
+  margin: 0.25em 0;
+}
+.md blockquote {
+  margin: 0.6em 0;
+  padding: 0.35em 0.95em;
+  border-left: 3px solid var(--primaire);
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  border-radius: 0 9px 9px 0;
+}
+/* v20260926n : la citation rend ses sous-blocs en récursion ⅒ un <p> interne
+   ne doit pas ajouter sa marge au premier/au dernier rang. */
+.md blockquote > *:first-child {
+  margin-top: 0;
+}
+.md blockquote > *:last-child {
+  margin-bottom: 0;
+}
+/* Case à cocher des listes de tâches (« - [x] fait » / « - [ ] à faire »). */
+.md-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  border: 1px solid var(--bord-fort);
+  border-radius: 4px;
+  vertical-align: -0.15em;
+  color: var(--texte);
+}
+.md-check svg {
+  width: 0.72em;
+  height: 0.72em;
+}
+.md-check.faite {
+  border-color: var(--primaire);
+  color: var(--primaire);
+}
+.md del {
+  color: var(--texte-doux);
+  text-decoration: line-through;
+}
+.md a {
+  color: var(--lien);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md pre a {
+  color: var(--lien-sombre);
+}
+.md code {
+  background: var(--gris-fond);
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.86em;
+  font-family: var(--mono);
+}
+.md pre {
+  position: relative;
+  /* v20261007 (dz) : le BLOC de code passe au fond sombre lui aussi. */
+  background: var(--fond-code-bloc);
+  color: var(--texte-code-bloc);
+  border-radius: 11px;
+  padding: 32px 14px 13px;
+  margin: 0.65em 0;
+  overflow-x: auto;
+  border: 1px solid var(--bord-code);
+}
+.exec-bloc {
+  border-color: var(--bord-fort);
+}
+.md pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  font-family: var(--mono);
+  tab-size: 2;
+}
+/* v20261008 (fj) — COLORATION SYNTAXIQUE DES BLOCS DE CHAT (highlight.js).
+   Les quatre jetons ci-dessous existaient deja pour l'apercu de fichier du
+   HUD (`.file-apercu .tok-*`). Ils sont desormais ports par la coloration des
+   blocs ``` du fil : meme palette, meme identite, un seul systeme de jetons.
+
+   LES COULEURS SONT MESUREES, PAS CHOISIES. Chaque jeton est verifie contre le
+   fond REEL de la surface qui l'affiche — deux fonds en theme clair, car le
+   meme jeton sert a `.md pre` (#f6f6f6) et a `.file-apercu` (#f5f5f5) :
+       sombre  #0d0d0d   commentaire #8a8a8a  5,63:1
+                         chaine      #b5b5b5  9,48:1
+                         mot         #e8e8e8 15,86:1
+                         nombre      #ff756a  7,41:1
+       clair   #f6f6f6   commentaire #6f6f6f  4,65:1   4,61:1 sur #f5f5f5
+                         mot         #171717 16,59:1  16,44:1
+                         nombre      #c81e1e  5,31:1   5,26:1
+   UN SEUL jeton etait sous le seuil : la chaine claire (#8a8a8a) plafonnait a
+   3,19:1 — en dessous de 4,5:1, donc hors WCAG AA, sur LES DEUX surfaces.
+   Il passe a #464646 (8,73:1 / 8,66:1). C'est le meme defaut que le blanc sur
+   gris clair du plan (ew) : un jeton clair trop clair disparait sur fond clair.
+
+   L accent reste ROUGE, comme le veut le fichier (§ IDENTITE) : c'est le seul
+   accent, et il ne sert qu'aux NOMBRES et litteraux — 2 % du code reel
+   mesure. Les 38 % de commentaires sont le gris le plus sourd, les 21 % de
+   chaines le gris median : l'echelle suit la FREQUENCE, pour que ce qui se
+   repete le plus se lise en diagonale. */
+
+.md pre code .hljs-comment,
+.md pre code .hljs-quote {
+  color: var(--code-commentaire-sombre);
+  font-style: italic;
+}
+/* Les chaines : gris median. Le second plan (backtick, heredoc) est reel :
+   sinon la moitie du langage se lit dans la couleur du texte. */
+.md pre code .hljs-string,
+.md pre code .hljs-regexp,
+.md pre code .hljs-char.escape,
+.md pre code .hljs-subst {
+  color: var(--code-chaine-verte-sombre);
+}
+/* Nombres et litteraux : le seul accent du fichier. 2 % du code, donc sa
+   saillie ne fatigue pas l'oeil — c'est une couleur de CONTROLE. */
+.md pre code .hljs-number,
+.md pre code .hljs-literal,
+.md pre code .hljs-symbol,
+.md pre code .hljs-bullet {
+  color: var(--code-nombre-sombre);
+}
+/* Mots-cles, types, fonctions, proprietes : le gris le plus clair. Ce sont
+   les 15 % qui portent la STRUCTURE — ils doivent se voir en premier. */
+/* Mots-cles : VIOLET. C'est le repere n1 de l ecran — ce qui fait la
+   structure du langage se repere d un coup d oeil. */
+.md pre code .hljs-keyword,
+.md pre code .hljs-built_in,
+.md pre code .hljs-type {
+  color: var(--code-motcle-sombre);
+}
+/* true / false / null : ni des mots-cles, ni des nombres. Ils portaient la
+   couleur des mots-cles, ce qui les rendait invisibles comme litteraux. */
+.md pre code .hljs-literal {
+  color: var(--code-litteral-sombre);
+}
+/* Fonctions, methodes : BLEU — ce qu on APPELLE. */
+.md pre code .hljs-title.function_,
+.md pre code .hljs-function {
+  color: var(--code-fonction-sombre);
+}
+/* Classes et types : AMBRE — ce qu on DECLARE. Ambre et bleu sont deux
+   familles tres eloignees : declaration et appel se repirent sans avoir a
+   les differencier par la clarte seule. */
+.md pre code .hljs-title.class_,
+.md pre code .hljs-class {
+  color: var(--code-classe-sombre);
+}
+/* Parametres et operateurs : CYAN — la SIGNATURE. On sait ce qu une
+   fonction attend et ce qu elle fait sans lire son corps. */
+.md pre code .hljs-params,
+.md pre code .hljs-punctuation,
+.md pre code .hljs-operator {
+  color: var(--code-parametre-sombre);
+}
+/* Proprietes et attributs : famille des fonctions, en plus sourd. C est un
+   acces a un membre, pas une definition. */
+.md pre code .hljs-property,
+.md pre code .hljs-attr,
+.md pre code .hljs-attribute {
+  color: var(--code-fonction-sombre);
+}
+/* Variables locales et « this » : LILAS, volontairement le plus sourd des
+   roles colores. Une variable est du CONTEXTE : elle doit se voir sans
+   diaper. */
+.md pre code .hljs-variable,
+.md pre code .hljs-variable.constant_,
+.md pre code .hljs-variable.language_ {
+  color: var(--code-variable-sombre);
+}
+.md pre code .hljs-section {
+  color: var(--code-mot-sombre);
+}
+/* `hljs-class` et `hljs-function` sont REELS : ils sont produits par core,
+   python, ruby, java. Ils manquaient de la premiere table de coloration —
+   c'est le controle de COUVERTURE du test qui les a trouves, et non une
+   relecture. Meme famille que les mots-cles : ils portent la structure. */
+/* Tags et attributs HTML/XML : meme famille que les mots-cles, sinon une page
+   HTML s'affiche comme un mur gris sans structure. */
+/* Tags HTML/XML : famille des FONCTIONS (c est un nom appele), le nom du
+   tag encore plus sourd — c est une etiquette, pas une valeur. */
+.md pre code .hljs-tag {
+  color: var(--code-fonction-sombre);
+}
+.md pre code .hljs-name {
+  color: var(--code-classe-sombre);
+}
+.md pre code .hljs-tag .hljs-name {
+  font-weight: 600;
+}
+/* Addition / suppression (diff, et tout diff affiche dans un bloc) : la
+   GRAINE distingue l etat, pas la teinte — meme regle que `--ok`. Un diff
+   sans signe distinctif ne se lit plus du tout. */
+.md pre code .hljs-addition {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--code-nombre-sombre);
+  text-underline-offset: 2px;
+}
+.md pre code .hljs-deletion {
+  background: color-mix(in srgb, var(--danger-texte) 12%, transparent);
+  text-decoration: line-through;
+}
+/* Markdown colore dans un bloc ```markdown : le gras et l italique du modele
+   ressortent, sinon ils sont indiscernables du texte. */
+.md pre code .hljs-strong { font-weight: 700; }
+.md pre code .hljs-emphasis { font-style: italic; }
+.md pre code .hljs-code,
+.md pre code .hljs-meta {
+  color: var(--code-chaine-sombre);
+}
+/* `language-*` : hljs ajoute la classe du langage sur le conteneur. Sans
+   regle, un `code` herite de `--texte-code-bloc` (le corail) — ce qui n est
+   pas une erreur de contraste, mais ferait dependre la couleur du texte
+   courant du theme lu dans le badge plutot que des jetons. */
+.md pre code[class*="language-"],
+.md pre code.hljs {
+  /* Un bloc reellement colore : la base est un gris neutre (voir le jeton).
+     Un bloc NON colore garde le corail — c'est lui qui le rendait lisible
+     quand la coloration n'existait pas, et `athena-plan` en depend. */
+  color: var(--texte-code-bloc);
+}
+.md pre code.hljs {
+  color: var(--code-base-sombre);
+}
+html[data-theme="light"] .md pre code.hljs {
+  color: var(--code-base-clair);
+}
+/* Theme clair : memes quatre jetons, memes roles. On ne re-derive rien — la
+   liste de classes est identique, seules les valeurs changent. */
+html[data-theme="light"] .md pre code .hljs-comment,
+html[data-theme="light"] .md pre code .hljs-quote {
+  color: var(--code-commentaire-clair);
+}
+html[data-theme="light"] .md pre code .hljs-string,
+html[data-theme="light"] .md pre code .hljs-regexp,
+html[data-theme="light"] .md pre code .hljs-char.escape,
+html[data-theme="light"] .md pre code .hljs-subst {
+  color: var(--code-chaine-verte-clair);
+}
+html[data-theme="light"] .md pre code .hljs-number,
+html[data-theme="light"] .md pre code .hljs-literal,
+html[data-theme="light"] .md pre code .hljs-symbol,
+html[data-theme="light"] .md pre code .hljs-bullet {
+  color: var(--code-nombre-clair);
+}
+html[data-theme="light"] .md pre code .hljs-keyword,
+html[data-theme="light"] .md pre code .hljs-built_in,
+html[data-theme="light"] .md pre code .hljs-type {
+  color: var(--code-motcle-clair);
+}
+html[data-theme="light"] .md pre code .hljs-literal {
+  color: var(--code-litteral-clair);
+}
+html[data-theme="light"] .md pre code .hljs-title.class_,
+html[data-theme="light"] .md pre code .hljs-class {
+  color: var(--code-classe-clair);
+}
+html[data-theme="light"] .md pre code .hljs-params,
+html[data-theme="light"] .md pre code .hljs-punctuation,
+html[data-theme="light"] .md pre code .hljs-operator {
+  color: var(--code-parametre-clair);
+}
+html[data-theme="light"] .md pre code .hljs-variable {
+  color: var(--code-variable-clair);
+}
+/* fonctions, methodes, proprietes, attributs : famille bleue */
+html[data-theme="light"] .md pre code .hljs-title,
+html[data-theme="light"] .md pre code .hljs-function,
+html[data-theme="light"] .md pre code .hljs-property,
+html[data-theme="light"] .md pre code .hljs-attr,
+html[data-theme="light"] .md pre code .hljs-attribute {
+  color: var(--code-fonction-clair);
+}
+html[data-theme="light"] .md pre code .hljs-section,
+html[data-theme="light"] .md pre code .hljs-selector-tag,
+html[data-theme="light"] .md pre code .hljs-selector-class,
+html[data-theme="light"] .md pre code .hljs-selector-id,
+html[data-theme="light"] .md pre code .hljs-selector-attr,
+html[data-theme="light"] .md pre code .hljs-selector-pseudo,
+html[data-theme="light"] .md pre code .hljs-tag {
+  color: var(--code-fonction-clair);
+}
+html[data-theme="light"] .md pre code .hljs-name {
+  color: var(--code-classe-clair);
+}
+html[data-theme="light"] .md pre code .hljs-code,
+html[data-theme="light"] .md pre code .hljs-meta {
+  color: var(--code-chaine-clair);
+}
+
+.code-lang {
+  position: absolute;
+  top: 7px;
+  left: 13px;
+  font-size: 0.64rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #9e9e9e;
+  font-family: var(--mono);
+  /* v20260926o (kimi) : un langage long ne passe plus sous les boutons. */
+  max-width: calc(100% - 110px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-copier {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f2f2f2;
+  border: none;
+  border-radius: 7px;
+  padding: 4px 7px;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: background 0.15s;
+}
+.code-copier .ico {
+  width: 14px;
+  height: 14px;
+}
+.code-copier:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.code-copier.copie-ok {
+  background: rgba(255, 255, 255, 0.3);
+}
+/* Bloc ```athena-exec — commande locale via agent :3020.
+   v-next : violet/vert/rouge codés en dur retirés — cette zone était la
+   seule à sortir du système de tokens (voir ARCHITECTURE.md, revue design).
+   Le contour reprend --bord-fort comme le reste des blocs de code. */
+.exec-bloc {
+  border-color: var(--bord-fort);
+}
+.code-exec {
+  position: absolute;
+  top: 6px;
+  right: 42px;
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  border: 1px solid var(--primaire-fort);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 0.72rem;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.code-exec:hover:not(:disabled) {
+  background: var(--primaire-fort);
+}
+.code-exec:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.chain-detail summary {
+  cursor: pointer;
+  color: var(--texte-doux, #b9b9b9);
+}
+.chain-detail ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+.chain-detail li {
+  margin: 2px 0;
+  /* v20261007 : couleur de thème (lisibilité correcte sur les deux fonds). */
+  color: var(--texte, #d8d8d8);
+}
+.exec-sortie {
+  margin-top: 8px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(255, 255, 255, 0.05);
+  border-left: 3px solid var(--bord-fort);
+  color: #e8e8e8;
+}
+.exec-sortie.err {
+  border-left-color: #9e9e9e;
+  color: #f2f2f2;
+  background: rgba(255, 255, 255, 0.09);
+}
