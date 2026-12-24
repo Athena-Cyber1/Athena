@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="fr" data-theme="dark">
 <head>
   <meta charset="utf-8" />
@@ -14,7 +14,14 @@
        connect-src autorise https: (providers LLM variés) + le stack local. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261224d" />
-  <link rel="stylesheet" href="./css/athena-demo.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/tokens.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/base.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/layout.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/shell.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/composer.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/animations.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/hud.css?v=20261224d" />
+  <link rel="stylesheet" href="./css/menudesks.css?v=20261224d" />
   <!-- v20261224 : polices 100 % auto-hébergées (Inter dans ./fonts), plus aucun
        appel à Google Fonts (confidentialité, hors-ligne, zéro CDN). -->
   <style>
@@ -382,6 +389,7 @@
      AUCUNE erreur — une panne silencieuse, la plus dure a diagnostiquer.
      La regle : tout fichier MODIFIE change son `?v=`. Les quatre balises
      portent la meme epoch. -->
+<script src="./js/icones.js?v=20261224d"></script>
 <script src="./vendor/hljs/highlight.min.js?v=20261224d"></script>
 <script src="./vendor/hljs/languages/powershell.min.js?v=20261224d"></script>
 <script src="./chat-demo.js?v=20261224d"></script>

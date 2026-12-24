@@ -1,0 +1,137 @@
+/* ========================================================================== Athéna — design MONOCHROME (demande explicite de l'utilisateur) : */
+:root {
+  --primaire: #111111;
+  --primaire-fort: #000000;
+  --primaire-doux: #f1f1f1;
+  --primaire-texte: #111111;
+  --sur-primaire: #ffffff;   /* texte posé SUR --primaire (noir⅒blanc) */
+  /* v20261007 (ee) : --lien est désormais piloté par --lien-sombre / --lien-clair.`r`n     Les trois déclarations concurrentes ont disparu : c est la couleur qui`r`n     changeait de teinte selon le dernier bloc qui parlait, pas selon le thème. */
+  --violet: #555555;
+  --violet-doux: #f1f1f1;
+  --violet-texte: #3a3a3a;
+  --fond: #ffffff;
+  --carte: #ffffff;
+  --carte-doux: #f5f5f5;
+  --texte: #0b0b0b;
+  --texte-doux: #606060;
+  --bord: #e6e6e6;
+  --bord-fort: #d2d2d2;
+  --ambre-fond: #f1f1f1;
+  --ambre-bord: #d2d2d2;
+  --ambre-texte: #3a3a3a;
+  --danger-fond: #f0f0f0;    /* danger : monochrome fort (noir sur gris) */
+  --danger-bord: #c9c9c9;
+  --danger-texte: #141414;
+  /* alias hérités (thèmes importés existants) */
+  --rouge-fond: var(--danger-fond);
+  --rouge-bord: var(--danger-bord);
+  --rouge-texte: var(--danger-texte);
+  --gris-fond: #ededed;
+  --gris-bord: #dcdcdc;
+  --gris-texte: #606060;
+  --code-fond: #0d0d0d;
+  /* v20261007 (dz) : fond de bloc de code, SOMBRE dans les deux thèmes. */
+  --fond-code-bloc: #0d0d0d;
+  /* v20261007 (eg) : bordure du code. Déclarée dans les DEUX thèmes — sinon,
+     en thème sombre, `border-color: var(--bord-code)` était un jeton non
+     défini, donc une déclaration invalide : la bordure retombait sur la
+     couleur du texte, ce qui est exactement le trait quasi noir qu'on
+     cherchait à supprimer. */
+  --bord-code: #2a2a2a;
+  /* v20261007 (ea) : l'ENCADRAGE du code en ligne est distinct du fond des BLOCS. Un `code` posé dans une phrase est une marque en ligne ; un `pre` est une surface. Leur donner le même noir aplati faisait disparaître la différence entre « un mot en code » et «… */
+  --fond-code-inline: #1a1818;
+  --texte-code-bloc: #ea553c;
+  /* v20261007 (ef) — LE CORAIL EST POUR LE MODÈLE, PAS POUR ATHENA.
+     Le corail marque le texte que le MODÈLE écrit. Il ne doit pas marquer ce
+     que l'ATHENA produit elle-même : le résultat d'une commande, une lecture de
+     fichier, le plan, un bloc d'exécution. Ces blocs sont de l'OUTIL, pas de
+     la prose du modèle — les peindre comme elle revenait à mettre sur le même
+     plan une réponse et une sortie de `dir`.
+     Ils gardent donc la couleur du texte courant, et leur fond reste le leur. */
+  --texte-outil: #b0b0b0;
+  /* v20261007 (ea) : texte du plan en blanc, par jeton. Il était figé en dur,
+     donc il ne suivait ni le thème ni le contraste calculé. */
+  --texte-plan-bloc: #ffffff;
+  --ok: #111111;
+  /* v20261007 (dx) — SURFACES DE ZONE, en variables. */
+  /* v20261007 (eg) : un cran SOUS la zone, pour que la bulle du bot se voie.
+     --fond-row etait identique à --fond-chat : la bulle se fondait dans
+     le fil et ne se distinguait plus du tout. */
+  --fond-row: #242222;
+  /* v20261007 (ea) : la zone de conversation et la barre latérale ont deux valeurs distinctes. `.chat-shell` est le conteneur de conversation ; il était resté sur `--fond`, si bien que la couleur demandée pour l'écran principal n'était appliquée nulle part. `--… */
+  --fond-chat: #1f1d1d;
+  --fond-side: #141414;        /* TOUTE la barre latérale */
+  --fond-side-pied: #141414;   /* son pied : même valeur, la zone est continue */
+  --fond-share: #454242;       /* le bouton Partager */
+  --fond-share-survol: #555250;
+  --fond-partage-texte: #f2f2f2;
+  --heros: linear-gradient(135deg, #fafafa 0%, #f1f1f1 55%, #ffffff 100%);
+  --ombre: 0 1px 3px rgba(0, 0, 0, 0.08), 0 6px 18px rgba(0, 0, 0, 0.07);
+  /* Èchelle de rayons partagée : S=petits contrôles, défaut=cartes, L=compositeur */
+--rayon-s: 8px;
+--rayon: 12px;
+--rayon-l: 16px;
+/* v20261007 (em) — SURFACE UNIQUE ET HALO.
+   Une seule surface par theme, portee par l en-tete, le fil, le composeur et
+   le plan. Le halo remplace le filet de 1px : une bordure nette coupe
+   l'ecran, une ombre tres diffuse s'y dissout. */
+--surface: #1f1d1d;
+--halo: 0 10px 30px -10px rgba(0, 0, 0, 0.55), 0 0 1px rgba(255, 255, 255, 0.04);
+/* Tailles fluides : des clamp() evitent les paliers et gardent les proportions
+   quand la fenetre change. */
+--header-h: clamp(48px, 6vh, 64px);
+--composeur-pad: clamp(8px, 1.2vh, 14px);
+--rayon-fluide: clamp(14px, 1.2vw, 20px);
+--colonne-max: 780px;
+/* v20261007 (ei) — LARGEUR ET MARGE DE LA COLONNE DE CONVERSATION.
+   Le fichier portait quatre largeurs concurrentes pour la meme zone : 880px
+   (.row), 900px (media 600px), 920px (media 720px et 480px), 744px
+   (.composeur-carte / .composeur-pied) — et meme 780px pose deux fois en dur
+   sur .row.bot/.row.user. Six nombres pour un seul et meme cadre.
+   Une valeur unique, réutilisable partout. */
+--colonne: 780px;
+/* v20261007 (ej) : le pied du composeur garde SA propre largeur.
+   `--colonne` (780px) avait ete applique au pied comme a la carte du champ, ce
+   qui a deplace ses deux boutons de 18px vers la gauche (mesure : x=503 puis
+   x=719 avant, x=485 puis x=701 apres). C est une exception DELIBEREE a la
+   regle "une seule largeur" : le pied est une barre d'outils, pas le cadre de
+   redaction, et son contenu est plus etroit que la carte. */
+--composeur-pied: 744px;
+/* Marge horizontale de la zone de conversation. .chat-tete, .msgs et
+   .composeur portaient chacun leur propre paire (24px, 32px, 58px) : le fil,
+   son en-tete et son composeur ne partageaient pas le meme bord gauche. */
+--marge-page: 24px;
+/* v20261007 (dh) — ÈCHELLE DE Z-INDEX NOMMÈE. */
+--z-base: 0;          /* saisie, mirror */
+--z-dans: 1;          /* .saisie, au-dessus de son mirror */
+--z-eco-echo: 3;      /* écho de clic et capture d'image dans le HUD navigateur */
+--z-collant: 5;       /* en-tête de discussion (sticky) */
+--z-pastille: 6;      /* pastille de progression */
+--z-toast: 8;         /* corps du toast */
+--z-voile: 20;        /* voiles de modale, boutons flottants */
+--z-menu: 30;         /* sidebar mobile */
+--z-toast-hud: 40;    /* panneau du HUD fichier */
+--z-hud: 60;          /* panneaux HUD (modèles, effort, navigateur) */
+--z-modale: 65;       /* modales et bandeau d'interpréteur, au-dessus de tout */
+  /* ———— Réglages de position (modifiez ici) ———— Largeur + décalages de la sidebar : une seule valeur à changer. */
+  --pos-sidebar-largeur: 300px;
+  --pos-sidebar-cachee: translateX(-104%);
+  --pos-sidebar-ouverte: translateX(0);
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  /* v20261007 (fh) : couleur de SATURATION du contexte. `--danger-texte` ne
+     convient pas : c'est un jeton de TEXTE, et en theme sombre il vaut
+     exactement `--primaire` (#f1f1f1) — mesure : a 90 % et plus, la barre
+     s'affichait dans la couleur de l'etat calme. Le pire moment ressemblait
+     au meilleur. D'ou un jeton propre, rouge dans les deux themes. */
+  --contexte-saturation: #e5484d;
+  /* v20261007 (ew) : la police d'INTERFACE devient une variable. Elle etait
+     ecrite en dur sur `body` et nowhere else : impossible de la reutiliser sans
+     recopier la pile. Le plan l'herite de `.md pre`, donc de `--mono` — un plan
+     n'est pas du code. */
+  --police-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  /* v20261007 (ez) : pile de police pour les EMOJIS NATIFS. Apple Color Emoji
+     en tete : sur macOS/iOS le navigateur dessine les vrais emoji Apple.
+     Sinon Segoe UI Emoji (Windows) puis Noto Color Emoji (Android/Linux).
+     Plus aucune image : rien a charger, rien a versionner. */
+  --police-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", "NotoEmoji", "Twemoji Mozilla", "EmojiOne Color", "Android Emoji", sans-serif;
+}

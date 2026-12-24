@@ -1,0 +1,1349 @@
+/* ————— Menu « / » : skills du moteur (docs/chat-demo.js) ————— */
+.menu-skills {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(520px, calc(100vw - 40px));
+  max-height: min(340px, calc(100vh - 200px));
+  overflow-y: auto;
+  background: var(--carte);
+  border: 1px solid var(--bord-fort);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+  z-index: var(--z-hud);
+  padding: 5px;
+}
+.menu-skills[hidden] {
+  display: none;
+}
+.menu-skill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.menu-skill:hover,
+.menu-skill.actif {
+  background: var(--carte-doux);
+  border-color: var(--bord);
+}
+.menu-skill.actif {
+  border-color: var(--primaire);
+}
+.menu-skill-nom {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--texte);
+}
+.menu-skill-nom .slash {
+  color: var(--primaire);
+}
+.menu-skill-desc {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--texte-doux);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.menu-skill-vide {
+  padding: 10px 9px;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+}
+/* ————— Pastille du skill forcé (au-dessus du composeur) ————— */
+.chip-skill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 880px;
+  margin: 0 auto 5px;
+  padding: 3px 5px 3px 10px;
+  font-size: 0.76rem;
+  color: var(--texte);
+  background: var(--carte);
+  border: 1px solid var(--primaire);
+  border-radius: 999px;
+  box-shadow: var(--ombre);
+}
+.chip-skill[hidden] {
+  display: none;
+}
+.chip-skill-nom {
+  font-weight: 600;
+}
+.chip-skill-fermer {
+  width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--texte-doux);
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+.chip-skill-fermer:hover {
+  color: var(--danger-texte);
+  background: var(--danger-fond);
+}
+/* ————— Panneau /mcp : serveurs MCP branchés ————— */
+.panneau-mcp {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(560px, calc(100vw - 40px));
+  max-height: min(420px, calc(100vh - 200px));
+  overflow-y: auto;
+  background: var(--carte);
+  border: 1px solid var(--bord-fort);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+  z-index: var(--z-hud);
+  padding: 9px;
+}
+.panneau-mcp[hidden] {
+  display: none;
+}
+.panneau-mcp-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+  margin-bottom: 7px;
+}
+.panneau-mcp-fermer {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  cursor: pointer;
+}
+.panneau-mcp-fermer:hover {
+  color: var(--primaire);
+  border-color: var(--primaire);
+}
+.panneau-mcp-serveur {
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  background: var(--carte-doux);
+  padding: 7px 9px;
+  margin-bottom: 7px;
+}
+.panneau-mcp-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.panneau-mcp-nom {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.panneau-mcp-etat {
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--bord);
+  color: var(--texte-doux);
+  white-space: nowrap;
+}
+.panneau-mcp-etat.etat-connecte {
+  color: #16a34a;
+  border-color: rgba(22, 163, 74, 0.45);
+}
+.panneau-mcp-etat.etat-erreur {
+  color: var(--danger-texte);
+  border-color: var(--danger-bord);
+}
+.panneau-mcp-erreur {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--danger-texte);
+  word-break: break-word;
+}
+.panneau-mcp-outils {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+.panneau-mcp-outil {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  padding: 3px 7px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--carte);
+  color: var(--texte-doux);
+  cursor: pointer;
+}
+.panneau-mcp-outil:hover {
+  border-color: var(--primaire);
+  color: var(--primaire);
+}
+.panneau-mcp-vide {
+  padding: 8px 4px;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+}
+/* §8.7-4 — plan de travail visible (HUD « Plan ») : alimenté par le bloc
+   ```athena-plan (majPlan), persisté par conversation (_plan), réinjecté à
+   chaque tour (body.plan ⅒ consigne système). Le JS pose/masque l'attribut
+   hidden selon que le plan est vide. */
+.hud-plan {
+  flex: 0 0 auto;
+  margin: 8px 14px 0;
+  padding: 4px 10px 5px;
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  /* v20261007 (ei) : voir la regle terminale - les quatre cotes sont a 1px. */
+  border-left-width: 1px;
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+/* v20261007 (dw) : largeur FIXE 450px et CENTRÈ. Le plan était calé à gauche (768px + marge), ce qui le décentrait par rapport au fil de discussion et le faisait lire comme un encart. Centré, il redevient un bandeau de contexte. */
+  box-sizing: border-box;
+  width: 450px;
+  max-width: calc(100% - 28px);
+  margin: 8px auto 0;
+  max-height: 12vh;
+  overflow: auto;
+  animation: apparait 0.16s ease;
+}
+.hud-plan[hidden] {
+  display: none;
+}
+/* En-tête : un vrai bouton (focus clavier, aria-expanded) — c'est lui qui
+   porte le repliage, pas un titre neutre. */
+.plan-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+  cursor: pointer;
+  text-align: left;
+}
+.plan-tete:hover {
+  color: var(--texte);
+}
+.plan-tete-ico {
+  display: inline-flex;
+  flex: 0 0 auto;
+  transition: transform 0.15s ease;
+}
+.plan-tete-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.plan-tete[aria-expanded="true"] .plan-tete-ico {
+  transform: rotate(180deg);
+}
+.plan-tete-nom {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.plan-suivi {
+  flex: 0 0 auto;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  opacity: 0.85;
+}
+/* Indicateur d'activité : visible seulement quand le modèle travaille. */
+.plan-actif {
+  display: none;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.hud-plan.occupe .plan-actif {
+  display: inline-flex;
+}
+.plan-actif i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primaire);
+  animation: plan-pulse 1.15s ease-in-out infinite;
+}
+@keyframes plan-pulse {
+  0%, 100% { opacity: 0.25; transform: scale(0.75); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.plan-corps {
+  padding-top: 4px;
+}
+.plan-corps[hidden] {
+  display: none;
+}
+/* v20261007 (do) : retour visuel du dépôt de fichiers sur le composeur. */
+.saisie-zone.depot-fichiers {
+  outline: 2px dashed var(--primaire);
+  outline-offset: 3px;
+  background: var(--carte-doux, rgba(255, 255, 255, 0.03));
+}
+.plan-liste {
+  margin: 0;
+  padding-left: 1.3em;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.plan-liste li::marker {
+  color: var(--texte-doux);
+  font-size: 0.8em;
+}
+.plan-liste li.fait {
+  color: var(--texte-doux);
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+.plan-liste li.fait::marker {
+  color: var(--primaire);
+}
+/* bloc ```athena-plan rendu dans la conversation : état publié par le
+   modèle, jamais exécuté — traité comme une note, pas comme du code. */
+.md pre.plan-bloc {
+  border-left: 3px solid var(--primaire);
+  font-size: 0.8rem;
+  /* v20261007 (ea) : le texte du plan passe en blanc par jeton. Il héritait de
+     `.md pre`, donc de `--texte-code-bloc` (#ea553c) : le plan — un état
+     publié, pas du code — s'affichait en rouge. Un plan écrit par le modèle
+     mérite d'être lu, pas d'être coloration syntaxique. */
+  color: var(--texte-plan-bloc);
+  /* v20261007 (ew) : le plan est un etat publie, pas du code — il sort de la
+     police monospace. Et `.code-lang` ne prend plus `--primaire` : cette
+     variable est un ACCENT qui s inverse avec le theme, et la poser sur un fond
+     de code est un pari qui depend du fond. Le libelle prend la couleur du
+     texte du plan, attenuee. */
+  font-family: var(--police-ui);
+}
+/* v20261007 (ea) : le plan n'est plus une carte. Même règle que le composeur et
+   l'en-tête : pas de fond, la bordure et le liseré gauche suffisent à le
+   délimiter. */
+.hud-plan {
+}
+.md pre.plan-bloc .code-lang {
+  color: var(--texte-plan-bloc);
+  opacity: 0.7;
+}
+/* ============================================================================
+   v20261007 (eg) — ZONE DE CONVERSATION : RÈGLE FINALE, EN DERNIER
+   ============================================================================
+   Ce bloc est placé EN FIN de fichier, volontairement. Le même fichier déclare
+   `.chat-tete` trois fois et `.composeur-carte` trois fois, à des milliers de
+   lignes d'écart, certaines remettant `background: transparent` après avoir posé
+   une valeur. Se battre sélecteur par sélecteur n'est pas tenable : le relevé
+   ci-dessous est la règle qui fait autorité, et elle est terminale.
+   Les quatre conteneurs portent UNE seule valeur. Les deux séparations
+   VOLONTAIRES sont des lignes de 1px, parce qu'une bordure se lit mieux qu'un
+   écart de teinte et qu'elle reste cohérente entre les deux thèmes. */
+.chat-shell,
+.chat-tete,
+header.chat-tete,
+.msgs,
+.composeur,
+.composeur-carte,
+.hud-plan {
+  background: var(--fond-chat);
+}
+.chat-tete,
+header.chat-tete {
+  border-bottom: 1px solid var(--bord);
+}
+/* Les mêmes règles, qualifiées par le thème. `html[data-theme="light"] .chat-tete`
+   a une SPÉCIFICITÉ plus grande que `.chat-tete` : la cascade le désigne
+   d'abord, et l'ordre du fichier n'y change rien. C'est ce qui faisait que la
+   règle en dernier ne s'appliquait pas en thème clair. */
+html[data-theme="light"] .chat-shell,
+html[data-theme="light"] .chat-tete,
+html[data-theme="light"] header.chat-tete,
+html[data-theme="light"] .msgs,
+html[data-theme="light"] .composeur,
+html[data-theme="light"] .composeur-carte,
+html[data-theme="light"] .hud-plan {
+  background: var(--fond-chat);
+}
+html[data-theme="light"] .chat-tete,
+html[data-theme="light"] header.chat-tete {
+  border-bottom-color: var(--bord);
+}
+html[data-theme="light"] .composeur,
+.composeur,
+.composeur-carte {
+}
+/* ============================================================================
+   v20261007 (ei) — 
+COLONNE UNIQUE ET MARGE PARTAGÉE
+   ============================================================================
+   Règle terminale, pour la même raison que le bloc précédent : ce fichier
+   redéclare `.row`, `.composeur-carte` et `.composeur-pied` à des milliers de
+   lignes d'écart, avec des largeurs différentes. Ces règles ci-dessous
+   remplacent les mesures, elles ne les commentent pas.
+   --colonne : UNE largeur pour le composeur, les bulles et le titre.
+   --marge-page : UN retrait horizontal pour l'en-tête, le fil et le composeur,
+   de sorte que les trois partagent le même bord gauche. */
+.row.bot,
+.row.user {
+  width: min(var(--colonne), 100%);
+  max-width: var(--colonne);
+}
+.composeur-carte,
+.composeur-modele {
+  width: min(var(--colonne), 100%);
+  max-width: var(--colonne);
+  box-sizing: border-box;
+}
+/* v20261007 (ej) : le pied sort de ce groupe. Il garde --composeur-pied, sa
+   largeur propre, pour que ses boutons restent a leur place. */
+.composeur-pied {
+  width: min(var(--composeur-pied), 100%);
+  max-width: var(--composeur-pied);
+  box-sizing: border-box;
+}
+.hud-plan {
+  max-width: var(--colonne);
+}
+.chat-tete,
+.msgs,
+.composeur {
+  padding-left: var(--marge-page);
+  padding-right: var(--marge-page);
+}
+/* Le retrait ne doit jamais rogner le marqueur de liste : le fil garde sa
+   marge, la zone de defilement reste elargie d'autant. */
+.msgs {
+  padding-inline: var(--marge-page);
+}
+/* ============================================================================
+   v20261007 (ej) — PARTAGER, COMPOSEUR, BULLES
+   ============================================================================
+   Quatre décisions prises explicitement, après consultation. Terminal, comme
+   les blocs précédents : ce fichier redéclare `.composeur-carte` huit fois et
+   `.btn-partager` six fois.
+   1. PARTAGER : BORDURE NOIRE EN THÈME CLAIR
+   Fond transparent et texte noir étaient leftovers du précédent chantier ; la
+   bordure, elle, n'avait jamais été demandée. Elle est ici explicite.
+   En thème sombre, la bordure suit le fond du bouton : elle ne change pas.
+   2. COMPOSEUR : PLUS DE BORDURE NOIRE
+   `.composeur-carte` gardait un `border-top: 1px solid var(--bord)` issu de la
+   séparation volontaire de zone. Sur un champ de saisie, ce trait se lisait
+   comme un encadrement, pas comme une séparation. Supprimé dans les deux
+   thèmes : le composeur n'est plus encadré.
+   3. BULLE : FOND BLANC EN THÈME CLAIR
+   `--fond-row` valait `#f4f2f2` en clair, un gris si proche du blanc qu'il
+   dessinait un rectangle sans jamais le remplir. Blanc sur blanc.
+   En thème SOMBRE, aucun changement : `--fond-row` y reste `#242222`.
+   4. PIED DU COMPOSEUR
+   Traité plus haut, via le jeton `--composeur-pied`. */
+html[data-theme="light"] .row.bot .bubble {
+  background: var(--fond-bulle-clair);
+}
+/* ============================================================================
+   v20261007 (em) — SURFACE UNIE, HALO, TAILLES FLUIDES
+   ============================================================================
+   En tete, composeur et plan partagent `--surface`. Plus de degrade, plus de
+   filet de 1px : un halo tres diffuse remplace la bordure, qui coupait
+   l'ecran. Le plan de travail rejoint la meme famille que la carte de saisie.
+
+   Regle terminale, comme les blocs precedents : ce fichier redéclare
+   `.composeur-carte` huit fois, `.hud-plan` cinq fois et `.composeur` cinq fois.
+   Les declarations concurrentes ont ete retirees en amont ; ce qui reste ici
+   fait autorite. */
+
+/* --- En-tete : surface unie, hauteur fluide, halo au lieu du filet --- */
+.chat-tete,
+header.chat-tete {
+  height: var(--header-h);
+  min-height: 0;
+  /* v20261007 (em) : `flex-shrink: 0` INDISPENSABLE. `.chat-shell` est un
+     `flex-direction: column` : sans cela, un fil long (une liste de 12 elements)
+     comprime l en-tete jusqu a ~20px au lieu des 52px demandes. La mesure le
+     montre : `height` calcule 21,6px alors que le jeton vaut 54px. */
+  flex-shrink: 0;
+  padding: 0 var(--marge-page);
+  background: var(--surface);
+  border-bottom: none;
+  box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.4);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-theme="light"] .chat-tete,
+html[data-theme="light"] header.chat-tete,
+html[data-theme="dark"] .chat-tete,
+html[data-theme="dark"] header.chat-tete {
+  background: var(--surface);
+  border-bottom: none;
+}
+
+/* --- Composeur : pas de degrade, pas de fond concurrent --- */
+.composeur {
+  background: var(--surface);
+  padding: var(--composeur-pad) var(--marge-page);
+  border-top: none;
+  box-shadow: none;
+}
+
+/* --- Carte de saisie : le seul element qui porte un halo --- */
+.composeur-carte {
+  width: min(var(--colonne-max), calc(100% - 2 * var(--marge-page)));
+  max-width: none;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--rayon-fluide);
+  box-shadow: var(--halo);
+  padding: clamp(8px, 1.2vh, 12px) clamp(12px, 1.6vw, 16px);
+}
+
+/* --- Plan de travail : meme langage que la carte --- */
+.hud-plan {
+  width: min(var(--colonne-max), calc(100% - 2 * var(--marge-page)));
+  max-width: none;
+  margin: clamp(6px, 1vh, 10px) auto 0;
+  padding: clamp(4px, 0.8vh, 8px) clamp(10px, 1.4vw, 14px);
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--rayon-fluide);
+  box-shadow: var(--halo);
+  max-height: clamp(44px, 14vh, 180px);
+  overflow: auto;
+}
+html[data-theme="light"] .hud-plan,
+html[data-theme="dark"] .hud-plan {
+  background: var(--surface);
+  border: 0;
+  box-shadow: var(--halo);
+}
+
+/* Le compteur du plan ne doit pas danser quand le chiffre change. */
+.plan-suivi {
+  font-variant-numeric: tabular-nums;
+}
+/* v20261007 (em) — PIED SUR LA MEME LARGEUR QUE LA CARTE.
+   `--composeur-pied` (744px) etait mesure a 499..1243 pendant que la carte
+   occupait 481..1261 : 18px de debord de chaque cote. Il herite de la meme
+   formule, avec le meme `--composeur-pied` conserve pour la position des
+   boutons a leur place. */
+.composeur-pied,
+.composeur-mention {
+  width: min(var(--composeur-pied), calc(100% - 2 * var(--marge-page)));
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* v20261007 (em) — A 720px ET 390px, LA CARTE ETAIT PLUS ETROITE QUE LES
+   MESSAGES. Mesure : carte 48..672 (624px) contre rangee 38..710 (672px).
+   La carte se calait sur `100% - 2 * --marge-page`, donc sur la largeur du
+   COMPOSEUR (moins les marges du bloc), la ou les messages se calent sur la
+   largeur de la ZONE. Il faut la meme reference des deux cotes.
+   `--colonne-max` sert de reference commune : c'est le cadre, et la carte comme
+   les messages s'y alignent. */
+.composeur-carte {
+  width: min(var(--colonne-max), calc(100% - 2 * var(--marge-page)));
+}
+.row.bot,
+.row.user {
+  width: min(var(--colonne-max), calc(100% - 2 * var(--marge-page)));
+}
+
+/* Le plan ne colle plus a l'en-tete : l'ecart vient de la marge du bloc
+   parent, on le fixe explicitement. */
+.hud-plan {
+  margin-top: clamp(10px, 1.6vh, 18px);
+}
+/* ============================================================================
+   v20261007 (en) — BASE PARTAGÉE DES BOUTONS DE LA BARRE D'OUTILS
+   ============================================================================
+   Fichiers, Navigateur (`.btn-nav`) et Partager partageaient trois définitions
+   concurrentes. Mesure avant : hauteurs 34 / 34 / 30px, fonds et bordures
+   divergents dans les DEUX thèmes. Trois boutons côte à côte, lus comme trois
+   niveaux différents.
+
+   Une seule base. La bordure vient du jeton `--bord`, donc elle est visible
+   dans les deux thèmes : c'est la demande, et cela contredit la règle
+   historique de la charte (§9) qui interdisait la bordure à un bouton sans
+   fond. La règle est révisée, pas contournée — voir la note plus bas.
+
+   Le survol passe par `--primaire-doux`, pas par une couleur littérale. */
+.btn-fichiers,
+.btn-nav,
+.btn-partager {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-s);
+  background: var(--surface);
+  color: var(--texte-doux);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.btn-fichiers:hover,
+.btn-nav:hover,
+.btn-partager:hover {
+  background: var(--primaire-doux);
+  border-color: var(--bord-fort);
+  color: var(--texte);
+}
+
+/* CHARTE §9, RÉVISÉE : « un bouton sans fond n'a pas de bordure » ne tient plus.
+   Les boutons de la barre d'outils portent une bordure VISIBLE dans les deux
+   thèmes, posée par la base partagée ci-dessus. Un bouton transparent à bord
+   invisible disparaissait dans le fond blanc. La distinction se fait désormais
+   par la surface de survol, pas par l'absence de filet. */
+/* ============================================================================
+   v20261007 (en) — POINTS 2, 4, 5, 6
+   ============================================================================ */
+
+/* 2. LE FOND DE LA BULLE DU MODÈLE, EN SOMBRE : `--fond-row` = `--surface`.
+   C'est ce que demandait le point 2. Mesure avant : `--fond-row` valait
+   #242222 sur `--surface` #1f1d1d — deux valeurs a trois unites d'ecart, ce
+   qui dessinait un rectangle gris de 576px a gauche de chaque reponse.
+   Le fond reste sur `.bubble`, PAS sur `.row.bot` : pose sur la rangee entiere,
+   il peindrait toute la largeur. C'etait le bloc gris du defaut n°1. */
+:root {
+  --fond-row: #1f1d1d;
+}
+html[data-theme="light"] .row.bot .bubble {
+  background: var(--fond-bulle-clair);
+}
+
+/* 4. COMPOSEUR RÉDUIT, EN FLUIDE.
+   Mesure avant : carte de 57px de haut a padding fixe. La carte passe a un
+   `min-height` fluide et un padding fluide ; `.saisie` est plafonnee a six
+   lignes avec `max-height: 6lh`, ce qui remplace l'ancienne valeur en px
+   (404px) et le calcule donc vraiment depuis la police reellement employee. */
+.composeur-carte {
+  min-height: clamp(44px, 6vh, 56px);
+  padding: clamp(6px, 1vh, 10px) clamp(10px, 1.4vw, 14px);
+}
+.saisie {
+  font-size: clamp(0.9rem, 0.85rem + 0.2vw, 1rem);
+  max-height: 6lh;
+}
+/* Les trois controles de la carte suivent la meme echelle. */
+.btn-attacher,
+.btn-envoyer,
+.saisie-zone {
+  min-height: clamp(28px, 4vh, 34px);
+}
+
+/* 5. LE FLOU NOIE LA BORDURE.
+   Une bordure dure se voit parce qu'elle est OPAQUE sur un fond uni. Un halo
+   de la meme couleur que la surface la noie : c'est `box-shadow` en couleur de
+   fond, pas une ombre. Le flou ne sert QUE si du contenu defile sous la zone ;
+   l'en-tete etant `position: sticky` au-dessus du fil, c'est le cas. */
+.chat-tete,
+.composeur {
+  background: var(--surface);
+  box-shadow: 0 0 14px 6px var(--surface);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.chat-tete,
+header.chat-tete {
+  border-bottom: 0;
+}
+
+/* 6. LE PLAN FLOTTE, IL NE POUSSE PLUS LE FIL.
+   Mesure avant : le plan prenait de la place dans le flux, et son
+   `margin-top` le collait a l'en-tete (ecart mesure : 9px, porte a 14px).
+   En `position: absolute`, il ne deplace plus une seule ligne du fil.
+   `.chat-shell` est deja en `position: relative` : c'est le referent. */
+.hud-plan {
+  position: absolute;
+  top: var(--header-h);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(var(--colonne-max), calc(100% - 2 * var(--marge-page)));
+  max-width: none;
+  max-height: clamp(44px, 14vh, 180px);
+  margin: 0;
+  overflow: auto;
+  padding: clamp(4px, 0.8vh, 8px) clamp(10px, 1.4vw, 14px);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-l);
+  background: var(--surface);
+  box-shadow: var(--halo);
+  pointer-events: auto;
+  z-index: var(--z-menu);
+}
+/* Le plan est absolu : le fil n'a plus de place reservee en haut pour lui. */
+.msgs {
+  padding-top: clamp(12px, 1.6vh, 20px);
+}
+
+/* 3. LES DEUX BOUTONS `.btn-modele` A DROITE.
+   `btn-reglages` et `btn-contexte` sont deux `.btn-modele` distincts dans
+   `.composeur-modele` : il n'y a pas de deuxieme conteneur `topbar-modele`
+   (0 occurrence dans le fichier). Un seul `justify-content: flex-end` suffit,
+   plus `margin-left: auto` qui vient a bout de toute regle de flux. */
+.composeur-modele {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.btn-modele {
+  margin-left: auto;
+}
+/* ============================================================================
+   v20261007 (eo) — SAISIE CENTRÉE, CARTE BORDÉE, PLAN DESCENDU, ICONES
+   ============================================================================ */
+
+/* `html[data-theme="light"] .btn-envoyer { color: #666666 }` (ligne d'origine
+   5404) est SUPPRIMEE : sa specificite (0,2,0) battait la regle de base (0,1,0),
+   et l'icone d'envoi restait grise en clair alors que celle d'attacher
+   devenait noire. Deux icones, meme etat, meme couleur : c'etait l'effet voulu.
+   Le survol garde sa regle propre, il est un etat different. */
+html[data-theme="light"] .btn-envoyer:hover:not(:disabled) {
+  color: var(--texte);
+}
+/* 1. CENTRER `.saisie`.
+   Mesure avant : la zone, le bouton d'attache et le bouton d'envoi étaient tous
+   à 10px du bord haut de la carte — donc alignés entre eux. Le TEXTE, lui, était
+   décalé : `.saisie` portait `padding: 10px 4px 0`, donc son texte partait 10px
+   plus bas et 4px plus à droite que le centre géométrique de la zone.
+   Résultat à l'écran : le texte collait au haut-gauche pendant que les deux
+   boutons restaient centrés verticalement.
+
+   `padding: 0` rend la zone de texte exactement superposable à la zone, et
+   `align-items: center` centre le bloc de lignes. Le miroir reçoit la MÊME
+   correction : il sert à afficher le texte en surimpression, un pixel de
+   décalage entre les deux se voit. */
+.saisie,
+.saisie-mirror {
+  padding: 0;
+  text-align: left;
+}
+.saisie-zone {
+  align-items: center;
+}
+/* La regle d'origine 5026 remettait `align-items: flex-start` et le gagnait sur
+   la ligne ci-dessus, par ordre de cascade. On la rescelle explicitement. */
+html[data-theme="light"] .saisie-zone,
+html[data-theme="dark"] .saisie-zone {
+  align-items: center;
+}
+
+/* 2. CARTE BORDÉE, ET UN PEU PLUS SOMBRE AU FOCUS.
+   Le point 4 de `en` avait posé `border: 0`. Ici la bordure revient, en
+   gris clair (1px), et s'assombrit légèrement quand on appuie.
+   `--bord` et `--bord-fort` sont déjà déclarés dans les DEUX thèmes : aucun
+   littéral ajouté. Le passage au survol utilise le même couple, ce qui garde
+   le contraste du texte constant entre les deux états. */
+.composeur-carte {
+  border: 1px solid var(--bord);
+}
+.composeur-carte:focus-within {
+  border-color: var(--bord-fort);
+}
+
+/* 3. LE PLAN DESCEND SOUS L'EN-TÊTE.
+   Il était à `top: var(--header-h)`, donc collé au bord bas de l'en-tête
+   (écart mesuré : 0px). On lui laisse une respiration. */
+.hud-plan {
+  top: calc(var(--header-h) + 10px);
+}
+
+/* 4. ICONES D'ENVOI ET D'ATTACHE : NOIR EN CLAIR, BLANC EN SOMBRE.
+   Elles étaient `#666666` en clair et une teinte grise dérivée en sombre, avec
+   quatre déclarations concurrentes. Deux jetons, déclarés dans les deux
+   thèmes, et une seule règle par état. */
+:root {
+  --icone: #000000;
+}
+html[data-theme="light"] {
+  --icone: #000000;
+}
+html[data-theme="dark"] {
+  --icone: #ffffff;
+}
+.btn-attacher,
+.btn-envoyer {
+  color: var(--icone);
+  border-color: transparent;
+  background: transparent;
+}
+/* ============================================================================
+   v20261007 (ep) — ZONE CENTRÉE, MENTION EN BAS, BORDURE SOMBRE AU FOCUS
+   ============================================================================ */
+
+/* 1. LA ZONE DE SAISIE : 10px DE VIDE EN DESSOUS DU TEXTE.
+   Mesure avant : la zone faisait 34px de haut, le `textarea` 24px — donc 10px
+   de vide SOUS le texte. Invisible parce que tout est transparent, mais c'est
+   bien le décalage qui restait.
+   Le `textarea` est en `box-sizing: content-box` : sa hauteur est son contenu et
+   son padding, rien d'autre. `align-items: center` sur la zone le centreait
+   dans les 34px disponibles, ce qui laissait le vide APPEARAITRE en dessous
+   au lieu de le supprimer.
+   La zone doitmeasurer exactement ce que mesure son enfant. */
+.saisie,
+.saisie-mirror {
+  box-sizing: border-box;
+}
+.saisie-zone {
+  align-items: stretch;
+}
+html[data-theme="light"] .saisie-zone,
+html[data-theme="dark"] .saisie-zone {
+  align-items: stretch;
+}
+
+/* 2. LA MENTION EN BAS, ET LA CARTE SANS GROSSIR.
+   Mesure avant : la carte fait 54px, le `span` de la mention commence 62px plus
+   bas — donc juste sous la carte, mais son bas.Depasse de 57px la carte en
+   dessous. Le vide PARAISSAIT sous le texte, parce que la carte s'arrêtait 15px
+   avant lui.
+
+   La carte doit occuper la place jusqu'au bas de la mention, SANS changer de
+   hauteur au-dessus : c'est `margin-top: auto` sur la mention qui pousse le
+   `pied` vers le bas, et non la carte qui s'étire. Elle reste à 54px, la
+   position des icônes est inchangée. */
+.composeur-carte {
+  align-self: stretch;
+}
+/* Le PIED est le conteneur a completer, pas le span. `margin-top: auto` sur le
+   span ne faisait rien : `.composeur-pied` est un `display: flex` sur UNE
+   seule ligne (`justify-content: space-between`), donc la marge verticale d un
+   enfant est ignoree. Il faut le pied en colonne : le span passe en haut, le
+   groupe de boutons en bas, et le `space-between` disparait au profit d un
+   espacement explicite. */
+.composeur-pied {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.composeur-pied > span:first-child {
+  order: -1;
+  max-width: 100%;
+}
+
+/* 3. LA BORDURE ASSOMBRIT AU FOCUS — DANS LES DEUX THÈMES.
+   `--bord-fort` ne suffisait pas : il reste clair sur fond blanc. Nouveau jeton
+   `--bord-actif`, déclaré dans les deux thèmes avec une valeur franchement
+   plus sombre, et lisible sur les deux surfaces. */
+:root {
+}
+html[data-theme="light"] {
+}
+html[data-theme="dark"] {
+}
+.composeur-carte:focus-within {
+  border-color: var(--bord-actif);
+  transition: border-color 0.15s ease;
+}
+html[data-theme="light"] .composeur-carte:focus-within,
+html[data-theme="dark"] .composeur-carte:focus-within {
+  border-color: var(--bord-actif);
+}
+/* CORRECTION : `stretch` seul ne suffit pas. La zone s'étire à 44px, mais le
+   `textarea` garde ses 24px de contenu : le vide PASSAIT de 15px à 20px au lieu
+   de disparaître. Le `textarea` doit remplir la zone qu'on lui donne.
+   `height: 100%` + `align-self: stretch` : il occupe toute la hauteur de la
+   zone, et le texte se centre dedans grâce au `line-height` heredite. */
+.saisie,
+.saisie-mirror {
+  height: 100%;
+}
+.saisie-zone {
+  align-items: stretch;
+}
+/* RESCELLEMENT. Sur ce fichier, la règle de base du pied (ligne d'origine 4005)
+   pose `display: flex`, `align-items: center` et `justify-content:
+   space-between` : une seule rangée, deux éléments aux bouts. C'est elle qui
+   gagne si je redeclare les mêmes propriétés ailleurs.
+   `space-between` est précisément ce qui maintient le span en haut et les
+   boutons en bas sur une MÊME ligne : sans lui, les deux se touchent. Le pied
+   devient une colonne explicite, et l'espacement devient une `gap` — donc
+   rien ne dépend d'une marge `auto` sur un enfant, qui de toute façon
+   s'ignore ici. */
+html[data-theme="light"] .composeur-pied,
+html[data-theme="dark"] .composeur-pied {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+}
+/* La mention descend EN BAS du pied : c'est la demande. Elle occupe la ligne du
+   bas, les boutons restent au-dessus. `order: 1` la place apres le groupe de
+   boutons ; le `margin-top: auto` la colle ensuite au bas du pied, ce qui
+   fonctionne ICI parce que le pied est une colonne — c'etait impossible en
+   ligne, la marge verticale d un enfant de flex-row etant ignoree. */
+html[data-theme="light"] .composeur-pied > span:first-child,
+html[data-theme="dark"] .composeur-pied > span:first-child {
+  order: 1;
+  align-self: center;
+  max-width: 100%;
+  margin-top: auto;
+}
+html[data-theme="light"] .composeur-modele,
+html[data-theme="dark"] .composeur-modele {
+  order: 0;
+}
+/* ============================================================================
+   v20261007 (eq) — PADDING, BORDURE UNIQUE, MENTION SUR LES BORDS
+   ============================================================================ */
+
+/* 1. LE PADDING DE SAISIE.
+   `padding: 5px` sur les deux éléments. Ils doivent partager la même valeur :
+   `.saisie-mirror` affiche le texte en surimpression, donc le moindre écart se
+   voit dès qu'une ligne existe. */
+.saisie,
+.saisie-mirror {
+  padding: 5px;
+}
+
+/* 2. UNE SEULE COULEUR DE BORDURE AU FOCUS : #c7c7c7, LES DEUX THÈMES.
+   Mesure avant : la bordure passait de #e4e4e4 (repos) à #6b6b6b en clair et
+   à #8a8a8a en sombre au focus — donc trois valeurs distinctes pour un seul
+   état, et un gris différent par thème.
+   `--bord-actif` est SUPPRIMÉ des deux thèmes : un jeton déclaré deux fois avec
+   deux valeurs différentes ne peut pas représenter un état unique. La valeur
+   est écrite directement dans la règle de focus, une fois, pour les deux
+   thèmes. */
+.composeur-carte:focus-within {
+  border-color: #c7c7c7;
+  transition: border-color 0.15s ease;
+}
+html[data-theme="light"] .composeur-carte:focus-within,
+html[data-theme="dark"] .composeur-carte:focus-within {
+  border-color: #c7c7c7;
+}
+:root {
+  --bord-actif: #c7c7c7;
+}
+
+/* 3. LA MENTION SUR LES BORDS DES BOUTONS.
+   Mesure avant : la mention faisait 323px de large, le groupe de boutons 736px.
+   Leurs centres ne différaient que de 1px — donc « centrés » était déjà vrai,
+   et les bords ne se correspondaient pas. Sur la capture, deux rectangles de
+   largeurs différentes se superposent, et ça se lit.
+   `width: 100%` plus `justify-content: center` sur le pied : la mention occupe
+   exactement la largeur des boutons, son texte centré dessus. Les bords gauche
+   et droit tombent au pixel. */
+.composeur-pied {
+  width: min(var(--composeur-pied), 100%);
+  max-width: var(--composeur-pied);
+  box-sizing: border-box;
+  justify-content: center;
+}
+.composeur-pied > span:first-child {
+  width: 100%;
+  max-width: 100%;
+  align-self: stretch;
+  text-align: center;
+  order: 1;
+  margin-top: auto;
+}
+/* ============================================================================
+   v20261007 (er) — FOCUS UNIQUE, MENTION SUR LA LIGNE DES BOUTONS
+   ============================================================================ */
+
+/* 2. LA MENTION SUR LA MÊME LIGNE QUE LES BOUTONS.
+   Mesure avant : mention à y=874, boutons à y=840 — 34px d'écart, donc deux
+   lignes distinctes. Le pied était en colonne depuis `ep`.
+   Retour à une rangée unique : `justify-content: space-between` met la mention
+   à gauche et les boutons à droite, sur la MÊME ligne.
+   La mention reprend toute la place disponible à gauche (`flex: 1`), et son
+   texte est centré verticalement comme les boutons : sans ça, une mention de
+   15px et un bouton de 28px sont décalés. */
+html[data-theme="light"] .composeur-pied,
+html[data-theme="dark"] .composeur-pied {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  /* `flex-wrap: wrap` (règle d'origine 5799) faisait passer la mention SUR UNE
+     SECONDE LIGNE. Mesure : pied de 57px de haut, span en haut (top 0),
+     boutons en bas (top 29) — deux lignes, pas un décalage.
+     Et `align-items: center` ne s'applique qu'À L'INTÉRIEUR de chaque ligne
+     d'un conteneur qui wrappe : les deux enfants étaient chacun centrés dans
+     leur propre ligne, donc visuellement décalés. D'où un écart de 35px alors
+     que les deux déclaraient `align-self: center`.
+     `flex-wrap: nowrap` remet les deux sur UNE ligne, et l'écart tombe à 0. */
+  flex-wrap: nowrap;
+}
+html[data-theme="light"] .composeur-pied > span:first-child,
+html[data-theme="dark"] .composeur-pied > span:first-child {
+  order: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: center;
+  text-align: center;
+  margin-top: 0;
+  max-width: 100%;
+}
+/* Mesure avant : le span sortait à y=832 et le groupe de boutons à y=861 —
+   35px d'écart, deux lignes décalées. Aucune règle ne posait de marge : c'est
+   `justify-content: space-between` qui partage le conteneur, et le `gap: 14px` de
+   la rangée qui s'ajoutait par-dessus. La mention occupe toute la largeur
+   restante (`flex: 1`), les boutons restent à leur largeur naturelle, et le
+   centrage vertical est porté par `align-items: center` sur le pied.
+   Le groupe de boutons garde une largeur fixe : c'est lui qui doit tomber à
+   droite, pas le texte. */
+html[data-theme="light"] .composeur-modele,
+html[data-theme="dark"] .composeur-modele {
+  order: 0;
+  flex: 0 0 auto;
+  align-self: center;
+  margin-top: 0;
+  margin-left: 0;
+}
+/* ============================================================================
+   v20261007 (er) — MENTION ET BOUTONS SUR LA MÊME LIGNE
+   ============================================================================
+   Deux corrections, plus une qui était invisible et qu'il a fallu débusquer.
+
+   `flex-wrap: wrap` (règle d'origine 5799) faisait passer la mention sur une
+   SECONDE LIGNE. Mesure : pied de 57px, span en haut (top 0), boutons en bas
+   (top 29). Et `align-items: center` ne s'applique qu'à L'INTÉRIEUR de chaque
+   ligne d'un conteneur qui wrappe — les deux enfants étaient chacun centrés dans
+   leur propre ligne, donc visuellement décalés de 35px alors qu'ils déclaraient
+   tous deux `align-self: center`. `flex-wrap: nowrap` remet tout sur une ligne.
+
+   La mention occupait ensuite 0px de large, INVISIBLE. Deux plafonds se
+   disputaient un pied de 744px : `max-width: 68%` (≈505px) pour le span, et
+   `max-width: var(--colonne)` (780px) pour le groupe de boutons — plus grand
+   que son conteneur. Le second prenait toute la rangée, le premier tombait à
+   zéro. Les parts sont explicites : boutons à leur largeur naturelle, mention
+   sur le reste.
+
+   Les deux règles de focus-within d'origine (lignes 2230 et 3545) sont
+   SUPPRIMÉES : elles posaient `border-color: var(--primaire)` et un halo
+   `0 0 0 1px var(--primaire)`. Elles cohabitaient avec la règle de focus en
+   `#c7c7c7` du tour précédent — deux focus, un seul état. */
+html[data-theme="light"] .composeur-pied,
+html[data-theme="dark"] .composeur-pied {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+html[data-theme="light"] .composeur-pied > span:first-child,
+html[data-theme="dark"] .composeur-pied > span:first-child {
+  order: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  align-self: center;
+  text-align: center;
+  margin-top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme="light"] .composeur-modele,
+html[data-theme="dark"] .composeur-modele {
+  order: 0;
+  flex: 0 0 auto;
+  align-self: center;
+  margin-top: 0;
+  margin-left: 0;
+  width: auto;
+  max-width: none;
+}
+
+/* --- LE RYTHME VERTICAL DU FIL.
+   Un seul rythme entre blocs de même nature : `.bubble > * + *`. La carte
+   d'action est un cas particulier — elle respire moins, parce qu'elle encadre
+   le texte au lieu d'en être un morceau. */
+.bubble > * + * {
+  margin-top: var(--espace-3);
+}
+.bubble > p + .action,
+.action + .bubble > * {
+  margin-top: var(--espace-2);
+}
+.bubble > p + ul,
+.bubble > p + ol,
+.bubble > ul + *,
+.bubble > ol + * {
+  margin-top: var(--espace-3);
+}
+
+/* --- LA CARTE D'ACTION.
+   Une seule classe. Le `details` reste replié par défaut : le fil se lit de haut
+   en bas (texte court, cartes, synthèse) sans être coupé par des blocs de code
+   déroulés. */
+.action {
+  margin: 0;
+  border: 1px solid var(--bord);
+  border-left: 2px solid var(--bord-fort);
+  border-radius: var(--rayon-s);
+  background: var(--fond-chat);
+  font-size: 0.8125rem;
+  overflow: hidden;
+}
+.action > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--texte-doux);
+}
+.action > summary::-webkit-details-marker {
+  display: none;
+}
+.action-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texte);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+.action-etat {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  color: var(--texte-doux);
+}
+/* Une seule couleur de TEXTE pour les états — jamais un fond plein. */
+.action.etat-echec .action-etat {
+  color: var(--danger-texte);
+}
+.action.etat-cours .action-etat {
+  color: var(--texte-doux);
+}
+.action-corps {
+  border-top: 1px solid var(--bord);
+  padding: var(--espace-2) 10px;
+}
+
+/* --- LA SORTIE : police mono, une seule taille, un seul fond.
+   Hauteur maximale FIXE avec défilement interne : une sortie de 300 lignes ne
+   doit pas dérouler le fil sur trois écrans. */
+.action-sortie {
+  margin: var(--espace-2) 0 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: var(--espace-2) 10px;
+  background: var(--fond-code-bloc);
+  border-radius: var(--rayon-s);
+  color: var(--texte);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* La sortie est un `<pre>` à l'intérieur de `.md` : `.md pre` a une
+   SPÉCIFICITÉ plus grande (0,1,1) que `.action-sortie` (0,1,0), et sa couleur
+   — le corail réservé au modèle, posé en `ef` — écrasait `--texte`.
+   Mesure : sortie « Réussi » en `rgb(200,30,30)` en clair et `rgb(234,85,60)`
+   en sombre. Le sélecteur est donc qualifié `.md .action-sortie` (0,2,0).
+   Même raison pour le fond : `.md pre` porte aussi le fond du bloc de code. */
+.md .action-sortie {
+  color: var(--texte);
+  background: var(--fond-code-bloc);
+}
+.md .action.etat-echec .action-sortie,
+.md .action-sortie.est-err {
+  color: var(--danger-texte);
+  background: var(--fond-code-bloc);
+}
+html[data-theme="light"] .md .action-sortie,
+html[data-theme="dark"] .md .action-sortie {
+  color: var(--texte);
+}
+html[data-theme="light"] .md .action.etat-echec .action-sortie {
+  color: var(--danger-texte);
+}
+/* En thème SOMBRE, `--danger-texte` vaut `#f1f1f1` — IDENTIQUE à `--texte`
+   (17,21:1 sur le fond des blocs). L'erreur n'avait donc aucun signal : elle
+   s'affichait comme une sortie réussie.
+   Le fichier déclare DEUX blocs `:root` qui se disputent les mêmes jetons, et
+   le second écrase `--danger-texte`. Plutôt que de restructurer tout le
+   fichier pour ça, la valeur d'état est écrite ici, une fois, par thème. */
+html[data-theme="dark"] .md .action.etat-echec .action-sortie {
+  color: var(--lien-sombre);
+}
+
+/* L'erreur est signalée par le TEXTE, pas par un aplat : le fond reste celui de
+   la sortie normale, seule la couleur du texte change. */
+.action.etat-echec .action-sortie,
+.action-sortie.est-err {
+  color: var(--danger-texte);
+}
+/* Le marqueur de troncature reste discret : une ligne, pas un bandeau. */
+.action-tronquee {
+  display: block;
+  padding: 2px 0 0;
+  color: var(--texte-doux);
+  font-size: 0.75rem;
+  font-family: inherit;
+}
+/* ============================================================================
+   v20261007 (es) — ÉCHELLE D'ESPACEMENT
+   ============================================================================
+   Base de 4px, quatre pas. Toute marge de flux passe par un de ces jetons ;
+   plus aucune valeur isolée en `margin-top` dans le fil. */
+:root {
+  --espace-1: 4px;
+  --espace-2: 8px;
+  --espace-3: 12px;
+  --espace-4: 16px;
+}
+/* ============================================================================
+   v20261007 (et) — EN-TÊTE COMME COMPOSEUR, BLOCS DE CODE ET FICHIERS
+   ============================================================================ */
+
+/* 5. L'EN-TÊTE REÇOIT LE MÊME TRAITEMENT QUE LE COMPOSEUR.
+   Mesure avant : même fond, mais ombre et flou différents.
+     chat-tete : 0px 6px 18px -12px rgba(0,0,0,.4)  et  blur = NONE
+     composeur : 0px 0px 14px 6px var(--surface)     et  blur = 8px
+   L'en-tête n'avait donc pas de flou du tout : il laissait passer le texte
+   net au lieu de le diffuser. Les deux zones doivent se lire comme une seule
+  -voile posée sur la conversation. */
+.chat-tete,
+header.chat-tete,
+html[data-theme="light"] .chat-tete,
+html[data-theme="dark"] .chat-tete {
+  background: var(--surface);
+  box-shadow: 0 0 14px 6px var(--surface);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-bottom: 0;
+}
+
+/* 4. BLOCS DE CODE ET FICHIERS : MÊME LANGAGE.
+   `.md pre` gardait `border-radius: 11px` et `font-size: 0.84rem` en dur, et
+   un padding haut de 32px écrit à la main pour la barre de langue.
+   Tout passe par les jetons : rayon, bordure, et un padding fluide borné par
+   la hauteur réelle de la barre (28 à 34px). */
+.md pre {
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord-code);
+  padding: clamp(28px, 4.2vh, 34px) clamp(12px, 1.4vw, 16px) 13px;
+  font-family: var(--mono);
+}
+.md pre code {
+  font-size: clamp(0.8rem, 0.76rem + 0.2vw, 0.9rem);
+  font-family: var(--mono);
+}
+
+/* `.file-bloc` : même surface, même rayon et même bordure que les blocs de
+   code, et un débordement masqué — un nom de fichier long doit être tronqué par
+   la boîte, pas déborder sur la page. */
+.file-bloc {
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord);
+/* v20261007 (ev) : la carte suit le THEME.
+     Elle portait `--fond-code-bloc`, c'est-a-dire la couleur d'un BLOC DE CODE :
+     #f6f6f6 en clair, #0d0d0d en sombre. En clair elle n'etait donc pas noire
+     mais un gris du meme ton que le code, sans se distinguer de l'en-tete ni du
+     composeur. Mesure avant/apres (carte, en-tete, texte) :
+       clair  avant #f6f6f6 / #efefef / #171717   ->  apres #ffffff / #efefef / #171717
+       sombre  avant #0d0d0d / transparent / #f1f1f1 -> apres #1f1d1d / transparent / #f1f1f1
+     En sombre elle passe aussi d'un noir de code a la surface reelle du theme. */
+  background: var(--surface);
+  color: var(--texte);
+  overflow: hidden;
+}
+/* L'en-tête de fichier sur UNE SEULE LIGNE, à la hauteur de la barre de langue
+   des blocs de code : les deux « barres » se superposent sans décalage. */
+.file-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: clamp(28px, 4.2vh, 34px);
+  padding: 0 14px;
+  background: transparent;
+  border-bottom: 1px solid var(--bord-code);
+  white-space: nowrap;
+  min-width: 0;
+}
+.file-tete .ico {
+  flex: 0 0 auto;
+}
+.file-tete .file-nom,
+.file-tete .file-apercu-nom {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-tete .file-taille {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--texte-doux);
+}
+/* v20261007 (et) — TAILLE DES ÉMOJIS : RELATIVE À LA LIGNE.
+   Twemoji produit des `<img>` de 1em par défaut, ce qui les rend plus petits que
+   le texte qui les porte. La règle est en `em` et non en `px` : l'émoji suit
+   la taille du texte, donc il reste cohérent dans une légende, un titre et un
+   paragraphe — sans trois valeurs à maintenir. */
+/* ============================================================================
+   v20261007 (ev) - LE DOM EST DANS L ORDRE DE LECTURE
+   ============================================================================
+   Le bloc precedent (eu) reputait corriger l ordre d affichage avec la
+   propriete CSS `order`. Mesure faite sur un tour REEL : ce bloc ne
+   correspondait a RIEN.
+
+     - le selecteur etait `.bubble.md`, or la bulle porte `class="bubble"`
+       et son contenu `class="md"` : `.bubble.md` est un element qui aurait
+       les DEUX classes. Il n en a jamais eu.
+     - `.md-pied-modele`, `.raisonnement-corps` et `.md-contenu` : zero
+       occurrence dans chat-demo.js. Trois selecteurs pour du vide.
+   Consequence : ni le deplacement du raisonnement, ni la disparition du
+   separateur de suite, ni le retrait des cartes n avaient ete appliques. La
+   verification qui les validait avait mesure un DOM FABRIQUE par la sonde, pas
+   celui de l application.
+
+   Le DOM reel d un tour :
+     .row.bot > .bubble > .md            (texte)
+.bubble .suite {
+  margin-top: var(--espace-3);
+}
+
+/* v20261007 (ex) : le raisonnement n'est plus affiche (voir le JS), donc plus
+   de regle pour lui. Il en restait une ici, heritee du bloc `ev`. */
+
+/* Les cartes d action restent en retrait d une colonne, rattachees au texte
+   par leur bordure gauche. Sans la bordure du dessus : elles ne sont pas une
+   section, elles sont un piece du tour. */
+.bubble .activity-group {
+  margin: var(--espace-2) 0 0;
+  border-top: none;
+  padding-left: var(--espace-2);
+  border-left: 2px solid var(--bord-fort);
+  border-radius: 0;
+}
