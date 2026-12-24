@@ -1,5 +1,80 @@
 # Changelog — Athena
 
+---
+
+## 2026-12-24 — Audit complet : sécurité, moteur, front, CI (v1.3)
+
+Correctifs issus de l'audit du 24/12 (4 sous-agents : sécurité, moteur Python,
+front/Pages, infra/produit). Détail complet dans `SECURITY.md`, `README.md`,
+`ARCHITECTURE.md` et `RAPPORT-AUDIT-ATHENA.md`.
+
+### Sécurité
+- **Secrets** : plus aucune clé dans le dépôt ; `docs/keys.js` vide et commenté ;
+  les clés exposées dans l'historique git doivent être révoquées (voir SECURITY.md).
+- **local-agent** : jeton obligatoire sur toutes les routes (généré et affiché
+  au démarrage si `ATHENA_AGENT_TOKEN` absent), origines CORS explicites,
+  confirmation par **nonce serveur** (TTL 120 s, usage unique) pour `/exec`,
+  `/write`, `/browser`, blocage des contournements de la blocklist, confinement
+  `/write` (dossier relatif à la base uniquement), `DENY_LECTURE` appliqué à
+  chaque fichier de `/grep`, symlinks résolus, `file://` et `js` bloqués par
+  défaut, `ignoreHTTPSErrors:false`, requêtes loopback/privées bloquées pour
+  `ouvrir`, concurrence plafonnée, journal masquant les secrets.
+- **Worker Cloudflare** : refus des requêtes sans `Origin` (sauf `PROXY_KEY`),
+  allowlist de chemins/méthodes, timeout 60 s, corps ≤ 2 Mo, rate-limit 30/min/IP.
+- **llm-bridge** : bind `127.0.0.1`, contrôle d'origine, `Content-Type` JSON
+  obligatoire, plafonds de corps et validation stricte, clé NVIDIA uniquement via
+  `ATHENA_NVIDIA_KEY`, jeton partagé optionnel `ATHENA_BRIDGE_TOKEN`, clé de
+  cache incluant le modèle + vrai LRU, sémaphore atomique, circuit-breaker sans
+  effet de bord des GET, `llm_disponible` cohérent, 429/Retry-After, timeouts bornés.
+- **Next** : `garderOrigine` same-origin strict (refus same-site / `Origin: null`
+  / `X-Forwarded-Host` non fiable), garde ajoutée aux routes qui en manquaient,
+  plafonds de corps comptés sur le flux réel, `Content-Disposition` assaini,
+  CSP en en-têtes, suppression de `middleware.ts` racine et `src/proxy.ts`
+  (un seul `src/middleware.ts`).
+- **Pages** : CSP en `<meta>`, polices 100 % auto-hébergées (Inter, plus de
+  Google Fonts), `maxlength` unifié à 8000, suppression du chargeur de thème mort.
+- **Moteur** : sandbox Python **opt-in** (`ATHENA_ALLOW_PYTHON_SANDBOX=1`) avec
+  analyse AST + rlimits + kill groupe + sortie bornée ; SQLite par thread + WAL +
+  verrous sur toutes les transactions ; mode `sec` sans aucun appel LLM ; MCP
+  mutants soumis à confirmation (`confirme:true`, HTTP 428 sinon) ; `mcp.json`
+  personnel supprimé (remplacé par `mcp.example.json`) ; `agent_local` n'exécute
+  plus la question brute comme commande ; bornes solveurs/exposants/range.
+
+### Front / UI
+- **Streaming réparé** : `afficherProgressif()` référençait `curseur` supprimé
+  (ReferenceError avalée) → la bulle restait vide pendant tout le flux. Corrigé +
+  test de régression `tests/streaming-rendu.test.cjs`.
+- **Retry du shim** : l'état de requête `et` est transmis au retry (plus de
+  contamination entre tours concurrents).
+- **pollinations** : `/api/relais` n'est utilisé que sur le stack local
+  (la route n'existe pas sur Pages) ; appel direct navigateur en secours.
+- Modales exec/write : commande et chemin **complets**, aperçu du contenu écrit.
+- Historique API plafonné globalement (`MAX_TOTAL_API` 400 000 car.), rendu
+  markdown unifié en machine à écrire, tâches de fond conservées après bfcache.
+- Suppression de `src/app/page.tsx` (copie morte et cassée du shell) et de
+  `design/theme-importe.json` ; validation du build Next.
+
+### Moteur Python (fonctionnel)
+- TVA : « 100 € avec 20 % de TVA » → 120 (et non 80) ; ordre TVA/augmentation/réduction.
+- Grammaire : branche préposition plus de `correcte=True` aveugle (verbes COI ou UNKNOWN).
+- Classifieur : « Combien de pays… » → FACTUEL (plus MATH) ; `replanifier` utilise `resultat_num`.
+- Claims LLM créés (HYPOTHESIS) → juge faits / sous-agent réellement exercés.
+- Voix : état par session verrouillé, RNG local, `reinitialiser()` complet, « good morning » → EN.
+- Ingestion : ZIP/TAR bornés (taille décompressée, entrées, ratio), tar magic corrigé,
+  PDF/DOCX/XLSX sous try/except → 422 + trace `failed`, parsing hors event loop,
+  `tronque` explicite ; `Content-Disposition` RFC 5987 (noms Unicode/emoji).
+- Critic : honnêteté alignée sur `voix.est_honnete`, plus de règle codée en dur ;
+  code exécuté une seule fois ; RAG borné/trié déterministe.
+
+### Outillage, CI, documentation
+- `requirements.txt` Python épinglé ; `tsconfig.json` ; `.env.example` ;
+  `LICENSE` MIT ; `SECURITY.md` ; `CONTRIBUTING.md` ; `README.md` réécrit.
+- CI : jobs séparés `build` (checks, typecheck, build Next, tests Node dont
+  streaming/gras/borne), `python` (pytest tests+qa), `bridge` (Bun build +
+  syntaxe worker) ; `deploy` seul à recevoir `pages:write`/`id-token:write`.
+- `npm run typecheck`, scripts de tests orphelins ajoutés, `test:streaming`.
+- Cache : epoch bump via `node tools/cache-version.js bump` ; `check.js` signale
+  explicitement l'absence des miroirs générés.
 
 ---
 

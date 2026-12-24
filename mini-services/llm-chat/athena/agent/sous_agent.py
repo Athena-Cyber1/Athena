@@ -118,9 +118,14 @@ def _resume_observations_court(state: AgentState) -> str:
 
 
 def _caution(verdicts: list[dict[str, Any]]) -> str:
-    """Note de prudence ajoutée en fin de réponse (max 2 items)."""
-    contredits = [v for v in verdicts if v["avis"] == "CONTRADIT"][:2]
-    doutes = [v for v in verdicts if v["avis"] == "DOUTE"][:2]
+    """Note de prudence ajoutée en fin de réponse (max 2 items).
+
+    v1.3 : ne compte JAMAIS les claims protégés (outil d'autorité, claim
+    sourcé, constat serveur MCP — marqués `protege: True`) : leur avis est
+    consultatif et ne doit pas produire de « point douteux/contredit »."""
+    libres = [v for v in verdicts if not v.get("protege")]
+    contredits = [v for v in libres if v["avis"] == "CONTRADIT"][:2]
+    doutes = [v for v in libres if v["avis"] == "DOUTE"][:2]
     lignes: list[str] = []
     if contredits:
         det = " ; ".join(f"« {v['texte'][:90]} » — {v['raison'][:110]}" for v in contredits)
@@ -153,6 +158,11 @@ def verifier_par_sous_agent(state: AgentState, projet_reponse: str) -> dict[str,
     if not projet_reponse.strip():
         return rapport
 
+    # v1.3 — mode "sec" : déterministe pur, le sous-agent (appel LLM) est court-circuité.
+    if getattr(state, "mode", "auto") == "sec":
+        rapport["mode"] = "mode_sec"
+        return rapport
+
     claims = _claims_pour_sous_agent(state)
     if not claims:
         rapport["mode"] = "sans_claim"
@@ -172,11 +182,23 @@ def verifier_par_sous_agent(state: AgentState, projet_reponse: str) -> dict[str,
         claims=claims_txt,
         observations=_resume_observations_court(state),
     )
-    reponse = MOTEUR.complete(msgs, temperature=0.1, max_tokens=520)
+    reponse = MOTEUR.complete(msgs, temperature=0.1, max_tokens=520,
+                              model_id=getattr(state, "model_id", None),
+                              effort=getattr(state, "effort", None))
     rapport["duree_ms"] = int((time.time() - debut) * 1000)
     if not reponse or "erreur" in reponse:
         rapport["mode"] = "indisponible"
         return rapport
+    # v1.3 — la voie réellement servie par le sous-agent est versée au state
+    # (comme pour raisonner_llm) : provider/model/fin + drapeau repli neutre.
+    if isinstance(reponse.get("fin"), str):
+        state.derniere_fin = reponse["fin"]
+    if isinstance(reponse.get("provider"), str):
+        state.dernier_provider = reponse["provider"]
+    if isinstance(reponse.get("model"), str):
+        state.dernier_modele = reponse["model"]
+    if reponse.get("repli"):
+        state.mode_repli = True
 
     brut = (reponse.get("texte") or "").strip()
     data = _extraire_json(brut)
@@ -225,6 +247,7 @@ def verifier_par_sous_agent(state: AgentState, projet_reponse: str) -> dict[str,
             continue
         if _est_claim_outil(c):
             # l'outil fait foi : on consigne l'écart, on ne touche pas au statut
+            entree["protege"] = True
             if v["avis"] == "CONTRADIT":
                 rapport["ecarts_outil"] += 1
                 entree["note"] = "écart consigné : outil d'autorité, statut inchangé"
@@ -236,6 +259,7 @@ def verifier_par_sous_agent(state: AgentState, projet_reponse: str) -> dict[str,
             # claim SOURCÉ : le sous-agent n'a pas accès au contenu des sources →
             # son avis est consultatif (il ne peut ni prouver ni réfuter la source)
             rapport["consultatifs"] += 1
+            entree["protege"] = True
             entree["note"] = ("avis consultatif : claim sourcé — statut protégé "
                               "(sous-agent sans accès aux sources)")
             if v["avis"] == "CONTRADIT":
@@ -275,10 +299,11 @@ def verifier_par_sous_agent(state: AgentState, projet_reponse: str) -> dict[str,
 
 def resume_court(rapport: dict[str, Any]) -> str:
     """Ligne humaine pour la trace/le badge UI."""
-    if not rapport.get("disponible") and rapport.get("mode") in ("indisponible", "indetermine", "sans_claim"):
+    if not rapport.get("disponible") and rapport.get("mode") in ("indisponible", "indetermine", "sans_claim", "mode_sec"):
         return {"indisponible": "sous-agent indisponible (LLM) — statuts inchangés",
                 "indetermine": "sous-agent : sortie illisible — statuts inchangés",
-                "sans_claim": "sous-agent : aucun claim à contrôler"}.get(rapport["mode"], "")
+                "sans_claim": "sous-agent : aucun claim à contrôler",
+                "mode_sec": "sous-agent : mode sec — appel LLM court-circuité"}.get(rapport["mode"], "")
     return (f"sous-agent : {rapport['concordes']} concordé(s), "
             f"{rapport['doutes']} douteux, {rapport['contredits']} contredit(s)"
             + (f", {rapport['ecarts_outil']} écart(s) outil consigné(s)" if rapport["ecarts_outil"] else "")

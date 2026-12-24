@@ -21,6 +21,31 @@ _PARTICIPES_INCONGRUS = {"parti", "partis", "partie", "parties", "allé", "allé
 _AUXX_REFLECHIS = {"me", "te", "se", "nous", "vous"}
 _AUXX = {"sont": "pluriel", "est": "singulier", "sommes": "pluriel", "êtes": "pluriel", "es": "singulier", "étais": None}
 
+# Verbes pronominaux à complément INDIRECT (le pronom réfléchi est COI) :
+# le participe reste INVARIABLE (« elles se sont parlé », « elles se sont
+# souvenu », « elles se sont méfié de… »). Base/racine du participe.
+_VERBES_COI = {
+    "parl", "di", "dit", "plai", "plu", "succed", "succéd", "souri", "telephon", "téléphon",
+    "ment", "nui", "souven", "serv", "mefi", "méfi", "aperc", "aperç", "dout", "tai", "tu",
+    "ri", "conven", "manqu", "ressembl", "survec", "survéc", "reflech", "réfléch",
+    "deplai", "déplai", "deplu", "déplu",
+}
+
+
+def _racine_participe(participe: str) -> str:
+    base = _base_participe(participe).lower()
+    if base.endswith(("é", "i", "u")) and len(base) > 2:
+        return base[:-1]
+    if base.endswith(("is", "it")) and len(base) > 3:
+        return base[:-2]
+    return base.rstrip("ts")
+
+
+def _est_verbe_coi(participe: str) -> bool:
+    return (participe.lower() in _VERBES_COI
+            or _base_participe(participe).lower() in _VERBES_COI
+            or _racine_participe(participe) in _VERBES_COI)
+
 
 def _tokens(phrase: str) -> list[str]:
     return re.findall(r"[\wàâäéèêëîïôöùûüçÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ]+|l'|d'", phrase.lower())
@@ -128,15 +153,33 @@ def analyser_participe(phrase: str) -> dict[str, Any]:
         })
         return verdict
 
-    if m_prep:
-        forme_attendue = participe
+    if _est_verbe_coi(participe):
+        # v1.3 — verbe pronominal à complément indirect : le pronom réfléchi
+        # est COI, le participe est INVARIABLE (vérifié, plus de correcte=True
+        # aveugle).
+        forme_attendue = _base_participe(participe)
+        correcte = participe == forme_attendue
         verdict.update({
-            "statut": "VERIFIED", "correcte": True, "regle": "Complément indirect (préposition) → invariable.",
-            "forme_attendue": forme_attendue, "correction": None,
-            "explication": f"Le complément est introduit par une préposition (« {m_prep.group(0).strip()} ») : "
-                           f"ce n'est pas un COD direct, donc pas d'accord.",
+            "statut": "VERIFIED", "correcte": correcte,
+            "regle": "Verbe pronominal à complément indirect (pronom réfléchi COI) → participe INVARIABLE.",
+            "forme_attendue": forme_attendue,
+            "correction": None if correcte else re.sub(
+                rf"\b{participe}\b", forme_attendue, phrase, flags=re.IGNORECASE),
+            "explication": f"« {participe} » : le pronom réfléchi est complément indirect (verbe à "
+                           f"construction prépositionnelle) → forme attendue « {forme_attendue} ».",
         })
         return verdict
+
+    if m_prep:
+        # v1.3 — la seule présence d'une préposition ne suffit pas à conclure :
+        # déterminer si le pronom réfléchi est COD ou COI exige le lexique du
+        # verbe. Verbe hors liste → UNKNOWN honnête (jamais correcte=True à
+        # l'aveugle).
+        return {
+            "statut": "UNKNOWN",
+            "raison": "complément prépositionnel : distinction COD/COI indéterminable pour ce verbe",
+            "phrase": phrase.strip(), "participe": participe,
+        }
 
     if intransitif:
         forme_attendue = _accord_participe(participe, sujet)

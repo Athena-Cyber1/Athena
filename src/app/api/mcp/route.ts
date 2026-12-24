@@ -132,11 +132,23 @@ export async function POST(request: Request) {
         connecter?: unknown;
       }
     | null;
+  /* (le corps JSON de /api/mcp reste petit : noms + arguments bornés plus bas) */
 
   /* v20261007 : DÉMARRAGE EXPLICITE des serveurs (déplacé hors du GET).
      Sans ce point, il fallait ouvrir le panneau `/mcp` — un simple GET — pour
      lancer N sous-processus arbitraires. */
   if (corps?.connecter === true) {
+    /* v1.3.8 : le démarrage lance N sous-processus → confirmation explicite
+       obligatoire (comme l'appel d'outil ci-dessous). */
+    if (corps?.confirme !== true) {
+      return Response.json(
+        {
+          statut: "CONFIRMATION_REQUISE",
+          raison: "confirmez le démarrage des serveurs MCP avec confirme:true",
+        },
+        { headers: entetes, status: 428 }
+      );
+    }
     try {
       const reponse = await fetch(URL_SIDECAR, {
         method: "POST",

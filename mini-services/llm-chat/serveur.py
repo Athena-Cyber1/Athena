@@ -15,8 +15,12 @@ GET  /sante              → santé
 """
 from __future__ import annotations
 
+import asyncio
+import re
 import sys
+import traceback
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -40,6 +44,19 @@ from athena.tools import mcp as tmcp  # noqa: E402 — pont MCP (serveurs extern
 app = FastAPI(title="Athéna", version=__version__, docs_url=None, redoc_url=None)
 
 
+@app.on_event("shutdown")
+def _arret_serveur() -> None:
+    """Shutdown FastAPI : ferme proprement les sous-processus MCP et la base."""
+    try:
+        tmcp.fermer_tout()
+    except Exception:
+        pass
+    try:
+        memoire.fermer_connexions()
+    except Exception:
+        pass
+
+
 class MessageHistorique(BaseModel):
     role: str = Field(pattern="^(utilisateur|assistant)$")
     contenu: str
@@ -54,7 +71,7 @@ class PieceJointe(BaseModel):
 class RequeteChat(BaseModel):
     question: str = Field(min_length=1, max_length=8000)
     historique: list[MessageHistorique] = []
-    fil_id: str | None = None
+    fil_id: str | None = Field(default=None, max_length=120)
     options: dict = {}
     attachments: list[PieceJointe] = []
     # v10.9.4 (HUD) : modèle choisi côté UI (id complet « genre:nom »).
@@ -97,10 +114,14 @@ def skills_liste() -> dict:
 
 
 class RequeteMCP(BaseModel):
-    """Appel d'un outil d'un serveur MCP branché (blender, gdrive, …)."""
+    """Appel d'un outil d'un serveur MCP branché (blender, gdrive, …).
+
+    v1.3 : `confirme: true` est exigé pour les outils mutants/écriture (les
+    outils de lecture seule restent appelables sans confirmation)."""
     serveur: str = Field(min_length=1, max_length=80)
     outil: str = Field(min_length=1, max_length=120)
     arguments: dict = {}
+    confirme: bool = False
 
 
 @app.get("/mcp")
@@ -113,8 +134,17 @@ def mcp_liste(force: bool = False) -> dict:
 
 
 @app.post("/mcp/appel")
-def mcp_appel_route(req: RequeteMCP) -> dict:
-    """Appel synchrone d'un outil MCP — résultat du serveur, erreur codée sinon."""
+def mcp_appel_route(req: RequeteMCP):
+    """Appel synchrone d'un outil MCP — résultat du serveur, erreur codée sinon.
+    Outil mutant/écriture sans `confirme:true` → 428 (confirmation requise)."""
+    if tmcp.outil_est_mutant(req.serveur, req.outil) and not req.confirme:
+        return JSONResponse(status_code=428, content={
+            "statut": "UNKNOWN",
+            "confirmation_requise": True,
+            "raison": ("confirmation requise : cet outil MCP est classé mutant/écriture — "
+                       "renvoyer {\"confirme\": true} après approbation utilisateur"),
+            "serveur": req.serveur, "outil": req.outil,
+        })
     return tmcp.appeler(req.serveur, req.outil, req.arguments)
 
 
@@ -259,6 +289,27 @@ def ficher_fichier(file_id: str) -> dict:
     return {"fichier": rec}
 
 
+def _content_disposition(nom: str, file_id: str) -> str:
+    """Content-Disposition RFC 5987/6266 : repli ASCII + filename*=UTF-8''… .
+
+    Neutralise CR/LF, guillemets, antislash, point-virgule et caractères de
+    contrôle (injection d'en-tête / de paramètre) ; les noms non ASCII (emoji…)
+    passent en percent-encoding RFC 5987, le repli ASCII reste sûr.
+    """
+    propre = str(nom or "").replace("\r", " ").replace("\n", " ").strip()
+    propre = re.sub(r'[\x00-\x1f\x7f";\\]', "_", propre).strip().strip(".")[:120]
+    if not propre:
+        propre = f"{file_id}.txt"
+    ascii_nom = propre.encode("ascii", "ignore").decode("ascii")
+    ascii_nom = re.sub(r'[\x00-\x1f\x7f";\\]', "_", ascii_nom).strip().strip(".")
+    if not ascii_nom or not re.search(r"[A-Za-z0-9]", ascii_nom):
+        ascii_nom = f"{file_id}.txt"
+    elif "." not in ascii_nom:
+        ascii_nom = ascii_nom[:100] + ".txt"
+    quoted = quote(propre, safe="")
+    return f"attachment; filename=\"{ascii_nom[:120]}\"; filename*=UTF-8''{quoted}"
+
+
 @app.get("/files/{file_id}/contenu")
 def contenu_fichier(file_id: str) -> Response:
     """v10.6 (F9) : contenu BRUT du fichier (chunks réassemblés, ordre idx) —
@@ -268,13 +319,10 @@ def contenu_fichier(file_id: str) -> Response:
         raise HTTPException(404, "fichier introuvable")
     rec = memoire.lire_fichier(file_id)
     nom = (rec or {}).get("nom") or f"{file_id}.txt"
-    # v20260926d (kimi) : le nom vient de l'upload — guillemets, CRLF et
-    # antislashs neutralisés (injection d'en-tête), longueur bornée.
-    nom = str(nom).replace('"', "_").replace("\r", " ").replace("\n", " ").replace("\\", "_").strip().strip(".")[:120] or f"{file_id}.txt"
     return Response(
         content=texte,
         media_type="text/plain; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{nom}"'},
+        headers={"Content-Disposition": _content_disposition(nom, file_id)},
     )
 
 
@@ -304,20 +352,41 @@ async def ingest(fichier: UploadFile = File(...)) -> dict:
     octets = b"".join(morceaux)
     if not octets:
         raise HTTPException(400, "fichier vide")
-    resultat = tfiles.ingester(fichier.filename or "fichier", octets)
+    nom_fichier = fichier.filename or "fichier"
+    # v1.3 : parsing + écritures SQLite DÉPORTÉS hors de l'event loop (threadpool).
+    try:
+        resultat = await asyncio.to_thread(tfiles.ingester, nom_fichier, octets)
+    except Exception as e:  # toute exception d'ingestion → 422 + trace serveur
+        traceback.print_exc()
+        file_id = uuid.uuid4().hex[:12]
+        print(f"[serveur] ingestion en échec pour {nom_fichier!r} : {type(e).__name__}: {e}", flush=True)
+        try:
+            await asyncio.to_thread(
+                memoire.enregistrer_echec_fichier, file_id, nom_fichier,
+                "application/octet-stream", len(octets),
+                f"ingestion exception ({type(e).__name__})")
+        except Exception:
+            pass
+        return JSONResponse(status_code=422, content={
+            "statut": "ERREUR",
+            "raison": "ingestion en échec côté serveur (exception traitée)",
+            "file_id": file_id,
+            "nom": nom_fichier,
+        })
     if resultat.get("statut") == "ERREUR":
         # v10.6 (F14/F22) : un refus est traçable (registre « failed ») et
         # renvoyé comme 422 explicite — plus d'exe « indexé » en silence.
-        file_id = uuid.uuid4().hex[:12]
-        memoire.enregistrer_echec_fichier(
-            file_id, fichier.filename or "fichier",
-            resultat.get("mime", "application/octet-stream"),
-            len(octets), resultat.get("raison", "ingestion refusée"))
+        file_id = resultat.get("file_id") or uuid.uuid4().hex[:12]
+        if not resultat.get("file_id"):
+            await asyncio.to_thread(
+                memoire.enregistrer_echec_fichier, file_id, nom_fichier,
+                resultat.get("mime", "application/octet-stream"),
+                len(octets), resultat.get("raison", "ingestion refusée"))
         return JSONResponse(status_code=422, content={
             "statut": "ERREUR",
             "raison": resultat.get("raison", "ingestion refusée"),
             "file_id": file_id,
-            "nom": fichier.filename or "fichier",
+            "nom": nom_fichier,
         })
     return resultat
 

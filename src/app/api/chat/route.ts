@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 import { createHash } from "crypto";
 import { z } from "zod";
 
@@ -521,7 +521,9 @@ function versFormatDemo(api: ReponseSidecar) {
 /* GET — sonde de santé (le client attend { modele_charge })          */
 /* ------------------------------------------------------------------ */
 
-export async function GET() {
+export async function GET(req: Request) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   try {
     const reponse = await fetch(URL_SIDECAR_SANTE, {
       signal: AbortSignal.timeout(5000),
@@ -559,24 +561,20 @@ export async function POST(req: Request) {
     return reponseRefus(garde.raison ?? "origine non autorisée");
   }
 
-  /* v20261007 (B1) : PLAFOND DE CORPS AVANT TOUT PARSAGE. Les bornes du
-     schéma (400 messages × 400 000 car.) ne s'appliquent qu'APRÈS
-     `req.json()` : un POST de 160 Mo était intégralement chargé en mémoire
-     (×2-3 en UTF-16) avant d'être rejeté → OOM du process Node, donc 503 sur
-     TOUTES les routes. On refuse donc en amont, sur l'en-tête (0 octet lu). */
-  const octetsDeclares = Number(req.headers.get("content-length") || 0);
-  if (Number.isFinite(octetsDeclares) && octetsDeclares > CORPS_MAX_OCTETS) {
+  /* v20261007 (B1) / v1.3.8 : PLAFOND DE CORPS AVANT TOUT PARSAGE, compté
+     sur le FLUX réel (Content-Length seul est contournable en chunked). Un
+     POST de 160 Mo était chargé en mémoire avant d'être rejeté → OOM. */
+  const lecture = await lireCorpsLimite(req, CORPS_MAX_OCTETS);
+  if (!lecture.ok) {
     return Response.json(
-      { erreur: `Corps trop volumineux (max ${CORPS_MAX_OCTETS} octets).` },
-      { status: 413 }
+      { erreur: lecture.statut === 413 ? `Corps trop volumineux (max ${CORPS_MAX_OCTETS} octets).` : lecture.erreur },
+      { status: lecture.statut }
     );
   }
 
   // 2) Validation (contrat démo ou legacy).
-  let brut: unknown;
-  try {
-    brut = await req.json();
-  } catch {
+  const brut: unknown = decoderJson(lecture.octets);
+  if (brut === null) {
     return Response.json(
       { erreur: "Corps de requête invalide (JSON attendu)." },
       { status: 400 }

@@ -8,7 +8,7 @@ la suite). Restauration systématique du moteur après chaque test.
 import athena.llm.engine as engine
 
 
-def complete(msgs, temperature=0.6, max_tokens=1200, model_id=None):
+def complete(msgs, temperature=0.6, max_tokens=1200, model_id=None, effort=None, **kwargs):
     dernier = msgs[-1]["content"]
     up = dernier.upper()
     if "RÉSOLUTION D" in up or "ANTÉCÉDENT" in up:

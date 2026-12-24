@@ -30,11 +30,14 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-CHEMIN_CONFIG = Path(__file__).resolve().parents[2] / "mcp.json"
+CHEMIN_CONFIG = Path(os.environ.get("ATHENA_MCP_CONFIG") or
+                     (Path(__file__).resolve().parents[2] / "mcp.json"))
 PROTOCOLE = "2024-11-05"
 DELAI_INIT = 12.0        # secondes — démarrage d'un serveur local (uvx/npx)
 DELAI_APPEL = 45.0       # secondes — tools/call
 DELAI_HTTP = 15.0
+MAX_REDEMARRAGES = 3     # plafond de redémarrages par fenêtre
+FENETRE_REDEMARRAGE = 60.0
 
 _INFO_CLIENT = {"name": "athena", "version": "1.0"}
 _FIN = object()          # sentinelle : stdout du sous-processus fermé
@@ -45,8 +48,27 @@ class ErreurMCP(Exception):
 
 
 # ------------------------------------------------------------------ configuration
+_RE_ENV = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _resoudre_env(valeur: Any) -> Any:
+    """Substitution portable ${VAR} depuis l'environnement (récursif)."""
+    if isinstance(valeur, str):
+        return _RE_ENV.sub(lambda m: os.environ.get(m.group(1), ""), valeur)
+    if isinstance(valeur, list):
+        return [_resoudre_env(v) for v in valeur]
+    if isinstance(valeur, dict):
+        return {k: _resoudre_env(v) for k, v in valeur.items()}
+    return valeur
+
+
 def lire_config(chemin: Path | None = None) -> dict[str, dict[str, Any]]:
-    """{nom: config} des serveurs activés. Format accepté : mcpServers ou plat."""
+    """{nom: config} des serveurs activés. Format strict : mcpServers ou plat.
+
+    v1.3 : une clé `mcpServers` présente mais VIDE (`{}`) ne retombe plus sur
+    l'objet racine (qui créait un serveur fantôme nommé « mcpServers »).
+    Les valeurs `${VAR}` sont résolues depuis l'environnement (config portable).
+    """
     p = chemin or CHEMIN_CONFIG
     try:
         brut = json.loads(Path(p).read_text(encoding="utf-8"))
@@ -54,16 +76,23 @@ def lire_config(chemin: Path | None = None) -> dict[str, dict[str, Any]]:
         return {}
     if not isinstance(brut, dict):
         return {}
-    serveurs = brut.get("mcpServers") or brut.get("serveurs") or brut
+    if "mcpServers" in brut:
+        serveurs = brut.get("mcpServers")
+    elif "serveurs" in brut:
+        serveurs = brut.get("serveurs")
+    else:
+        serveurs = brut
     if not isinstance(serveurs, dict):
         return {}
     actifs: dict[str, dict[str, Any]] = {}
     for nom, cfg in serveurs.items():
+        if str(nom) in ("mcpServers", "serveurs"):
+            continue
         if not isinstance(cfg, dict):
             continue
         if cfg.get("enabled") is False:
             continue
-        actifs[str(nom)] = cfg
+        actifs[str(nom)] = _resoudre_env(cfg)
     return actifs
 
 
@@ -170,12 +199,29 @@ class ClientLocal:
         return res
 
     def fermer(self) -> None:
+        proc = self._proc
+        if proc is None:
+            return
         try:
-            if self._proc and self._proc.poll() is None:
-                self._proc.terminate()
-                self._proc.wait(timeout=3)
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
         except Exception:
             pass
+        for flux in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                if flux is not None and not flux.closed:
+                    flux.close()
+            except Exception:
+                pass
+        self._proc = None
 
 
 # --------------------------------------------------------------------- distant
@@ -260,9 +306,11 @@ class ClientDistant:
 
 # ------------------------------------------------------------------- état global
 _VERROU_ETAT = threading.Lock()
+_VERROU_CONNEXION = threading.Lock()       # sérialise les tentatives de connexion
 _CLIENTS: dict[str, Any] = {}
 _ETATS: dict[str, dict[str, Any]] = {}     # nom -> {type, etat, erreur, outils[]}
 _CONNECTE = False
+_DEMARRAGES: dict[str, list[float]] = {}   # nom -> timestamps (plafond redémarrages)
 
 
 def _texte_de_contenu(res: dict[str, Any]) -> str:
@@ -303,39 +351,103 @@ def _construire_client(nom: str, cfg: dict[str, Any]):
     return ClientLocal(nom, list(commande), cfg.get("env"), cfg.get("cwd") or cfg.get("dossier"))
 
 
+def _autoriser_redemarrage(nom: str) -> bool:
+    """Plafonne les (re)démarrages d'un serveur par fenêtre glissante."""
+    maintenant = time.time()
+    historique = [t for t in _DEMARRAGES.get(nom, []) if maintenant - t < FENETRE_REDEMARRAGE]
+    if len(historique) >= MAX_REDEMARRAGES:
+        _DEMARRAGES[nom] = historique
+        return False
+    historique.append(maintenant)
+    _DEMARRAGES[nom] = historique
+    return True
+
+
+def _fermer_clients(clients: list[Any]) -> None:
+    for client in clients:
+        try:
+            client.fermer()
+        except Exception:
+            pass
+
+
 def connecter(force: bool = False) -> dict[str, Any]:
     """Démarre tous les serveurs de mcp.json (une seule fois) + enregistre leurs outils.
 
-    Un serveur en échec est RELEVÉ (etat=erreur), jamais remonté en exception.
+    v1.3 : le verrou d'état n'est JAMAIS tenu pendant les I/O de démarrage
+    (plusieurs minutes possibles) — les clients sont créés/démarrés HORS verrou
+    puis publiés sous verrou. `fermer()` est systématique en cas d'échec et sur
+    `force=True` (ancien client remplacé ou serveur disparu). Les redémarrages
+    sont plafonnés par fenêtre glissante.
     """
     global _CONNECTE
-    with _VERROU_ETAT:
-        if _CONNECTE and not force:
-            return lister()
+    with _VERROU_CONNEXION:
         config = lire_config()
-        for nom, cfg in config.items():
-            if nom in _ETATS and not force:
-                continue
+        a_fermer: list[Any] = []
+        a_demarrer: list[tuple[str, dict[str, Any]]] = []
+        with _VERROU_ETAT:
+            deja_connecte = _CONNECTE and not force
+        if deja_connecte:
+            return lister()
+        with _VERROU_ETAT:
+            # retirer les serveurs disparus de la config
+            for nom in list(_ETATS):
+                if nom not in config:
+                    _ETATS.pop(nom, None)
+                    client = _CLIENTS.pop(nom, None)
+                    if client is not None:
+                        a_fermer.append(client)
+            for nom, cfg in config.items():
+                if nom in _ETATS and not force:
+                    continue
+                ancien = _CLIENTS.pop(nom, None)
+                if ancien is not None:
+                    a_fermer.append(ancien)  # force=True : fermer l'ancien client
+                a_demarrer.append((nom, cfg))
+            # les clients remplacés ne doivent pas rester visibles comme connectés
+            for nom, _ in a_demarrer:
+                _ETATS.pop(nom, None)
+        _fermer_clients(a_fermer)
+
+        for nom, cfg in a_demarrer:
+            client = None
             try:
+                if not _autoriser_redemarrage(nom):
+                    raise ErreurMCP(f"redémarrages trop fréquents (max {MAX_REDEMARRAGES} "
+                                    f"par {int(FENETRE_REDEMARRAGE)}s)")
                 client = _construire_client(nom, cfg)
                 client.demarrer()
                 outils = client.outils()
-                _CLIENTS[nom] = client
-                _ETATS[nom] = {"type": "local" if isinstance(client, ClientLocal) else "remote",
-                               "etat": "connecte", "erreur": None,
-                               "outils": [_fiche_outil(nom, o) for o in outils]}
+                with _VERROU_ETAT:
+                    _CLIENTS[nom] = client
+                    _ETATS[nom] = {"type": "local" if isinstance(client, ClientLocal) else "remote",
+                                   "etat": "connecte", "erreur": None,
+                                   "outils": [_fiche_outil(nom, o) for o in outils]}
             except Exception as e:            # noqa: BLE001 — tout est constaté
-                _CLIENTS.pop(nom, None)
-                _ETATS[nom] = {"type": str(cfg.get("type") or "local"),
-                               "etat": "erreur", "erreur": str(e)[:300], "outils": []}
-        # retirer les serveurs disparus de la config
-        for nom in list(_ETATS):
-            if nom not in config:
-                _CLIENTS.pop(nom, None)
-                _ETATS.pop(nom, None)
-        _CONNECTE = True
+                if client is not None:
+                    try:
+                        client.fermer()      # fermer() systématique en cas d'échec
+                    except Exception:
+                        pass
+                with _VERROU_ETAT:
+                    _CLIENTS.pop(nom, None)
+                    _ETATS[nom] = {"type": str(cfg.get("type") or "local"),
+                                   "etat": "erreur", "erreur": str(e)[:300], "outils": []}
+        with _VERROU_ETAT:
+            _CONNECTE = True
         _enregistrer_outils()
         return lister()
+
+
+def fermer_tout() -> None:
+    """Ferme tous les clients MCP (shutdown FastAPI / tests)."""
+    global _CONNECTE
+    with _VERROU_ETAT:
+        clients = list(_CLIENTS.values())
+        _CLIENTS.clear()
+        _ETATS.clear()
+        _CONNECTE = False
+    _fermer_clients(clients)
 
 
 def _fiche_outil(serveur: str, brut: dict[str, Any]) -> dict[str, Any]:
@@ -354,7 +466,9 @@ def _fiche_outil(serveur: str, brut: dict[str, Any]) -> dict[str, Any]:
 def _enregistrer_outils() -> None:
     """Ajoute un outil `mcp_<serveur>_<outil>` au registre d'Athéna."""
     from .registry import REGISTRE, Tool
-    for nom, etat in _ETATS.items():
+    with _VERROU_ETAT:
+        etats = [(nom, dict(etat)) for nom, etat in _ETATS.items()]
+    for nom, etat in etats:
         for o in etat.get("outils", []):
             if not o["nom"]:
                 continue
@@ -378,13 +492,46 @@ def _fabriquer_appeleur(serveur: str, outil: str, parametres: list[str]):
 
 def lister() -> dict[str, Any]:
     """Vue d'ensemble pour l'API/UI (état + outils + raisons d'échec)."""
-    return {
-        "config": str(CHEMIN_CONFIG),
-        "serveurs": [
+    with _VERROU_ETAT:
+        serveurs = [
             {"nom": n, **e, "nombre_outils": len(e.get("outils", []))}
             for n, e in sorted(_ETATS.items())
-        ],
-    }
+        ]
+    return {"config": str(CHEMIN_CONFIG), "serveurs": serveurs}
+
+
+_TOKENS_LECTURE = {
+    "get", "list", "read", "search", "fetch", "find", "query", "describe",
+    "inspect", "show", "view", "lookup", "browse", "status", "health", "info",
+    "stats", "count", "check", "ping", "version", "help", "catalogue",
+    "screenshot", "capture", "preview",
+}
+_TOKENS_MUTANTS = {
+    "create", "add", "insert", "update", "edit", "modify", "delete", "remove",
+    "write", "set", "put", "post", "patch", "upload", "download", "move",
+    "rename", "copy", "exec", "run", "execute", "send", "publish", "deploy",
+    "kill", "stop", "start", "restart", "save", "store", "commit", "push",
+    "install", "uninstall", "clear", "reset", "truncate", "drop", "enable",
+    "disable", "open", "close", "launch", "spawn", "schedule", "merge",
+}
+
+
+def outil_est_mutant(serveur: str, outil: str) -> bool:
+    """Classe un outil MCP : True s'il peut modifier l'état (écriture/action).
+
+    Les outils de lecture seule (get_/list_/read_/search_/fetch_…) passent sans
+    confirmation ; tout nom inconnu est considéré mutant par prudence.
+    """
+    nom = str(outil or "").strip()
+    if not nom:
+        return True
+    en_tokens = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", nom).lower()
+    tokens = [t for t in re.split(r"[^a-z0-9]+", en_tokens) if t]
+    if any(t in _TOKENS_MUTANTS for t in tokens):
+        return True
+    if any(t in _TOKENS_LECTURE for t in tokens):
+        return False
+    return True
 
 
 def appeler(serveur: str, outil: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -427,6 +574,24 @@ _MOTIF_PARENTH = re.compile(r"mcp\s*[\(\[]\s*([^\)\]]{1,200})[\)\]]", re.IGNOREC
 _MOTIF_NU = re.compile(r"\b([A-Za-z0-9_-]{2,60})[.:]([A-Za-z0-9_.-]{1,80})\b")
 
 
+def _extraire_json_objet(texte: str, debut: int = 0) -> dict[str, Any] | None:
+    """Extrait le premier objet JSON valide à partir de `debut` via raw_decode
+    (gère les accolades imbriquées et le texte autour)."""
+    if not texte:
+        return None
+    pos = texte.find("{", debut)
+    decodeur = json.JSONDecoder()
+    while pos >= 0:
+        try:
+            obj, _ = decodeur.raw_decode(texte, pos)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+        pos = texte.find("{", pos + 1)
+    return None
+
+
 def _extraire_appel_direct(texte: str) -> tuple[str, str, dict[str, Any]] | None:
     """Syntaxe explicite : mcp(serveur.outil) {…json…} | serveur.outil {…}."""
     m = _MOTIF_PARENTH.search(texte)
@@ -444,17 +609,7 @@ def _extraire_appel_direct(texte: str) -> tuple[str, str, dict[str, Any]] | None
             parties = [p.strip() for p in cible.split(sep, 1)]
             serveur, outil = parties[0], parties[1] if len(parties) > 1 else ""
             break
-    args: dict[str, Any] = {}
-    crochet = texte.find("{", debut)
-    if crochet >= 0:
-        fin = texte.find("}", crochet)
-        if fin > crochet:
-            try:
-                extraits = json.loads(texte[crochet:fin + 1])
-                if isinstance(extraits, dict):
-                    args = extraits
-            except Exception:
-                pass
+    args = _extraire_json_objet(texte, debut) or {}
     return serveur, outil, args
 
 
@@ -502,8 +657,8 @@ def _choisir_avec_llm(texte: str, disponible: list[dict[str, Any]]) -> tuple[str
     Il ne décide pas de l'action et ne voit que l'inventaire : toute hésitation
     renvoie None → l'appel n'a pas lieu (pas d'invention d'outil).
     """
-    from ..llm.engine import MOTEUR
-    if not texte or not MOTEUR.disponible():
+    from ..llm.engine import MODE_SEC, MOTEUR
+    if not texte or MODE_SEC.get() or not MOTEUR.disponible():
         return None
     inventaire = json.dumps(disponible[:60], ensure_ascii=False, indent=1)
     rep = MOTEUR.complete([
@@ -521,16 +676,10 @@ def _choisir_avec_llm(texte: str, disponible: list[dict[str, Any]]) -> tuple[str
     brut = str(rep.get("texte") or "")
     if not brut.strip():
         return None
-    m = re.search(r"\{.*\}|\bnull\b", brut, re.DOTALL)
-    if not m:
-        return None
-    if m.group(0) == "null":
-        return None
-    try:
-        choix = json.loads(m.group(0))
-    except Exception:
-        return None
-    if not isinstance(choix, dict):
+    choix = _extraire_json_objet(brut)
+    if choix is None:
+        if re.search(r"\bnull\b", brut):
+            return None
         return None
     serveur, outil = str(choix.get("serveur") or ""), str(choix.get("outil") or "")
     if not serveur or not outil:

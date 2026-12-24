@@ -1,17 +1,17 @@
-name: Deploy GitHub Pages
+name: CI & Deploy GitHub Pages
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
+# Moindre privilège : les droits d'écriture Pages ne sont accordés qu'au job deploy.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,50 +20,44 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - name: Generate publication assets
         run: node tools/prepare-assets.js
-      # §8.4 — tests/CI : contract HTML/ids/UI + intégration local-agent
-      # (auto-start :3020 dans le runner, port libre).
+      # §8.4 — tests/CI : contrat HTML/ids/UI + intégration local-agent
       - name: Static checks
         run: node tools/check.js
-      # v20261011 (fa) — le garde de cache compare des empreintes, et le
-      # depot est ecrit en CRLF cote Windows. Sous Linux, le checkout sort en
-      # LF : meme contenu, octets differents. Ce test verifie que le garde
-      # distingue les deux cas — il doit ACCEPTER la conversion de fin de
-      # ligne et REFUSER une vraie modification. Sans lui, la correction du
-      # garde resterait non prouvee.
+      # Le garde de cache distingue CRLF/LF (checkout Linux) d'une vraie modification.
       - name: Cache (fins de ligne et vraie modification)
         run: node tests/cache-eol.test.cjs
-      # v20261011 — le shader Three.js de `animation-threejs.html` ne
-      # compilait pas : `attribute vec3 color` redeclare (Three.js l'injecte
-      # deja) et `uPixelRatio` utilise sans etre declare. Resultat : rien
-      # ne s'affiche, et l'erreur ne se voit que dans la console du
-      # navigateur. Ce controle statique tourne partout ; la compilation
-      # REELLE (WebGL) est une sonde navigateur, reservee au poste.
-      - name: Shader Three.js (declarations, uniforms, backticks)
+      - name: Shader Three.js (déclarations, uniforms, backticks)
         run: npm run test:shader
       - name: Install dev dependencies
         run: npm ci --no-audit --no-fund
+      - name: Typecheck Next (tsc --noEmit)
+        run: npx tsc --noEmit
+      - name: Build Next
+        run: npx next build
       - name: Integration tests (local-agent)
         run: npm run test:agent
+      - name: Tests agent borne + gras + streaming
+        run: |
+          node tests/agent-borne.test.cjs
+          node tests/gras-code.test.cjs
+          node tests/streaming-rendu.test.cjs
       - name: Bench (jsdom)
         run: npm run test:bench
       - name: Shim (pauses + traces + effort + cot)
         run: npm run test:shim
-      # §8.7-6 — boucle « modèle propose, harnais dispose » : scénarios
-      # exec / lecture / écriture+relecture / plan + non-régression (arrêts).
+      # §8.7-6 — boucle « modèle propose, harnais dispose »
       - name: Boucle outils (scenarios non-regression)
         run: npm run test:boucle
-      # §8.8 — le rendu markdown était le seul chemin non testé où une
-      # régression de sanitisation ouvrirait une XSS sans qu'aucun signal
-      # ne tire (15 vecteurs vérifiés sur le DOM parsé).
+      # §8.8 — sanitisation markdown (15 vecteurs XSS)
       - name: Sanitation markdown (XSS)
         run: npm run test:xss
-      # v20261008 — la coloration syntaxique est le seul endroit du rendu où
-      # une erreur ne casse rien : elle rend le code illisible, ou injecte du
-      # HTML issu du texte du modèle, sans qu'aucune porte ne bronche.
-      # Le test vérifie le DOM parsé, la fidélité du texte exécuté, la couverture
-      # de la table CSS et le contraste mesuré des jetons.
       - name: Coloration syntaxique (vendor, couverture, contraste)
         run: npm run test:coloration
       - name: Upload Pages artifact
@@ -71,12 +65,50 @@ jobs:
         with:
           path: docs
 
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: mini-services/llm-chat/requirements.txt
+      - name: Install Python deps
+        run: python -m pip install -r mini-services/llm-chat/requirements.txt
+      - name: Pytest moteur Athéna
+        working-directory: mini-services/llm-chat
+        run: python -m pytest tests qa
+
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install & type-check bridge
+        working-directory: mini-services/llm-bridge
+        run: |
+          bun install --frozen-lockfile
+          bun build index.ts --target=bun --outfile=/tmp/bridge-check.js
+      - name: Worker syntax check
+        run: node --check worker/index.js
+
   deploy:
-    needs: build
+    needs: [build, python, bridge]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     steps:
       - name: Deploy Pages
         id: deployment

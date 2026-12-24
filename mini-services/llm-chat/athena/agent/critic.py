@@ -65,20 +65,17 @@ def critique(state: AgentState, projet_reponse: str) -> dict[str, Any]:
                                 "attendu": sortie})
                 action = "recompute"
 
-    # 9. Hypothèse présentée comme fait ?
+    # 9. Hypothèse présentée comme fait ? (détection d'honnêteté alignée voix)
     if state.type_tache == "DEVINETTE":
         obs = state.observation_de("analyseur_devinette")
         if obs and obs.resultat.get("statut") == "UNKNOWN":
-            honnete = ("pas déterminer" in projet_reponse.lower()
-                       or "pas avec certitude" in projet_reponse.lower()
-                       or "je ne peux pas" in projet_reponse.lower())
-            if not honnete:
+            from . import voix
+            if not voix.est_honnete(projet_reponse):
                 erreurs.append({"type": "invention", "claim": "réponse de devinette sans preuve",
                                 "attendu": "refus honnête explicite"})
                 action = "recompute"
-            if obs.resultat.get("raisons") and re.search(r"\b(vache|escargot)\b", projet_reponse.lower()):
-                erreurs.append({"type": "invention", "claim": "réponse inventée malgré incertitude",
-                                "attendu": "aucune invention"})
+            # v1.3 : plus de règle codée en dur (vache|escargot) — l'absence
+            # de refus honnête est déjà couverte par le contrôle ci-dessus.
 
     # 3. Fait inventé (claim sans preuve marqué fait)
     for c in state.claims:
@@ -87,13 +84,15 @@ def critique(state: AgentState, projet_reponse: str) -> dict[str, Any]:
             c.statut = "HYPOTHESIS"
             action = "accepter" if action == "recompute" else action
 
-    # 10. Reproductible ? (code : re-simuler une 2e fois)
+    # 10. Reproductible ? (code : re-simuler en AST seulement — pas de
+    # second sandbox subprocess pour la même question)
     if state.type_tache == "CODE" and not any(e.get("type") == "non_reproductible" for e in erreurs):
         obs = state.observation_de("simulateur_code")
-        if obs and obs.resultat.get("statut") == "VERIFIED":
+        if obs and obs.resultat.get("statut") == "VERIFIED" and obs.resultat.get("methode") == "simulateur_ast":
             from ..verification import code as vcode
-            re_sim = vcode.resoudre_code(state.but)
-            if re_sim.get("sortie") != obs.resultat.get("sortie"):
+            code_extrait = vcode.extraire_code(state.but)
+            re_sim = vcode.simuler(code_extrait) if code_extrait else {}
+            if re_sim.get("statut") == "VERIFIED" and re_sim.get("sortie") != obs.resultat.get("sortie"):
                 erreurs.append({"type": "non_reproductible", "claim": "deux exécutions divergent", "attendu": obs.resultat.get("sortie")})
                 action = "recompute"
 

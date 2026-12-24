@@ -9,9 +9,11 @@
  *
  * Sécurité (obligatoire) :
  *  - bind 127.0.0.1 (jamais 0.0.0.0)
- *  - CORS restreint (Pages Athéna + localhost)
+ *  - jeton OBLIGATOIRE (ATHENA_AGENT_TOKEN, sinon généré au démarrage et
+ *    écrit dans <tmp>/athena-local-agent-token.txt) — Bearer ou x-athena-token
+ *  - CORS restreint (Pages Athéna + localhost:3000 uniquement)
  *  - déni de motifs dangereux (rm -rf, format, del /s, etc.)
- *  - confirmation requise sauf mode --auto (dev)
+ *  - confirmation liée à un nonce serveur (commande + cwd), sauf mode --auto
  *  - timeout + capture stdout/stderr bornée
  *  - journal local des exécutions
  *  - écriture /write : dossiers système interdits, 2 Mo max, écrasement
@@ -23,18 +25,54 @@
  *   node index.js --allow dir     # restreindre cwd (ex: C:\Users\...\Documents)
  */
 const http = require('http');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 
 const PORT = 3020;
 const HOST = '127.0.0.1';
-const VERSION = '1.3.7';
+const VERSION = '1.3.8';
 const AUTO = process.argv.includes('--auto');
 const TIMEOUT_MS = 60000;
 const TIMEOUT_MIN_MS = 100;
 const MAX_OUT = 64 * 1024;
+/* v1.3.8 (sécurité) : jeton OBLIGATOIRE. Sans ATHENA_AGENT_TOKEN, un jeton
+   aléatoire est généré au démarrage, écrit dans un fichier lisible par
+   l'utilisateur (mode 0600, ACL restreinte sous Windows si possible) et
+   affiché clairement dans la console. Le shim envoie déjà x-athena-token
+   (keyFor('agent')). */
+const FICHIER_JETON = path.join(os.tmpdir(), 'athena-local-agent-token.txt');
+let JETON = (process.env.ATHENA_AGENT_TOKEN || '').trim();
+let JETON_GENERE = false;
+if (!JETON) {
+  JETON = crypto.randomBytes(24).toString('hex');
+  JETON_GENERE = true;
+  try {
+    fs.writeFileSync(FICHIER_JETON, JETON + '\n', { encoding: 'utf8', mode: 0o600 });
+    try { fs.chmodSync(FICHIER_JETON, 0o600); } catch (_) {}
+    if (process.platform === 'win32') {
+      /* ACL : seul le compte courant peut lire le fichier (best-effort). */
+      const utilisateur = process.env.USERNAME || '';
+      if (utilisateur) {
+        try {
+          spawnSync('icacls', [FICHIER_JETON, '/inheritance:r', '/grant:r', utilisateur + ':R'],
+            { windowsHide: true, timeout: 2000, stdio: 'ignore' });
+        } catch (_) {}
+      }
+    }
+  } catch (e) {
+    console.error(`[local-agent] impossible d'écrire le fichier de jeton : ${String((e && e.message) || e).slice(0, 120)}`);
+  }
+}
+const NONCE_TTL_MS = 120_000;          // confirmation liée à la commande : 2 min
+const NONCES_MAX = 500;                // borne mémoire de la table des nonces
+const EXEC_CONCURRENTS_MAX = 4;        // commandes /exec simultanées
+const FLUX_ABONNES_MAX = 16;           // abonnés /flux simultanés
+const BROWSER_ALLOW_FILE = process.env.ATHENA_BROWSER_ALLOW_FILE === '1';
+const BROWSER_ALLOW_LOCAL = process.env.ATHENA_BROWSER_ALLOW_LOCAL === '1';
+const BROWSER_ALLOW_JS = process.env.ATHENA_BROWSER_ALLOW_JS === '1';
 /* v1.1 (direct) : écriture de fichiers créés par le modèle. */
 const MAX_WRITE = 2 * 1024 * 1024;
 /* §8.6-8 (spillover, opencode 50 Ko/2000 lignes en mémoire) : au-delà de
@@ -407,13 +445,40 @@ const NAV_IDENTITE = ['places.sqlite', 'places.sqlite-wal', 'places.sqlite-shm',
 /* Schémas refusés : ni exécution de code dans l'agent, ni pages « internes »
    (about:config, prefs) — le modèle navigue, il ne pilote pas Firefox. */
 const NAV_URL_REFUS = /^(javascript|about|data|blob|view-source|resource|chrome|moz-extension):/i;
+/* v1.3.8 (sécurité) : hôtes loopback / privés / link-local (métadonnées cloud
+   169.254.169.254, routeur, services locaux…) — bloqués pour `ouvrir` sauf
+   ATHENA_BROWSER_ALLOW_LOCAL=1. */
+function hoteLocalOuPrive(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return false;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h === '::1' || h === '::' || h === '0.0.0.0') return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^f[cd][0-9a-f]{2}:/i.test(h) || /^fe80:/i.test(h)) return true;
+  return false;
+}
 const DENY_WRITE = [
   /^[a-z]:\\windows([\\\/]|$)/i,
   /\\system32([\\\/]|$)/i,
   /\\syswow64([\\\/]|$)/i,
   /^[a-z]:\\program files([\\\/]|$)/i,
-  /^[a-z]:\\programdata\\microsoft([\\\/]|$)/i,
-  /^\/(etc|sys|proc|bin|sbin|usr\/bin|usr\/sbin|boot)([\/]|$)/,
+  /^[a-z]:\\program files \(x86\)([\\\/]|$)/i,
+  /^[a-z]:\\programdata([\\\/]|$)/i,
+  /^\/(etc|sys|proc|bin|sbin|usr\/bin|usr\/sbin|boot|dev)([\/]|$)/,
+  /* v1.3.8 (sécurité) : dossiers sensibles / persistance / réseau. */
+  /^[\\\/]{2}/,                                      // UNC (\\serveur\partage) et \\?\
+  /([\\\/])\.ssh([\\\/]|$)/i,
+  /([\\\/])\.gnupg([\\\/]|$)/i,
+  /([\\\/])\.aws([\\\/]|$)/i,
+  /([\\\/])\.config([\\\/]|$)/i,
+  /appdata[\\\/]roaming([\\\/]|$)/i,
+  /([\\\/])Start Menu[\\\/]Programs[\\\/]Startup([\\\/]|$)/i,
+  /([\\\/])Startup([\\\/]|$)/i,
+  /([\\\/])CurrentVersion[\\\/]Run(Once)?([\\\/]|$)/i,
 ];
 /* v20261007 (J1) — CONFINELEMENT EN LECTURE.
    `dansAllowDir` renvoie VRAI quand aucun `--allow` n'est fourni (mode
@@ -429,11 +494,16 @@ const DENY_LECTURE = [
   /([\\\/])\.azure([\\\/]|$)/i,
   /([\\\/])\.kube([\\\/]|$)/i,
   /([\\\/])\.docker([\\\/]|$)/i,
-  /([\\\/])\.config[\\\/]gh([\\\/]|$)/i,
+  /([\\\/])\.config([\\\/]|$)/i,
+  /([\\\/])\.local[\\\/]share[\\\/](keyrings|gcloud)([\\\/]|$)/i,
+  /([\\\/])\.password-store([\\\/]|$)/i,
+  /([\\\/])\.1password([\\\/]|$)/i,
+  /([\\\/])Library[\\\/]Keychains([\\\/]|$)/i,
   /([\\\/])\.git-credentials$/i,
   /([\\\/])\.netrc$/i,
   /([\\\/])\.npmrc$/i,
   /([\\\/])\.pypirc$/i,
+  /([\\\/])\.vault-token$/i,
   /([\\\/])\.env(\.[a-z0-9_-]+)?$/i,
   /\\credentials([\\\/]|$)/i,
   /([\\\/])(id_rsa|id_dsa|id_ecdsa|id_ed25519)$/i,
@@ -444,6 +514,8 @@ const DENY_LECTURE = [
   /appdata[\\\/]local[\\\/]google[\\\/]chrome/i,
   /appdata[\\\/]roaming[\\\/]mozilla/i,
   /appdata[\\\/]local[\\\/]microsoft[\\\/]edge/i,
+  /appdata[\\\/]roaming([\\\/]|$)/i,
+  /appdata[\\\/]local[\\\/]microsoft([\\\/]|$)/i,
 ];
 function lectureBloquee(abs) {
   return DENY_LECTURE.some((re) => re.test(abs));
@@ -507,19 +579,15 @@ const ALLOW_DIR = (() => {
   return i >= 0 && process.argv[i + 1] ? path.resolve(process.argv[i + 1]) : null;
 })();
 
+/* v1.3.8 (sécurité) : liste EXPLICITE (plus de regex localhost:<port>).
+   « null » reste refusé : c'est l'Origin des pages file:// et iframes
+   sandboxées. Les clients non navigateur (curl, node) n'envoient pas
+   d'Origin → autorisés uniquement s'ils fournissent le jeton (auth globale). */
 const ORIGINS = new Set([
   'https://athena-cyber1.github.io',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
-  'http://localhost:3010',
-  /* v20261007 (sécurité) : « null » RETIRÉ. C'est l'Origin qu'envoient TOUTES
-     les pages file:// et les iframes sandboxées (y compris un site tiers
-     malveillant) : l'accepter ouvrait un shell (exec/write/browser) sur le
-     poste à n'importe quel site. Les clients légitimes (localhost:3000,
-     Pages) ont une vraie origine ; les appels hors navigateur (curl, node)
-     n'envoient pas d'Origin du tout → traité par la branche « pas
-     d'origine » de ORIGINES_OK. */
-  ]);
+]);
 
 const DENY = [
   /\brm\s+-rf\s+[\/~]/i,
@@ -566,6 +634,32 @@ const DENY = [
   /\b(bcdedit|vssadmin)\b/i,
   /\b(cipher\s+\/w|sdelete)\b/i,
   /\\Microsoft\\Windows\\(CurrentVersion\\Run|CurrentVersion\\RunOnce)/i,
+  /* v1.3.8 (audit S2) : contournements connus.
+     - abréviations PowerShell de -EncodedCommand (-e, -en, -ec, -encodedc…)
+       suivies d'un argument base64 ;
+     - alias destructeurs (ri, rm, del, erase, rd, rmdir, Remove-Item) sur
+       home/profil/racine de lecteur ou variables d'environnement ;
+     - cmd /c rd /s /q avec chemins variables ;
+     - téléchargement suivi d'exécution (iwr/curl/wget + .exe, ; .\, start) ;
+     - appel & sur concaténation de chaînes (&('IE'+'X')) ;
+     - persistance (Register-ScheduledTask, Set-ItemProperty sur Run/RunOnce,
+       services) et Start-Process d'un binaire téléchargé. */
+  /(?:^|\s)-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedcommand)\s+["']?[A-Za-z0-9+/=]{12,}/i,
+  /\b(ri|rm|del|erase|rd|rmdir|Remove-Item)\b[^;\n|&]*(\$env:USERPROFILE|\$env:HOME|\$env:APPDATA|\$HOME|%USERPROFILE%|%HOMEPATH%|%APPDATA%|\$\{?HOME\}?)/i,
+  /\b(ri|rm|del|erase|rd|rmdir|Remove-Item)\b[^;\n|&]*(?:^|[\s"'(])(?:~|[A-Z]:[\\/]?)(?:[\s"')*;|&]|$)/i,
+  /\b(rd|rmdir|del|erase)\b[^;\n|&]*\/[sq]\b[^;\n|&]*(\$env:[A-Za-z_]+|%[A-Za-z_][A-Za-z0-9_]*%|\$\w+|[A-Za-z]:[\\/]?(?:\s|["';|&]|$)|\\\\)/i,
+  /\bRemove-Item\b[^;\n|&]*-Recurse\b[^;\n|&]*(?:^|[\s"'])(?:~|[A-Z]:[\\/]?)(?:[\s"']|$)/i,
+  /\b(ri|rm|del|erase|rd|rmdir|Remove-Item)\b[^;\n|&]*(?:^|[\s"'=])~([\\/]|\s|$|["';|&])/i,
+  /\b(Invoke-WebRequest|Invoke-RestMethod|\biwr\b|\birm\b|\bcurl\b|\bwget\b|Start-BitsTransfer|DownloadFile|DownloadString)\b[^\n]*\.(exe|msi|scr|bat|cmd|vbs)\b/i,
+  /\b(Invoke-WebRequest|Invoke-RestMethod|\biwr\b|\birm\b|\bcurl\b|\bwget\b|Start-BitsTransfer|DownloadFile|DownloadString)\b[^\n]*(\||;|&&|\|\|)[^\n]*\b(iex|Invoke-Expression|Start-Process|start|sh|bash|powershell|pwsh|cmd|\.\\|\.\/)\b/i,
+  /\b(start|Start-Process|Invoke-Item|\biex\b|Invoke-Expression)\b[^\n]*(\$env:TEMP|\$env:TMP|\\Temp\\|\/tmp\/|%TEMP%|%TMP%)[^\n]*\.(exe|msi|bat|cmd|ps1|vbs)\b/i,
+  /\b(DownloadFile|Invoke-WebRequest|\biwr\b|\bcurl\b|\bwget\b)\b[^\n]*\b(OutFile|-OutFile|-o)\b[^\n]*[\s"'](?:\.\\|\.\/|\$env:TEMP|\$env:TMP|\/tmp\/|%TEMP%)/i,
+  /&\s*\([^)]*['"][^'"]*['"]\s*\+[^)]*['"][^'"]*['"][^)]*\)/,
+  /\bRegister-ScheduledTask\b/i,
+  /\b(Set|New)-ItemProperty\b[^\n]*(CurrentVersion\\Run(Once)?|Winlogon|ImagePath|ServiceDll|HKCU:|HKLM:|HKCR:|Registry::)/i,
+  /\b(New|Set)-ItemProperty\b[^\n]*\\Run(Once)?\b/i,
+  /\b(certutil|bitsadmin)\b[^\n]*-(urlcache|decode|-transfer|-addfile)/i,
+  /\bSet-ExecutionPolicy\b[^\n]*(Bypass|Unrestricted)/i,
 ];
 
 /* v1.2 (audit) : le journal survivait en RAM seulement — perdu à chaque
@@ -604,6 +698,8 @@ function journaliser(entree) {
 
 /* v1.2 (audit) : enfants actifs suivis pour l'arrêt propre (SIGINT). */
 const enfantsActifs = new Set();
+/* v1.3.8 (robustesse) : plafond de commandes /exec simultanées (au-delà 429). */
+let execEnVol = 0;
 
 /* ==== v1.3 : session navigateur Firefox (Playwright) ==== */
 let pw = null;
@@ -640,14 +736,16 @@ let navTelechargement = null;  // téléchargement démarré (invisible sinon)
 const NAV_OPTS = {
   headless: true,
   viewport: { width: NAV_TAILLE_VUE.w, height: NAV_TAILLE_VUE.h },
-  ignoreHTTPSErrors: true,
+  /* v1.3.8 (sécurité) : plus d'acceptation silencieuse des certificats
+     invalides, plus de téléchargements automatiques dans le profil. */
+  ignoreHTTPSErrors: false,
   /* FR : sinon les sites servent la version anglaise, avec le fuseau du
      poste et le thème du système — le modèle lit alors une page qui n'est
      PAS celle que l'utilisateur connaît. */
   locale: 'fr-FR',
   timezoneId: 'Europe/Paris',
   colorScheme: 'light',
-  acceptDownloads: true,
+  acceptDownloads: false,
   firefoxUserPrefs: NAV_PREFS,
   args: [],
 };
@@ -1429,28 +1527,86 @@ function cors(origin, req) {
   const o = origin || '';
   const ok = ORIGINES_OK(o);
   const h = {
-    'Access-Control-Allow-Origin': ok ? o : '',
+    'Access-Control-Allow-Origin': ok && o ? o : '',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'content-type, x-athena-token',
+    'Access-Control-Allow-Headers': 'content-type, authorization, x-athena-token',
     'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin',
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   };
   /* Chrome Private Network Access : une page HTTPS publique appelle
      127.0.0.1 — le preflight exige cet en-tête sinon fetch échoue.
-     v20260926d (kimi) : émis UNIQUEMENT aux origines autorisées (avant :
-     dans les deux branches, y compris refusées). */
-  if (ok) h['Access-Control-Allow-Private-Network'] = 'true';
+     Émis UNIQUEMENT aux origines autorisées. */
+  if (ok && o) h['Access-Control-Allow-Private-Network'] = 'true';
   return h;
 }
 
 function ORIGINES_OK(origin) {
-  if (!origin) return true; // client non-navigateur (curl local, node)
-  /* v20261007 : une origine présente mais INCONNUE est refusée, y compris
-     « null » (file://, iframe sandboxé) : pas de repli permissif. */
-  if (ORIGINS.has(origin)) return true;
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
-  return false;
+  if (!origin) return true; // client non-navigateur (curl local, node) — jeton exigé
+  /* v1.3.8 : liste EXPLICITE uniquement, « null » et localhost:autre-port
+     refusés (plus de regex permissive). */
+  return ORIGINS.has(origin);
+}
+
+/* ---- v1.3.8 : authentification par jeton (comparaison constant-time) ---- */
+function jetonFourni(req) {
+  const h = req.headers || {};
+  const candidats = [];
+  const auth = String(h['authorization'] || '').trim();
+  if (auth) candidats.push(auth.startsWith('Bearer ') || auth.startsWith('bearer ') ? auth.slice(7).trim() : auth);
+  const x = String(h['x-athena-token'] || '').trim();
+  if (x) candidats.push(x);
+  return candidats;
+}
+function jetonValide(req) {
+  if (!JETON) return false;
+  const attendu = Buffer.from(JETON, 'utf8');
+  let ok = false;
+  for (const c of jetonFourni(req)) {
+    const recu = Buffer.from(c, 'utf8');
+    if (recu.length === attendu.length) {
+      try { if (crypto.timingSafeEqual(recu, attendu)) ok = true; } catch (_) {}
+    } else {
+      /* longueur différente : comparaison factice pour garder un coût stable */
+      try { crypto.timingSafeEqual(attendu, attendu); } catch (_) {}
+    }
+  }
+  return ok;
+}
+
+/* ---- v1.3.8 : nonces de confirmation (liés à l'action, TTL 120 s) ---- */
+const NONCES = new Map();
+function empreinteAction(parties) {
+  return crypto.createHash('sha256').update(parties.map((p) => String(p == null ? '' : p)).join('\n'), 'utf8').digest('hex');
+}
+function emettreNonce(empreinte) {
+  const maintenant = Date.now();
+  for (const [k, v] of NONCES) if (v.expire <= maintenant) NONCES.delete(k);
+  while (NONCES.size >= NONCES_MAX) {
+    const plusAncien = NONCES.keys().next().value;
+    if (plusAncien === undefined) break;
+    NONCES.delete(plusAncien);
+  }
+  const nonce = crypto.randomBytes(16).toString('hex');
+  NONCES.set(nonce, { empreinte, expire: maintenant + NONCE_TTL_MS });
+  return nonce;
+}
+function consommerNonce(nonce, empreinte) {
+  if (typeof nonce !== 'string' || !nonce) return false;
+  const e = NONCES.get(nonce);
+  if (!e) return false;
+  if (e.expire <= Date.now()) { NONCES.delete(nonce); return false; }
+  if (e.empreinte !== empreinte) return false;
+  NONCES.delete(nonce); // usage unique
+  return true;
+}
+
+/* ---- v1.3.8 : masquage des secrets dans le journal / la console ---- */
+function masquerSensible(txt) {
+  return String(txt || '')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer ***')
+    .replace(/((?:\b(?:password|passwd|mot_de_passe|token|secret|api[_-]?key|apikey|authorization)\b|--?(?:password|passwd|token|secret|api-?key))\s*(?:=|:|\s)\s*)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1***');
 }
 
 function json(res, status, body, origin, req) {
@@ -1586,6 +1742,23 @@ function estFichier(p) {
    Un chemin peut sembler confiné tout en pointant dehors via symlink. */
 function cheminReel(p) {
   try { return fs.realpathSync(p); } catch (_) { return null; }
+}
+/* v1.3.8 : realpath du plus proche ancêtre existant + reste du chemin — permet
+   de contrôler un chemin pas encore créé (aucun mkdir avant validation). */
+function cheminReelApprox(p) {
+  const abs = path.resolve(p);
+  const reel = cheminReel(abs);
+  if (reel) return reel;
+  const parent = path.dirname(abs);
+  if (parent === abs) return abs;
+  return path.join(cheminReelApprox(parent), path.basename(abs));
+}
+/* Comparaison de confinement (insensible à la casse sous Windows). */
+function estDans(p, base) {
+  const norm = (s) => (process.platform === 'win32' ? s.toLowerCase() : s);
+  const pp = norm(path.resolve(p));
+  const bb = norm(path.resolve(base));
+  return pp === bb || pp.startsWith(bb + path.sep);
 }
 
 function dansAllowDir(cwd) {
@@ -1803,6 +1976,11 @@ const serveur = http.createServer(async (req, res) => {
   const chemin = url.pathname;
 
   if (req.method === 'OPTIONS') {
+    /* Préflight : origine inconnue → 403, sinon 204 + en-têtes CORS cohérents. */
+    if (!ORIGINES_OK(origin)) {
+      json(res, 403, { erreur: 'origine non autorisée' }, origin, req);
+      return;
+    }
     const h = cors(origin, req);
     for (const [k, v] of Object.entries(h)) if (v) res.setHeader(k, v);
     res.writeHead(204);
@@ -1815,18 +1993,13 @@ const serveur = http.createServer(async (req, res) => {
     return;
   }
 
-  /* §8.6-7 (opencode : loopback + bearer token) : HOST est déjà 127.0.0.1
-     (unicast, pas de loopback-path-scan) ; si ATHENA_AGENT_TOKEN est défini,
-     chaque route exige Authorization: Bearer <token> ou x-athena-token.
-     Sans variable → mode historique inchangé (zéro friction). */
-  const jeton = process.env.ATHENA_AGENT_TOKEN || '';
-  if (jeton && req.method !== 'OPTIONS') {
-    const hAuth = String(req.headers['authorization'] || req.headers['x-athena-token'] || '');
-    const porteur = hAuth.startsWith('Bearer ') ? hAuth.slice(7) : hAuth;
-    if (porteur !== jeton) {
-      json(res, 401, { erreur: 'ATHENA_AGENT_TOKEN requis (Authorization: Bearer …)' }, origin, req);
-      return;
-    }
+  /* v1.3.8 (sécurité) : jeton OBLIGATOIRE sur TOUTES les routes (y compris
+     /sante, /journal, /kill). Accepte Authorization: Bearer <jeton> ou
+     x-athena-token, comparaison en temps constant. Sans Origin (curl, node)
+     le jeton reste exigé. Seul le préflight OPTIONS ci-dessus est exempté. */
+  if (!jetonValide(req)) {
+    json(res, 401, { erreur: 'jeton requis (Authorization: Bearer <jeton> ou x-athena-token) — voir le fichier de jeton affiché au démarrage' }, origin, req);
+    return;
   }
 
   try {
@@ -1889,6 +2062,11 @@ const serveur = http.createServer(async (req, res) => {
       const voulue = navTailleValide({ w: w, h: h });
       if (!voulue) {
         json(res, 400, { erreur: 'taille invalide : ?w=&h= en pixels écran (ex. 845x1005)' }, origin, req);
+        return;
+      }
+      /* v1.3.8 (robustesse) : plafond d'abonnés /flux (DoS local). */
+      if (fluxAbonnesN >= FLUX_ABONNES_MAX) {
+        json(res, 429, { erreur: 'trop de flux navigateur ouverts (max ' + FLUX_ABONNES_MAX + ')' }, origin, req);
         return;
       }
       const entetes = cors(origin, req);
@@ -1986,7 +2164,6 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 400, { erreur: 'confirme invalide (booléen attendu)' }, origin, req);
         return;
       }
-      const confirme = corps.confirme === true || AUTO;
       const motif = refus(commande);
       if (motif) {
         json(res, 403, { erreur: 'commande bloquée par la liste de refus', motif }, origin, req);
@@ -1997,12 +2174,34 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 400, { erreur: 'commande non exécutable dans ce shell', aide }, origin, req);
         return;
       }
-      if (!confirme) {
+      /* v1.3.8 (sécurité) : confirmation liée à un NONCE serveur (empreinte
+         commande + cwd, TTL 120 s, usage unique). Sans confirme:true → 428
+         avec nonce ; avec confirme:true → le nonce correspondant est exigé,
+         SAUF en mode --auto (comportement historique conservé). */
+      const cwdPourNonce = typeof corps.cwd === 'string' && corps.cwd ? corps.cwd : process.cwd();
+      const fpExec = empreinteAction(['exec', commande, cwdPourNonce]);
+      const confirmeDemande = corps.confirme === true;
+      if (AUTO) {
+        /* mode --auto : aucune confirmation requise */
+      } else if (!confirmeDemande) {
+        const nonce = emettreNonce(fpExec);
         json(res, 428, {
           erreur: 'confirmation requise',
+          besoin_confirmation: true,
+          nonce,
           commande,
           pret: true,
-          hint: 'Renvoyez avec confirme:true après validation utilisateur',
+          hint: 'Renvoyez avec confirme:true ET nonce après validation utilisateur',
+        }, origin, req);
+        return;
+      } else if (!consommerNonce(corps.nonce, fpExec)) {
+        const nonce = emettreNonce(fpExec);
+        json(res, 428, {
+          erreur: 'confirmation invalide ou expirée (nonce absent, erroné ou déjà utilisé) — renvoyez confirme:true avec ce nonce',
+          besoin_confirmation: true,
+          nonce,
+          commande,
+          pret: true,
         }, origin, req);
         return;
       }
@@ -2028,6 +2227,14 @@ const serveur = http.createServer(async (req, res) => {
       let t = Number(corps.timeout_ms);
       if (!Number.isFinite(t)) t = TIMEOUT_MS;
       t = Math.max(TIMEOUT_MIN_MS, Math.min(TIMEOUT_MS, t));
+      /* v1.3.8 : plafond de concurrence (au-delà : 429 immédiat, aucune file
+         infinie). Le slot est libéré dans tous les chemins (finally). */
+      if (execEnVol >= EXEC_CONCURRENTS_MAX) {
+        json(res, 429, { erreur: 'trop de commandes simultanées (max ' + EXEC_CONCURRENTS_MAX + ') — réessayez dans un instant' }, origin, req);
+        return;
+      }
+      execEnVol += 1;
+      try {
       /* v1.1 (direct) : flux:true (+confirme) → NDJSON EN DIRECT :
          {type:'sortie',canal,texte}* puis {type:'fin', ...résultat complet}.
          Le résultat complet reste dans 'fin' (même forme que le JSON unique)
@@ -2049,9 +2256,10 @@ const serveur = http.createServer(async (req, res) => {
         const rf = await executer(commande, cwd, t, (canal, texte) => {
           ligne({ type: 'sortie', canal, texte });
         }, capsule);
+        const commandeJournal = masquerSensible(commande);
         const entreef = {
           ts: Date.now(),
-          commande: commande.slice(0, 200),
+          commande: commandeJournal.slice(0, 200),
           ok: rf.ok,
           code: rf.code,
           duree_ms: rf.duree_ms,
@@ -2068,9 +2276,10 @@ const serveur = http.createServer(async (req, res) => {
         return;
       }
       const r = await executer(commande, cwd, t);
+      const commandeJournal = masquerSensible(commande);
       const entree = {
         ts: Date.now(),
-        commande: commande.slice(0, 200),
+        commande: commandeJournal.slice(0, 200),
         ok: r.ok,
         code: r.code,
         duree_ms: r.duree_ms,
@@ -2083,6 +2292,9 @@ const serveur = http.createServer(async (req, res) => {
       }
       json(res, 200, { ...r, commande }, origin, req);
       return;
+      } finally {
+        execEnVol = Math.max(0, execEnVol - 1);
+      }
     }
 
     /* v1.1 (direct) : écriture d'un fichier créé par le modèle.
@@ -2143,113 +2355,121 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 413, { erreur: 'contenu trop volumineux (limite 2 Mo utiles)' }, origin, req);
         return;
       }
-      /* v20260926e : dossier de travail choisi dans les réglages — les chemins
-         relatifs s'y résolvent, avec confinement strict (../ ne peut pas en
-         sortir).
-         v20261007 (sécurité) : le confinement est désormais TOUJOURS actif.
-         Avant, sans `dossier`, base = cwd et `confine = false` → un chemin
-         ABSOLU (que le schéma function calling annonçait comme « chemin
-         absolu ») écrivait N'IMPORTE OÙ hors DENY_WRITE : dossier Démarrage,
-         .ssh\authorized_keys, profil du navigateur… Sans dossier : base =
-         zone --allow si elle existe, sinon le cwd de l'agent. */
-      let base = ALLOW_DIR || process.cwd();
-      let confine = true;
+      /* v1.3.8 (sécurité, audit) : `dossier` ne définit PLUS une racine
+         arbitraire. Base FIXE = ALLOW_DIR s'il est fourni (--allow), sinon le
+         cwd de l'agent. `dossier` doit rester un SOUS-DOSSIER RELATIF de
+         cette base : absolu, lecteur (C:…), UNC (\\serveur), \\?\ et « .. »
+         sont refusés avant toute création. */
+      const baseRacine = ALLOW_DIR || process.cwd();
+      let base = baseRacine;
       if (dossierDemande) {
-        base = path.resolve(process.cwd(), dossierDemande);
-        confine = true;
-        if (ALLOW_DIR && !(base === ALLOW_DIR || base.startsWith(ALLOW_DIR + path.sep))) {
-          json(res, 403, { erreur: 'dossier hors zone autorisée (--allow) : ' + base, dossier: base }, origin, req);
+        const segments = dossierDemande.split(/[\\/]+/);
+        const dossierInvalide = dossierDemande.length > 500
+          || dossierDemande.includes('\0')
+          || path.isAbsolute(dossierDemande)
+          || /^[a-zA-Z]:/.test(dossierDemande)
+          || /^[\\/]/.test(dossierDemande)
+          || /^\\\\/.test(dossierDemande)
+          || /^\\\\\?\\/.test(dossierDemande)
+          || segments.some((s) => s === '..');
+        if (dossierInvalide) {
+          json(res, 403, {
+            erreur: 'dossier refusé : sous-dossier RELATIF de la base obligatoire (absolu, .., lecteur, UNC et \\\\?\\ interdits) — reçu : ' + dossierDemande.slice(0, 120),
+            dossier: dossierDemande.slice(0, 120),
+          }, origin, req);
+          return;
+        }
+        base = path.resolve(baseRacine, dossierDemande);
+        if (!estDans(base, baseRacine)) {
+          json(res, 403, { erreur: 'dossier hors de la zone de travail : ' + dossierDemande.slice(0, 120), dossier: dossierDemande.slice(0, 120) }, origin, req);
           return;
         }
       }
-      /* v1.2 roadmap §8.3 : DENY_WRITE AVANT tout mkdir — le contrôle était
-         posé APRÈS les mkdirSync (dossier + parent) : on CRÉAIT des dossiers
-         embryonnaires dans des zones système, puis on refusait l'écriture.
-         Test précoce sur abs/parent/base ; le contrôle realpath post-mkdir
-         (symlinks) reste en place plus bas. */
+      /* Confinement TOUJOURS actif : même un chemin absolu doit rester dans
+         la base (un chemin relatif avec ../ qui en sort est refusé). */
       const abs = path.resolve(base, cheminDemande);
+      if (!estDans(abs, base)) {
+        json(res, 403, { erreur: 'chemin hors du dossier de travail (../ interdit)', chemin: abs.slice(0, 300) }, origin, req);
+        return;
+      }
+      /* DENY_WRITE AVANT tout mkdir (lexical + realpath du plus proche
+         ancêtre existant : un symlink vers C:\Windows reste bloqué). */
       const parentT = path.dirname(abs);
-      if (DENY_WRITE.some((re) => re.test(abs) || re.test(parentT) || re.test(base))) {
+      const absApprox = cheminReelApprox(abs);
+      const baseReelle = cheminReel(base) || cheminReelApprox(base);
+      if (DENY_WRITE.some((re) => re.test(abs) || re.test(parentT) || re.test(base) || re.test(absApprox) || re.test(baseReelle))) {
         json(res, 403, { erreur: 'écriture bloquée : dossier système — ' + abs, chemin: abs }, origin, req);
         return;
       }
-      if (dossierDemande) {
-        try {
-          fs.mkdirSync(base, { recursive: true });
-        } catch (e) {
-          json(res, 400, { erreur: 'dossier inutilisable : ' + String((e && e.message) || e).slice(0, 120) }, origin, req);
-          return;
-        }
-      }
-      if (confine && !(abs === base || abs.startsWith(base + path.sep))) {
-        json(res, 403, { erreur: 'chemin hors du dossier de travail (../ interdit)', chemin: abs }, origin, req);
-        return;
-      }
-      /* v1.2 (audit) : confinement ANTI-SYMLINK — un dossier ou fichier
-         intermédiaire peut être un lien pointant hors zone (ex. sub/ → C:\).
-         On compare les chemins RÉELS du dossier parent (créé si besoin) et,
-         si le fichier existe déjà, du fichier lui-même. */
-      try {
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-      } catch (e) {
-        json(res, 400, { erreur: 'dossier parent inutilisable : ' + String((e && e.message) || e).slice(0, 120) }, origin, req);
-        return;
-      }
-      const baseReelle = cheminReel(base);
-      const dirReel = cheminReel(path.dirname(abs));
-      if (!dirReel) {
-        json(res, 400, { erreur: 'dossier parent inaccessible', chemin: abs }, origin, req);
-        return;
-      }
-      /* v1.2 (audit 14:27) : le confinement strict « à l'intérieur de base »
-         ne vaut QUE si un dossier de travail est demandé (confine). Sans lui,
-         il interdisait tout chemin absolu hors du cwd de l'agent — alors que
-         le prompt documente « relatif ou absolu », et que l'exec PowerShell
-         (même agent, mêmes garde-fous DENY) peut écrire partout : la
-         restriction était incohérente, pas protectrice. Mesuré : un .txt
-         légitime en %TEMP% refusé en 403, tâche morte. */
-      if (confine) {
-        if (!baseReelle || !(dirReel === baseReelle || dirReel.startsWith(baseReelle + path.sep))) {
-          json(res, 403, { erreur: 'chemin hors du dossier de travail (../ interdit)', chemin: abs }, origin, req);
-          return;
-        }
-        const fichierReel = cheminReel(abs);
-        if (fichierReel && !(fichierReel === abs || fichierReel.startsWith(baseReelle + path.sep))) {
+      const absReel = cheminReel(abs);
+      if (absReel) {
+        if (!estDans(absReel, baseReelle)) {
           json(res, 403, { erreur: 'fichier existant hors zone (lien symbolique)', chemin: abs }, origin, req);
           return;
         }
-      }
-      /* Hors confinement : les liens sont résolus et le CHEMIN RÉEL est
-         confronté à la liste de refus (dossiers système) — un symlink vers
-         C:\Windows reste bloqué, un .txt en %TEMP% passe. */
-      const cibleReelle = cheminReel(abs) || abs;
-      if (DENY_WRITE.some((re) => re.test(abs) || re.test(cibleReelle))) {
-        json(res, 403, { erreur: 'écriture bloquée : dossier système', chemin: abs }, origin, req);
-        return;
+        if (DENY_WRITE.some((re) => re.test(absReel))) {
+          json(res, 403, { erreur: 'écriture bloquée : dossier système — ' + abs, chemin: abs }, origin, req);
+          return;
+        }
       }
       /* v1.2 : test atomique (ni existsSync, ni double stat — pas de TOCTOU). */
       const existe = estFichier(abs);
-      const confirmew = corpsw.confirme === true || AUTO;
-      if (!confirmew) {
-        json(res, 428, {
-          erreur: 'confirmation requise',
-          chemin: abs,
-          existe,
-          dossier: base,
-          octets: octetsContenu,
-          hint: 'Renvoyez avec confirme:true après validation utilisateur (ecraser:true si le fichier existe)',
-        }, origin, req);
-        return;
+      /* v1.3.8 : nonce de confirmation lié au chemin absolu + contenu (SHA-256). */
+      const empreinteContenu = crypto.createHash('sha256').update(contenu, 'utf8').digest('hex');
+      const fpWrite = empreinteAction(['write', abs, empreinteContenu]);
+      const confirmeDemande = corpsw.confirme === true;
+      if (!AUTO) {
+        if (!confirmeDemande) {
+          const nonce = emettreNonce(fpWrite);
+          json(res, 428, {
+            erreur: 'confirmation requise',
+            besoin_confirmation: true,
+            nonce,
+            chemin: abs,
+            existe,
+            dossier: base,
+            octets: octetsContenu,
+            hint: 'Renvoyez avec confirme:true ET nonce après validation utilisateur (ecraser:true si le fichier existe)',
+          }, origin, req);
+          return;
+        }
+        if (!consommerNonce(corpsw.nonce, fpWrite)) {
+          const nonce = emettreNonce(fpWrite);
+          json(res, 428, {
+            erreur: 'confirmation invalide ou expirée (nonce absent, erroné ou déjà utilisé) — renvoyez confirme:true avec ce nonce',
+            besoin_confirmation: true,
+            nonce,
+            chemin: abs,
+            existe,
+            dossier: base,
+            octets: octetsContenu,
+          }, origin, req);
+          return;
+        }
       }
       if (existe && corpsw.ecraser !== true && !AUTO) {
         json(res, 409, { erreur: 'le fichier existe déjà (ecraser:true pour remplacer)', chemin: abs, existe: true }, origin, req);
         return;
       }
+      /* Création des dossiers SEULEMENT après validation complète (jeton,
+         confinement, DENY_WRITE, confirmation/nonce), puis re-contrôle réel
+         anti-symlink avant l'écriture. */
       try {
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.mkdirSync(parentT, { recursive: true });
+        const dirReel = cheminReel(parentT);
+        if (!dirReel || !estDans(dirReel, baseReelle) || DENY_WRITE.some((re) => re.test(dirReel))) {
+          json(res, 403, { erreur: 'chemin hors du dossier de travail (lien symbolique ou zone refusée)', chemin: abs }, origin, req);
+          return;
+        }
+        const fichierReel = cheminReel(abs);
+        if (fichierReel && !estDans(fichierReel, baseReelle)) {
+          json(res, 403, { erreur: 'fichier existant hors zone (lien symbolique)', chemin: abs }, origin, req);
+          return;
+        }
         fs.writeFileSync(abs, contenu, 'utf8');
       } catch (e) {
-        json(res, 500, { erreur: 'écriture impossible : ' + String((e && e.message) || e).slice(0, 160) }, origin, req);
+        console.error(`[local-agent] écriture impossible : ${String((e && e.message) || e).slice(0, 160)}`);
+        json(res, 500, { erreur: 'écriture impossible' }, origin, req);
         return;
       }
       const entreew = { ts: Date.now(), ecriture: abs.slice(0, 300), octets: octetsContenu, ecrase: existe };
@@ -2312,6 +2532,28 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 400, { erreur: 'argument trop long (' + NAV_ARG_MAX + ' caractères max, reçu : ' + arg.length + ')' }, origin, req);
         return;
       }
+      /* v1.3.8 (sécurité) : l'action `js` = eval arbitraire dans la page.
+         Refusée sauf ATHENA_BROWSER_ALLOW_JS=1 explicite. */
+      if (action === 'js' && !BROWSER_ALLOW_JS) {
+        json(res, 403, { erreur: 'action js désactivée (ATHENA_BROWSER_ALLOW_JS=1 pour l\'autoriser explicitement)' }, origin, req);
+        return;
+      }
+      /* v1.3.8 : file:// et hôtes loopback/privés/link-local bloqués par
+         défaut (métadonnées cloud, routeur, services locaux). */
+      if (action === 'ouvrir') {
+        if (/^file:/i.test(arg) && !BROWSER_ALLOW_FILE) {
+          json(res, 403, { erreur: 'URL file:// refusée (ATHENA_BROWSER_ALLOW_FILE=1 pour l\'autoriser explicitement)', url: arg.slice(0, 120) }, origin, req);
+          return;
+        }
+        if (!BROWSER_ALLOW_LOCAL) {
+          let uLocal = null;
+          try { uLocal = new URL(arg); } catch (_) { uLocal = null; }
+          if (uLocal && /^https?:$/.test(uLocal.protocol) && hoteLocalOuPrive(uLocal.hostname)) {
+            json(res, 403, { erreur: 'adresse locale/privée refusée (ATHENA_BROWSER_ALLOW_LOCAL=1 pour l\'autoriser explicitement)', url: arg.slice(0, 120) }, origin, req);
+            return;
+          }
+        }
+      }
       if (!pw) {
         json(res, 503, {
           erreur: 'navigateur indisponible : Playwright non installé',
@@ -2338,16 +2580,19 @@ const serveur = http.createServer(async (req, res) => {
         }
       }
       /* Schémas refusés : javascript:, about:, data: — le modèle navigue,
-         il ne crée pas de page-script. file:// reste autorisé (tester une
-         page locale écrite par athena-file est le cas d'usage n° 1). */
+         il ne crée pas de page-script. file:// est désormais soumis à
+         ATHENA_BROWSER_ALLOW_FILE=1 (voir plus haut). */
       if (action === 'ouvrir' && NAV_URL_REFUS.test(arg)) {
         json(res, 400, { erreur: 'schéma d\'URL refusé', url: arg.slice(0, 120) }, origin, req);
         return;
       }
       /* Confirmation : ouvrir un SITE hors des origines déjà validées, ou
          évaluer du JS (équivalent d'une commande) demandent l'accord.
-         Les actions de lecture dans la page ouverte ne redemandent pas. */
-      const confirmeN = corpsn.confirme === true || AUTO;
+         Les actions de lecture dans la page ouverte ne redemandent pas.
+         v1.3.8 : la confirmation est liée à un NONCE serveur (action + arg,
+         TTL 120 s, usage unique), exigé dès que confirme:true est envoyé
+         (sauf --auto). */
+      const confirmeDemande = corpsn.confirme === true;
       let origineCible = null;
       if (action === 'ouvrir') {
         try { origineCible = new URL(arg).origin; } catch (_) { origineCible = null; }
@@ -2359,16 +2604,37 @@ const serveur = http.createServer(async (req, res) => {
       }
       const exigeConfirm = (action === 'ouvrir' && origineCible && !navOriginesValidees.has(origineCible))
         || action === 'js';
-      if (exigeConfirm && !confirmeN) {
-        json(res, 428, {
-          erreur: 'confirmation requise',
-          action,
-          origine: origineCible,
-          pret: true,
-          hint: 'Renvoyez avec confirme:true après validation utilisateur',
-        }, origin, req);
-        return;
+      const fpBrowser = empreinteAction(
+        action === 'ouvrir' ? ['browser', action, arg, origineCible || ''] : ['browser', action, arg]
+      );
+      if (!AUTO) {
+        if (exigeConfirm && !confirmeDemande) {
+          const nonce = emettreNonce(fpBrowser);
+          json(res, 428, {
+            erreur: 'confirmation requise',
+            besoin_confirmation: true,
+            nonce,
+            action,
+            origine: origineCible,
+            pret: true,
+            hint: 'Renvoyez avec confirme:true ET nonce après validation utilisateur',
+          }, origin, req);
+          return;
+        }
+        if (confirmeDemande && !consommerNonce(corpsn.nonce, fpBrowser)) {
+          const nonce = emettreNonce(fpBrowser);
+          json(res, 428, {
+            erreur: 'confirmation invalide ou expirée (nonce absent, erroné ou déjà utilisé) — renvoyez confirme:true avec ce nonce',
+            besoin_confirmation: true,
+            nonce,
+            action,
+            origine: origineCible,
+            pret: true,
+          }, origin, req);
+          return;
+        }
       }
+      const confirmeN = confirmeDemande || AUTO;
       /* v1.4 (flux d'images) : le `cadre` ne prend PAS le verrou quand une
          action tourne — il renvoie sa DERNIÈRE image. Le JPEG (~50 ms) ne
          s'intercale plus entre deux gestes du modèle, et le rendu du panneau
@@ -2424,12 +2690,18 @@ const serveur = http.createServer(async (req, res) => {
            NAVCONFIRM depuis navAction → 428, exactement comme `ouvrir`.
            La confirmation ne se fait JAMAIS côté agent. */
         if (e && e.code === 'NAVCONFIRM') {
+          /* v1.3.8 : nonce lié à action + arg (le client renvoie la même
+             action avec confirme:true + nonce). */
+          const fpClic = empreinteAction(['browser', action, arg]);
+          const nonce = emettreNonce(fpClic);
           json(res, 428, {
             erreur: 'confirmation requise',
+            besoin_confirmation: true,
+            nonce,
             action,
             origine: e.origine || null,
             pret: true,
-            hint: 'Renvoyez avec confirme:true après validation utilisateur',
+            hint: 'Renvoyez avec confirme:true ET nonce après validation utilisateur',
           }, origin, req);
           return;
         }
@@ -2479,16 +2751,20 @@ const serveur = http.createServer(async (req, res) => {
         return;
       }
       const absL = path.resolve(process.cwd(), brutL);
-      if (DENY_WRITE.some((re) => re.test(absL))) {
+      /* v1.3.8 (sécurité) : résolution des liens AVANT contrôle — un symlink
+         qui pointe vers .ssh/.aws/.config/Windows est bloqué comme sa cible. */
+      const reelL = cheminReel(absL) || cheminReelApprox(absL);
+      if (DENY_WRITE.some((re) => re.test(absL) || re.test(reelL))) {
         json(res, 403, { erreur: 'lecture bloquee : dossier systeme - ' + absL, chemin: absL }, origin, req);
         return;
       }
-      if (!dansAllowDir(absL)) {
+      if (!dansAllowDir(absL) || !dansAllowDir(reelL)) {
         json(res, 403, { erreur: 'hors zone autorisee (--allow) : ' + absL, chemin: absL }, origin, req);
         return;
       }
-      /* v20261007 (J1) : refus des fichiers sensibles même hors --allow. */
-      if (lectureBloquee(absL)) {
+      /* v20261007 (J1) : refus des fichiers sensibles même hors --allow.
+         v1.3.8 : contrôle sur le chemin demandé ET sur le chemin réel. */
+      if (lectureBloquee(absL) || lectureBloquee(reelL)) {
         json(res, 403, { erreur: 'lecture bloquee : fichier sensible - ' + absL, chemin: absL }, origin, req);
         return;
       }
@@ -2501,9 +2777,20 @@ const serveur = http.createServer(async (req, res) => {
         const entrees = [];
         for (const nom of noms.slice(0, 500)) {
           const p = path.join(absL, nom);
+          let reelP = null;
+          try { reelP = fs.realpathSync(p); } catch (_) { reelP = null; }
+          /* v1.3.8 : on n'explore/n'annonce pas les entrées sensibles ni les
+             liens qui pointent vers une zone bloquée. */
+          if (lectureBloquee(p) || (reelP && (lectureBloquee(reelP) || DENY_WRITE.some((re) => re.test(reelP))))) continue;
           try {
-            const st = fs.statSync(p);
-            entrees.push({ nom, type: st.isDirectory() ? 'd' : 'f', taille: st.isFile() ? st.size : null, mtime: Math.round(st.mtimeMs) });
+            const st = fs.lstatSync(p);
+            if (st.isSymbolicLink()) {
+              let cible = null;
+              try { cible = fs.statSync(p); } catch (_) { cible = null; }
+              entrees.push({ nom, type: cible && cible.isDirectory() ? 'd' : 'f', taille: cible && cible.isFile() ? cible.size : null, mtime: cible ? Math.round(cible.mtimeMs) : null, lien: true });
+            } else {
+              entrees.push({ nom, type: st.isDirectory() ? 'd' : 'f', taille: st.isFile() ? st.size : null, mtime: Math.round(st.mtimeMs) });
+            }
           } catch (_) { entrees.push({ nom, type: '?', taille: null, mtime: null }); }
         }
         entrees.sort((a, b) => ((a.type === 'd') ? 0 : 1) - ((b.type === 'd') ? 0 : 1) || a.nom.localeCompare(b.nom));
@@ -2573,17 +2860,20 @@ const serveur = http.createServer(async (req, res) => {
       try { rxG = new RegExp(motifG, corpsG.sensible === true ? 'g' : 'gi'); }
       catch (eR) { json(res, 400, { erreur: 'regex invalide : ' + String(eR.message).slice(0, 160) }, origin, req); return; }
       const absG = path.resolve(process.cwd(), cibleG);
-      if (DENY_WRITE.some((re) => re.test(absG))) {
+      const reelG = cheminReel(absG) || cheminReelApprox(absG);
+      if (DENY_WRITE.some((re) => re.test(absG) || re.test(reelG))) {
         json(res, 403, { erreur: 'recherche bloquee : dossier systeme - ' + absG }, origin, req);
         return;
       }
-      if (!dansAllowDir(absG)) {
+      if (!dansAllowDir(absG) || !dansAllowDir(reelG)) {
         json(res, 403, { erreur: 'hors zone autorisee (--allow) : ' + absG }, origin, req);
         return;
       }
-      /* v20261007 (J1) : une recherche ne doit pas pouvoir lire un fichier
-         sensible en scannant le dossier qui le contient. */
-      if (lectureBloquee(absG)) {
+      /* v20261007 (J1) / v1.3.8 : une recherche ne doit pas pouvoir lire un
+         fichier sensible en scannant le dossier qui le contient — contrôle
+         appliqué à la cible, à CHAQUE dossier traversé et à CHAQUE fichier
+         lu (chemin logique ET chemin réel après résolution des liens). */
+      if (lectureBloquee(absG) || lectureBloquee(reelG)) {
         json(res, 403, { erreur: 'recherche bloquee : zone sensible - ' + absG }, origin, req);
         return;
       }
@@ -2592,42 +2882,61 @@ const serveur = http.createServer(async (req, res) => {
       /* sous=false : recherche PLATTE — on scanne les fichiers du dossier cible
          sans descendre (le document de prompt le promet, la boucle obéit). */
       const sousG = !(corpsG.sous === false || corpsG.sous === 'false');
-      const saut = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '__pycache__', '.venv', 'venv', '.cache']);
+      const saut = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '__pycache__', '.venv', 'venv', '.cache', '.ssh', '.aws', '.gnupg', '.config', 'AppData']);
       const binExt = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.zip', '.gz', '.7z', '.exe', '.dll', '.sys', '.pdb', '.woff', '.woff2', '.ttf', '.mp4', '.mp3', '.db', '.sqlite', '.pack', '.idx', '.wasm']);
       const occG = [];
       const t0G = Date.now();
       let fichiersG = 0;
       let tronqueG = false;
       let arretG = null;
-      const piste = [absG];
+      const fsp = fs.promises;
+      const bloqueG = (p, reel) => DENY_WRITE.some((re) => re.test(p) || re.test(reel || '')) || lectureBloquee(p) || lectureBloquee(reel || '');
+      /* v1.3.8 : parcours ASYNCHRONE (fs.promises) — l'agent n'est plus gelé
+         pendant un grep ; plafonds stricts (fichiers, occurrences, 5 s). */
+      const piste = [{ chemin: absG, reel: reelG }];
       while (piste.length) {
         const courant = piste.pop();
         if (occG.length >= maxOcc) { tronqueG = true; arretG = 'plafond d\'occurrences (' + maxOcc + ')'; break; }
         if (fichiersG >= maxFichiers) { tronqueG = true; arretG = 'plafond de fichiers (' + maxFichiers + ')'; break; }
         if (Date.now() - t0G > 5000) { tronqueG = true; arretG = 'budget 5 s depasse'; break; }
-        let stG;
-        try { stG = fs.statSync(courant); } catch (_) { continue; }
-        if (stG.isDirectory()) {
+        let lstG;
+        try { lstG = await fsp.lstat(courant.chemin); } catch (_) { continue; }
+        /* les liens symboliques ne sont jamais suivis pendant la descente */
+        if (lstG.isSymbolicLink()) continue;
+        if (bloqueG(courant.chemin, courant.reel)) continue;
+        if (lstG.isDirectory()) {
+          if (!sousG && courant.chemin !== absG) continue;
+          if (!dansAllowDir(courant.chemin) || !dansAllowDir(courant.reel)) continue;
           let nomsG;
-          try { nomsG = fs.readdirSync(courant); } catch (_) { continue; }
+          try { nomsG = await fsp.readdir(courant.chemin); } catch (_) { continue; }
           for (const nomG of nomsG) {
             if (saut.has(nomG)) continue;
-            const entreeG = path.join(courant, nomG);
-            if (sousG) { piste.push(entreeG); continue; }
-            /* sous=false : platt — les FICHIERS du dossier comptent, les
-               sous-dossiers non (sinon on ne scanne rien du tout). */
-            try { if (fs.statSync(entreeG).isFile()) piste.push(entreeG); } catch (_) {}
+            const entreeG = path.join(courant.chemin, nomG);
+            if (lectureBloquee(entreeG) || DENY_WRITE.some((re) => re.test(entreeG))) continue;
+            if (sousG) {
+              piste.push({ chemin: entreeG, reel: path.join(courant.reel, nomG) });
+            } else {
+              /* sous=false : plat — seuls les FICHIERS du dossier comptent. */
+              try { if ((await fsp.lstat(entreeG)).isFile()) piste.push({ chemin: entreeG, reel: path.join(courant.reel, nomG) }); } catch (_) {}
+            }
           }
           continue;
         }
-        if (!stG.isFile() || stG.size > 1.5 * 1024 * 1024) continue;
-        if (binExt.has(path.extname(courant).toLowerCase())) continue;
+        if (!lstG.isFile() || lstG.size > 1.5 * 1024 * 1024) continue;
+        if (binExt.has(path.extname(courant.chemin).toLowerCase())) continue;
+        /* contrôle PAR FICHIER, sur le chemin logique ET le chemin réel
+           (realpath : un dossier intermédiaire symlinké ne suffit pas). */
+        let reelF = null;
+        try { reelF = await fsp.realpath(courant.chemin); } catch (_) { reelF = courant.reel; }
+        if (!reelF || bloqueG(courant.chemin, reelF) || bloqueG(courant.reel, reelF)) continue;
+        if (!dansAllowDir(courant.chemin) || !dansAllowDir(reelF)) continue;
+        if (Date.now() - t0G > 5000) { tronqueG = true; arretG = 'budget 5 s depasse'; break; }
         fichiersG += 1;
         let contenuG;
-        try { contenuG = fs.readFileSync(courant, 'utf8'); } catch (_) { continue; }
+        try { contenuG = await fsp.readFile(courant.chemin, 'utf8'); } catch (_) { continue; }
         if (contenuG.includes('\0')) continue;
         const lignesG = contenuG.split('\n');
-        const relG = path.relative(process.cwd(), courant) || courant;
+        const relG = path.relative(process.cwd(), courant.chemin) || courant.chemin;
         for (let nG = 0; nG < lignesG.length && occG.length < maxOcc; nG++) {
           rxG.lastIndex = 0;
           const mG = rxG.exec(lignesG[nG]);
@@ -2650,17 +2959,27 @@ const serveur = http.createServer(async (req, res) => {
 
     json(res, 404, { erreur: 'route inconnue (GET /sante, GET /journal, GET /read, GET /list, POST /grep, POST /exec, POST /write, POST /browser)' }, origin, req);
   } catch (e) {
-    json(res, 500, { erreur: String((e && e.message) || e).slice(0, 200) }, origin, req);
+    /* v1.3.8 : le détail (chemins, erreurs système) reste dans les logs. */
+    console.error(`[local-agent] erreur interne : ${String((e && e.stack) || e).slice(0, 500)}`);
+    json(res, 500, { erreur: 'erreur interne de l\'agent' }, origin, req);
   }
 });
 
 serveur.listen(PORT, HOST, () => {
   console.log(`[athena-local-agent] v${VERSION} → http://${HOST}:${PORT}`);
-  console.log(`  auto=${AUTO} allow=${ALLOW_DIR || '(tout)'}`);
-  console.log('  POST /exec {commande, confirme:true, cwd?, timeout_ms?, flux?} (flux:true = NDJSON en direct)');
-  console.log('  POST /write {chemin, contenu, confirme:true, ecraser?} (428 = confirmation requise)');
+  console.log(`  auto=${AUTO} allow=${ALLOW_DIR || '(cwd de l\'agent)'}`);
+  if (JETON_GENERE) {
+    console.log('  ⚠ JETON D\'ACCÈS GÉNÉRÉ (ATHENA_AGENT_TOKEN absent) :');
+    console.log(`     jeton    : ${JETON}`);
+    console.log(`     fichier  : ${FICHIER_JETON}`);
+    console.log('     En-tête requis sur TOUTES les routes : x-athena-token: <jeton> ou Authorization: Bearer <jeton>');
+  } else {
+    console.log('  jeton : ATHENA_AGENT_TOKEN (fourni par l\'environnement) — x-athena-token ou Authorization: Bearer');
+  }
+  console.log('  POST /exec {commande, confirme:true, nonce, cwd?, timeout_ms?, flux?} (428 = nonce requis)');
+  console.log('  POST /write {chemin, contenu, confirme:true, nonce, ecraser?, dossier? relatif} (428 = nonce requis)');
   console.log('  GET  /read?chemin=&debut=&fin=   GET /list?chemin=   POST /grep {motif, chemin?, sous?, max_fichiers?}');
-  console.log(`  POST /browser {action, arg?, confirme?} (navigateur : ${pw ? 'playwright ok' : 'playwright ABSENT — npm install playwright && npx playwright install firefox'})`);
+  console.log(`  POST /browser {action, arg?, confirme?, nonce?} (navigateur : ${pw ? 'playwright ok' : 'playwright ABSENT — npm install playwright && npx playwright install firefox'})`);
   console.log(`  actions navigateur : ${NAV_ACTIONS.join(', ')}`);
 });
 

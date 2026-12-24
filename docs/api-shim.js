@@ -1531,12 +1531,10 @@
     } catch (e) { return LANGUE_DEFAUT; }
   }
 
-  /* v20261007 (sécurité, §8.6-7) : ATHENA_AGENT_TOKEN, s'il est défini dans
-     l'environnement de l'agent, doit être RELAYÉ par le shim — sinon le
-     mécanisme de protection est inutilisable (401 sur toutes les routes,
-     y compris /sante). Source : window.ATHENA_AGENT_TOKEN (injecté par
-     keys.js) ou la clé `agent` de athena_api_keys. Absente = mode
-     historique inchangé (zéro friction). */
+  /* v20261224 : le jeton de l'agent local est OBLIGATOIRE sur toutes ses
+     routes (y compris /sante). Le shim le relaie depuis la clé `agent` de
+     localStorage.athena_api_keys ou window.ATHENA_AGENT_TOKEN. Ne JAMAIS le
+     mettre dans docs/keys.js (fichier public). Absent = 401 explicite. */
   function jetonAgent() {
     var t = '';
     try { t = (typeof window !== 'undefined' && window.ATHENA_AGENT_TOKEN) || ''; } catch (eJ) {}
@@ -1609,6 +1607,7 @@
         var corpsAgent = {
           commande: commande,
           confirme: body.confirme === true,
+          nonce: typeof body.nonce === 'string' ? body.nonce : undefined,
           cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
           timeout_ms: typeof body.timeout_ms === 'number' ? body.timeout_ms : undefined,
           flux: true,
@@ -1649,6 +1648,7 @@
     return agentLocalExec({
       commande: commande,
       confirme: body.confirme === true,
+      nonce: typeof body.nonce === 'string' ? body.nonce : undefined,
       cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
       timeout_ms: typeof body.timeout_ms === 'number' ? body.timeout_ms : undefined,
     }, signal);
@@ -1761,6 +1761,7 @@
       action: action,
       arg: typeof body.arg === 'string' ? body.arg : undefined,
       confirme: body.confirme === true,
+      nonce: typeof body.nonce === 'string' ? body.nonce : undefined,
       /* v1.3.6 : la taille de .navigateur-corps doit ARRIVER à l'agent (il
          setViewportSize avant de capturer) — sans elle, le relais marche mais
          l'image reste au viewport par défaut (854x600). */
@@ -1781,6 +1782,7 @@
       chemin: chemin,
       contenu: contenu,
       confirme: body.confirme === true,
+      nonce: typeof body.nonce === 'string' ? body.nonce : undefined,
       ecraser: body.ecraser === true,
       /* v20260926e : dossier de travail choisi dans les réglages. */
       dossier: typeof body.dossier === 'string' ? body.dossier : undefined,
@@ -2354,7 +2356,17 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
          Cloudflare) alors que le même appel passe côté serveur. On relaie
          donc par /api/relais (serveur → pont) : modèle choisi, cascade et
          cache du pont sont conservés, seul le blocage navigateur saute. */
-      if (pk === 'pollinations') {
+      /* v20261224 : /api/relais n'existe PAS sur GitHub Pages (site statique).
+         Auparavant tout appel pollinations partait vers cette route → 404
+         systématique sur le site public. On ne relaie que sur le stack local
+         (où la route Next existe) ; sur Pages on retombe sur l'appel direct
+         navigateur ci-dessous. */
+      var surStackLocal = false;
+      try {
+        surStackLocal = typeof location !== 'undefined'
+          && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(String(location.hostname || ''));
+      } catch (eSL) {}
+      if (pk === 'pollinations' && surStackLocal) {
         var corpsRelais = corpsPour(liste, false, et);
         try {
           var objR = JSON.parse(corpsRelais);
@@ -2598,7 +2610,7 @@ function saturation(err) {
             throw err;
           }
           return new Promise(function (res) { setTimeout(res, attente); })
-            .then(function () { return avecRetry(n + 1, prochaine); });
+            .then(function () { return avecRetry(n + 1, prochaine, et); });
         }
         throw err;
       });

@@ -49,7 +49,9 @@ type EtatSidecar = {
   erreur?: string;
 };
 
-export async function GET() {
+export async function GET(req: Request) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   try {
     const reponse = await fetch(URL_SIDECAR_ENTRAINER, {
       signal: AbortSignal.timeout(10_000),

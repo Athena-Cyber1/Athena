@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { garderOrigine, idPourEntete, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/files/[id] — v10.6 : accès PATH-STYLE à un fichier (correctifs F9, F10
@@ -17,6 +17,8 @@ const URL_SIDECAR_FILES = "http://127.0.0.1:3010/files";
 type Contexte = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, ctx: Contexte) {
+  const garde = garderOrigine(req);
+  if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
   const { id } = await ctx.params;
   const file_id = (id ?? "").trim();
   if (!file_id) {
@@ -41,7 +43,7 @@ export async function GET(req: Request, ctx: Contexte) {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "Content-Disposition": `attachment; filename="${file_id}.txt"`,
+          "Content-Disposition": `attachment; filename="${idPourEntete(file_id)}.txt"`,
           "Cache-Control": "no-store",
         },
       });

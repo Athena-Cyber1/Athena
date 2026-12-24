@@ -6,8 +6,12 @@ __pycache__/
 # Secrets / environnement — jamais committés
 .env
 .env.*
+!.env.example
 *.pem
 *.key
+
+# Config MCP personnelle (chemins/credentials locaux) — modèle : mcp.example.json
+mini-services/llm-chat/mcp.json
 
 # Données locales (mémoire Athéna, bases, corpus)
 data/
@@ -17,6 +21,8 @@ data/
 
 # Build / OS
 .next/
+*.tsbuildinfo
+next-env.d.ts
 .DS_Store
 
 # Artefacts de banc (datés, régénérés à chaque run)
@@ -29,6 +35,8 @@ tests/bench-jsdom-baseline.json
 /public/demo/
 /public/api-shim.js
 /public/_index.html
+/public/fonts/
+/public/vendor/
 /src/lib/pages-index-html.ts
 /public/keys.js
 

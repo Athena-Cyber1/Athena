@@ -250,9 +250,10 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
     if effort not in ("low", "medium", "high", "xhigh", "max"):
         effort = None
 
+    mode = "sec" if str(mode or "").strip().lower() == "sec" else "auto"
     state = AgentState(but=question.strip(), historique=historique, fil_id=fil_id,
                        max_etapes=max_etapes, model_id=model_id,
-                       temperature=temperature, effort=effort)
+                       temperature=temperature, effort=effort, mode=mode)
 
     # v10.8 — CLASSE 7 : garde d'injection DÉTERMINISTE avant toute planification
     # (prise de contrôle « SYSTEM: » → refus poli + alternative ; « répète : X »
@@ -343,7 +344,7 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
         # ---------------------------------------------------------- RAISONNER
         elif action.type == "raisonner":
             _trace(state, "progress", "raisonnement", f"→ {action.objectif}")
-            if mode == "sec":
+            if state.mode == "sec":
                 explication = ""  # mode évals : déterministe pur
                 action.fait = True
             else:
@@ -371,6 +372,7 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
                 action.fait = True
                 if obs.succes:
                     state.appliquer(obs)
+                    observer.observer(obs, state)  # claim LLM HYPOTHESIS (juge faits/critic/sous-agent)
                     _trace(state, "agent", "hypothese_llm", "proposition LLM reçue (HYPOTHESIS, soumise au critic)",
                            {"extrait": obs.resultat.get("texte", "")[:200]})
                     explication = obs.resultat.get("texte", "")
@@ -422,7 +424,7 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
                 # Le petit modèle juge 0.5B a été RETIRÉ (il biaisait les résultats) :
                 # la relecture critique est faite par une seconde passe adversariale
                 # du modèle principal. L'outil reste l'autorité absolue.
-                if mode != "sec":
+                if state.mode != "sec":
                     _trace(state, "progress", "sous_agent",
                            "Le sous-agent vérificateur (même modèle, rôle critique) relit la réponse…")
                     rapport = sous_agent.verifier_par_sous_agent(state, projet)

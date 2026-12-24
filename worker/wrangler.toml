@@ -1,3 +1,16 @@
 name = "athena-tokenrouter"
 main = "index.js"
 compatibility_date = "2026-09-01"
+
+# Variables / secrets du Worker (à définir avec `npx wrangler secret put <NOM>`,
+# jamais dans ce fichier ni dans le dépôt) :
+#   NVIDIA_KEY        clé nvapi-… pour https://integrate.api.nvidia.com (montage /nvidia)
+#   TOKENROUTER_KEY   clé sk-…   pour https://api.tokenrouter.com       (montage /v1)
+#   PROXY_KEY         OPTIONNEL : jeton partagé permettant un appel
+#                     serveur-à-serveur SANS en-tête Origin via
+#                     `x-athena-proxy-key: <valeur>`. Sans lui, toute requête
+#                     sans Origin est refusée (403), comme toute origine hors
+#                     liste blanche (https://athena-cyber1.github.io,
+#                     http://localhost:3000, http://127.0.0.1:3000).
+# Le Worker n'injecte NVIDIA_KEY / TOKENROUTER_KEY que si le client n'envoie
+# pas déjà son propre en-tête Authorization.

@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { entetesAgent, garderOrigine, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/write — proxy local-agent (127.0.0.1:3020).
@@ -30,7 +30,8 @@ export async function POST(req: Request) {
   try {
     const r = await fetch(AGENT + "/write", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // v1.3.8 : jeton agent + nonce de confirmation relayés tels quels.
+      headers: entetesAgent(req),
       body: JSON.stringify(corps),
       signal: AbortSignal.timeout(30_000),
       cache: "no-store",

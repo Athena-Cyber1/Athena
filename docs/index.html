@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="fr" data-theme="dark">
 <head>
   <meta charset="utf-8" />
@@ -8,15 +8,19 @@
   <title>Athéna — assistant</title>
   <meta name="description" content="Athena" />
   <meta name="keywords" content="Athena" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261011j" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261011j" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&amp;family=Geist+Mono:wght@400..600&amp;display=swap" rel="stylesheet" />
+  <!-- v20261224 : CSP. Le site est statique (GitHub Pages) : pas d'en-têtes
+       possibles, donc meta. 'unsafe-inline' reste nécessaire pour les scripts
+       inline (thème) et les styles injectés ; tout le reste est verrouillé.
+       connect-src autorise https: (providers LLM variés) + le stack local. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261224c" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261224c" />
+  <!-- v20261224 : polices 100 % auto-hébergées (Inter dans ./fonts), plus aucun
+       appel à Google Fonts (confidentialité, hors-ligne, zéro CDN). -->
   <style>
     :root {
-      --font-geist-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
-      --font-geist-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-geist-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     }
   </style>
   <style>
@@ -234,13 +238,13 @@
                 name="saisie"
                 class="saisie"
                 rows="1"
-                maxlength="4000"
+                maxlength="8000"
                 autocomplete="off"
                 placeholder="Écrivez votre message…"
                 aria-label="Votre message"
               ></textarea>
             </div>
-            <span id="compteur-saisie" class="compteur-saisie" aria-live="off">0 / 4000</span>
+            <span id="compteur-saisie" class="compteur-saisie" aria-live="off">0 / 8000</span>
             <button id="btn" type="submit" class="btn-envoyer" title="Envoyer" aria-label="Envoyer">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v7a4 4 0 0 1-4 4H4" /> <path d="m9 10-5 5 5 5" /></svg>
             </button>
@@ -358,11 +362,12 @@
       </div>
     </div>
 
-    <!-- Chargeur de thème importé (/api/design) AVANT l'application. -->
-    <script src="./design/theme-loader.js?v=20261011j"></script>
+    <!-- v20261224 : chargeur de thème importé RETIRÉ — le bouton #btn-theme
+         n'existe pas et /api/design n'est pas disponible sur Pages ; c'était
+         du code mort qui ne pouvait jamais s'appliquer. -->
     <!-- Clés API des modèles cloud (voir keys.js) + interception /api/* → providers réels. -->
-    <script src="./keys.js?v=20261011j"></script>
-    <script src="./api-shim.js?v=20261011j"></script>
+    <script src="./keys.js?v=20261224c"></script>
+    <script src="./api-shim.js?v=20261224c"></script>
     <!-- v20261007 (ez) : plus de Twemoji. Les emoji sont rendus par l'OS
          (pile --police-emoji, Apple Color Emoji en tete) : vrai rendu Apple
          sur macOS/iOS, zero fichier, zero requete. -->
@@ -377,9 +382,9 @@
      AUCUNE erreur — une panne silencieuse, la plus dure a diagnostiquer.
      La regle : tout fichier MODIFIE change son `?v=`. Les quatre balises
      portent la meme epoch. -->
-<script src="./vendor/hljs/highlight.min.js?v=20261011j"></script>
-<script src="./vendor/hljs/languages/powershell.min.js?v=20261011j"></script>
-<script src="./chat-demo.js?v=20261011j"></script>
+<script src="./vendor/hljs/highlight.min.js?v=20261224c"></script>
+<script src="./vendor/hljs/languages/powershell.min.js?v=20261224c"></script>
+<script src="./chat-demo.js?v=20261224c"></script>
   </div>
 </body>
 </html>

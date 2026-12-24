@@ -10,7 +10,7 @@ from ..verification import grammar as vgram
 from ..verification import math as vmath
 from ..verification import riddle as vriddle
 from ..memory import store as memoire
-from ..llm.engine import MOTEUR
+from ..llm.engine import MODE_SEC, MOTEUR
 from .registry import outil
 
 # ------------------------------------------------------------------ solveur math
@@ -53,6 +53,9 @@ def analyseur_devinette(question: str) -> dict[str, Any]:
        {"query": "str", "num": "int?"}, risque="moyen", autorite=False)
 def recherche_web(query: str, num: int = 6) -> dict[str, Any]:
     from ..verification import facts as vfacts
+    # v1.3 — mode sec : aucun appel au pont LLM (recherche web comprise).
+    if MODE_SEC.get():
+        return {"statut": "UNKNOWN", "raison": "mode sec — recherche web court-circuitée"}
     # v10.9.2 (P0) : raisons CODIFIÉES — plus jamais la chaîne d'erreur du pont
     # (elle était rendue dans la trace « observation » visible de l'UI).
     if not MOTEUR.disponible():
@@ -136,15 +139,43 @@ def _agent_post(chemin: str, corps: dict[str, Any], timeout: float = 40.0) -> tu
         return 0, {"erreur": f"{type(e).__name__}: {e}"}
 
 
+_RE_BLOC_COMMANDE = __import__("re").compile(
+    r"```[ \t]*(?:powershell|ps1|pwsh|bash|sh|shell|cmd|exec|console)?[ \t]*\r?\n(.*?)```",
+    __import__("re").DOTALL | __import__("re").IGNORECASE)
+_RE_CMD_EXPLICITE = __import__("re").compile(
+    r"(?:^|\n)\s*(?:commande|command|ex[ée]cute|exec)\s*[:=]\s*(?:`([^`]+)`|(.+))",
+    __import__("re").IGNORECASE)
+
+
+def extraire_commande(requete: str) -> str | None:
+    """Extrait une commande EXPLICITE d'une requête (bloc ```…``` ou
+    « commande : … »). Ne retourne JAMAIS la question brute en guise de
+    commande : une phrase en français n'est pas une commande shell."""
+    txt = requete or ""
+    blocs = _RE_BLOC_COMMANDE.findall(txt)
+    if blocs:
+        candidat = blocs[0].strip()
+    else:
+        m = _RE_CMD_EXPLICITE.search(txt)
+        if not m:
+            return None
+        candidat = (m.group(1) or m.group(2) or "").strip()
+    if not candidat:
+        return None
+    return candidat[:8000]
+
+
 @outil("agent_local", "Exécution RÉELLE sur le poste via l'agent local (127.0.0.1:3020, POST /exec) : "
-       "une commande shell/PowerShell unique, sortie ou erreur renvoyée telle quelle. "
-       "Une phrase en français n'est pas une commande : la raison du shell est rapportée, "
-       "jamais simulée.",
+       "une commande shell/PowerShell EXPLICITE (bloc ```…``` ou « commande : … »), "
+       "sortie ou erreur renvoyée telle quelle. La question brute n'est jamais exécutée.",
        {"requete": "str"}, risque="moyen", autorite=False)
 def agent_local(requete: str) -> dict[str, Any]:
-    commande = (requete or "").strip()
+    commande = extraire_commande(requete)
     if not commande:
-        return {"statut": "UNKNOWN", "raison": "aucune commande reçue"}
+        return {"statut": "UNKNOWN",
+                "raison": "commande explicite requise : fournissez la commande shell dans un "
+                          "bloc ```…``` ou après « commande : … » (la question brute n'est "
+                          "jamais transmise comme commande)"}
     if len(commande) > 8000:
         return {"statut": "ERREUR", "raison": "commande trop longue (8000 caractères max)"}
     # confirme:False — pas d'exécution automatique d'une commande non validée :

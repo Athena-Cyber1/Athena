@@ -156,6 +156,10 @@ class AgentState:
     # v10.10 — skill sélectionné pour ce tour (id court, ex. « math-exact »).
     # Vide = plan issu du fallback historique (pas de skill correspondant).
     skill: str = ""
+    # v1.3 — mode d'exécution : "auto" (LLM autorisé) ou "sec" (DÉTERMINISTE
+    # PUR : AUCUN appel LLM, ni raisonnement, ni hedge, ni sous-agent).
+    # Propagé jusqu'à rendu_final/_hedge/raisonner_llm/sous_agent.
+    mode: str = "auto"
 
     # ------------------------------------------------------------------ util
     def annoter(self, code: str, detail: str = "") -> None:

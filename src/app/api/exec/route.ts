@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { entetesAgent, garderOrigine, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/exec — proxy local-agent (127.0.0.1:3020).
@@ -47,7 +47,7 @@ function garde(req: Request): Response | null {
 }
 
 export async function GET(req: Request) {
-  return garde(req) ?? proxy("/sante");
+  return garde(req) ?? proxy("/sante", { headers: entetesAgent(req) });
 }
 
 export async function POST(req: Request) {
@@ -65,7 +65,9 @@ export async function POST(req: Request) {
     try {
       const r = await fetch(AGENT + "/exec", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // v1.3.8 : jeton agent transmis (x-athena-token) ; `nonce` du corps
+        // (confirmation liée à la commande) est relayé tel quel.
+        headers: entetesAgent(req),
         body: JSON.stringify(corps),
         signal: AbortSignal.timeout(TIMEOUT_PROXY_MS),
         cache: "no-store",
@@ -94,7 +96,7 @@ export async function POST(req: Request) {
   }
   return proxy("/exec", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: entetesAgent(req),
     body: JSON.stringify(corps),
   });
 }

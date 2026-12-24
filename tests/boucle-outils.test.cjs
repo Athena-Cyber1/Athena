@@ -72,11 +72,17 @@ function charger(reponses) {
     }
     if (url.indexOf('/api/exec') === 0) {
       const c = corpsDe(opts);
+      /* v20261224 : protocole nonce — la sonde (confirme:false) reçoit 428 +
+         nonce, et n'est PAS comptée comme exécution. */
+      if (c.confirme !== true) return json({ erreur: 'confirmation requise', besoin_confirmation: true, nonce: 'n-exec' }, 428);
+      if (c.nonce !== 'n-exec') return json({ erreur: 'nonce invalide', besoin_confirmation: true, nonce: 'n-exec' }, 428);
       cap.exec.push(String(c.commande || ''));
       return json({ ok: true, code: 0, signal: null, stdout: 'SORTIE_EXEC_BANQUE', stderr: '', duree_ms: 4, commande: c.commande });
     }
     if (url.indexOf('/api/write') === 0) {
       const c = corpsDe(opts);
+      if (c.confirme !== true) return json({ erreur: 'confirmation requise', besoin_confirmation: true, nonce: 'n-write', existe: false, chemin: c.chemin }, 428);
+      if (c.nonce !== 'n-write') return json({ erreur: 'nonce invalide', besoin_confirmation: true, nonce: 'n-write' }, 428);
       cap.write.push(String(c.chemin || ''));
       return json({ ok: true, chemin: c.chemin, octets: String(c.contenu || '').length, ecrase: false });
     }
