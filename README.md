@@ -103,6 +103,21 @@ node mini-services/local-agent/index.js --auto
 **Chrome / Pages GitHub :** autoriser le site (⋮ → **Local Network** → Allow),
 sinon le navigateur bloque `127.0.0.1` depuis une page HTTPS publique.
 
+## Orchestration et streaming (v20261224)
+
+- **Une requête IA = un run** : plus de double pipeline côté front ni de relance
+  cachée, sous-agent vérificateur conditionnel (`ATHENA_SOUS_AGENT=auto|1|0`,
+  auto = tâches `hard` uniquement), compteurs `llm_appels` et `usage` exposés.
+- **Streaming réel** : bridge `POST /complete/stream` (NDJSON), moteur
+  `POST /chat/stream` (SSE), relais Next en NDJSON pour le front.
+- **Runs asynchrones** : `POST /runs`, `GET /runs/{id}`,
+  `GET /runs/{id}/events` (SSE reprenable), `POST /runs/{id}/cancel`,
+  `GET /fils/{id}/messages` ; miroirs Next `/api/runs/*`.
+- **Budget de contexte** : `ATHENA_CONTEXTE_MAX_TOKENS` (défaut 30 000).
+- **Contrat partagé** : [`contracts/openapi.yaml`](./contracts/openapi.yaml).
+- **Bridge** : façade OpenAI `POST /v1/chat/completions`, capacités par modèle
+  et ETag sur `GET /modeles`, coalescence des requêtes identiques.
+
 ## Sécurité (résumé)
 
 - **Aucune clé dans le dépôt** : `docs/keys.js` est public et vide ; les clés

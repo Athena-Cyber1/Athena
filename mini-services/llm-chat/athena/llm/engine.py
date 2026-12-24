@@ -101,7 +101,10 @@ class MoteurLLM:
     # ------------------------------------------------------------- complétion
     def complete(self, messages: list[dict[str, str]], temperature: float = 0.6,
                  max_tokens: int = 1200, model_id: str | None = None,
-                 effort: str | None = None) -> dict[str, Any] | None:
+                 effort: str | None = None,
+                 on_token: Any = None,
+                 cancel_event: Any = None,
+                 timeout: float | None = None) -> dict[str, Any] | None:
         """Complétion via le pont. En cas d'échec, retourne un dict codifié :
         {"erreur": LIBELLE_INDISPONIBLE, "code": <code pont>, "detail_interne": <brut>}.
         Le champ `detail_interne` ne doit JAMAIS être rendu à l'utilisateur.
@@ -113,10 +116,18 @@ class MoteurLLM:
         (finish_reason), `provider`, `model`, `repli` inclus quand présents ;
         `temperature` vient de l'appelant (préférence UI via run_agent).
         P0 (audit fainéant) : `effort` (low/medium/high/max) du HUD → pont →
-        `reasoning_effort` amont ; valeur absente/invalide = jamais envoyée."""
+        `reasoning_effort` amont ; valeur absente/invalide = jamais envoyée.
+        v20261224 : budget de tokens appliqué avant envoi, streaming temps réel
+        via /complete/stream quand `on_token` est fourni, annulation coopérative
+        via `cancel_event`."""
         if not messages:
             return None
-        corps_envoye: dict[str, Any] = {"messages": messages, "temperature": temperature,
+        from .budget import appliquer_budget, budget_depuis_env
+        max_ctx = budget_depuis_env()
+        messages_compacts, _info_budget = appliquer_budget(
+            messages, max_tokens=max_ctx, reserve_sortie=max_tokens)
+        corps_envoye: dict[str, Any] = {"messages": messages_compacts,
+                                        "temperature": temperature,
                                         "max_tokens": max_tokens}
         if model_id and model_id.strip() and model_id.strip().lower() != "auto":
             # v20260926d (kimi) : format validé — un id arbitraire ne part
@@ -129,14 +140,32 @@ class MoteurLLM:
         corps = json.dumps(corps_envoye).encode()
         debut = time.time()
         dernier: dict[str, Any] | None = None
-        timeout_effort = TIMEOUT_EFFORT if effort in EFFORTS_LONGS else TIMEOUT
+        timeout_effort = float(timeout) if timeout else float(
+            TIMEOUT_EFFORT if effort in EFFORTS_LONGS else TIMEOUT)
+
+        # --- streaming temps réel : le pont émet des lignes NDJSON ---------
+        if on_token is not None:
+            resultat_stream = self._complete_stream(corps, timeout_effort, debut, on_token, cancel_event)
+            if resultat_stream is not None:
+                return resultat_stream
+            # pont sans /complete/stream (ancienne version) → repli ci-dessous
+
         for essai in range(2):  # 1 reprise : uniquement pannes réseau pures
+            if cancel_event is not None and cancel_event.is_set():
+                return {"erreur": LIBELLE_INDISPONIBLE, "code": "ANNULE",
+                        "detail_interne": "annulé par l'utilisateur",
+                        "duree_ms": int((time.time() - debut) * 1000)}
             req = urllib.request.Request(f"{self.base}/complete", data=corps,
                                          headers=self._entetes(), method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=timeout_effort) as r:
                     data = json.loads(r.read().decode())
                 data["duree_ms"] = data.get("duree_ms") or int((time.time() - debut) * 1000)
+                if on_token is not None and data.get("texte"):
+                    try:
+                        on_token(data.get("texte"))
+                    except Exception:
+                        pass
                 return data
             except urllib.error.HTTPError as e:
                 # v10.9.2 : le corps du pont est JSON structuré {erreur, code}.
@@ -171,6 +200,86 @@ class MoteurLLM:
                            "duree_ms": int((time.time() - debut) * 1000)}
                 break
         return dernier
+
+    def _complete_stream(self, corps: bytes, timeout_s: float, debut: float,
+                         on_token: Any, cancel_event: Any) -> dict[str, Any] | None:
+        """POST /complete/stream (NDJSON {type:'token'|'final'|'erreur'}).
+
+        Retourne le dict final, ou None si le pont ne connaît pas la route
+        (404) pour laisser l'appelant retomber sur /complete."""
+        req = urllib.request.Request(f"{self.base}/complete/stream", data=corps,
+                                     headers=self._entetes(), method="POST")
+        final: dict[str, Any] | None = None
+        texte_acc = ""
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as r:
+                for ligne_brute in r:
+                    if cancel_event is not None and cancel_event.is_set():
+                        try:
+                            r.close()
+                        except Exception:
+                            pass
+                        return {"erreur": LIBELLE_INDISPONIBLE, "code": "ANNULE",
+                                "detail_interne": "annulé par l'utilisateur",
+                                "texte": texte_acc,
+                                "duree_ms": int((time.time() - debut) * 1000)}
+                    ligne = ligne_brute.decode("utf-8", "replace").strip()
+                    if not ligne:
+                        continue
+                    try:
+                        ev = json.loads(ligne)
+                    except Exception:
+                        continue
+                    typ = ev.get("type")
+                    if typ == "token":
+                        t = str(ev.get("texte") or "")
+                        if t:
+                            texte_acc += t
+                            try:
+                                on_token(t)
+                            except Exception:
+                                pass
+                    elif typ == "final":
+                        final = dict(ev)
+                        final.pop("type", None)
+                    elif typ == "erreur":
+                        return {"erreur": LIBELLE_INDISPONIBLE,
+                                "code": str(ev.get("code") or "UPSTREAM_ERREUR"),
+                                "detail_interne": str(ev.get("detail") or ev.get("erreur") or ""),
+                                "duree_ms": int((time.time() - debut) * 1000)}
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            try:
+                err = json.loads(e.read().decode())
+            except Exception:
+                err = {}
+            return {"erreur": LIBELLE_INDISPONIBLE,
+                    "code": str(err.get("code") or "UPSTREAM_ERREUR"),
+                    "detail_interne": f"HTTP {e.code} depuis le pont",
+                    "duree_ms": int((time.time() - debut) * 1000)}
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            if texte_acc:
+                return {"texte": texte_acc, "fin": None, "duree_ms": int((time.time() - debut) * 1000)}
+            return {"erreur": LIBELLE_INDISPONIBLE, "code": "PONT_INJOIGNABLE",
+                    "detail_interne": f"{type(e).__name__}",
+                    "duree_ms": int((time.time() - debut) * 1000)}
+        except Exception as e:
+            if texte_acc:
+                return {"texte": texte_acc, "fin": None, "duree_ms": int((time.time() - debut) * 1000)}
+            return {"erreur": LIBELLE_INDISPONIBLE, "code": "REPONSE_ILLISIBLE",
+                    "detail_interne": f"{type(e).__name__}",
+                    "duree_ms": int((time.time() - debut) * 1000)}
+        if final is None:
+            if texte_acc:
+                final = {"texte": texte_acc, "fin": None}
+            else:
+                return {"erreur": LIBELLE_INDISPONIBLE, "code": "UPSTREAM_ERREUR",
+                        "detail_interne": "flux sans texte", "duree_ms": int((time.time() - debut) * 1000)}
+        final["duree_ms"] = final.get("duree_ms") or int((time.time() - debut) * 1000)
+        if not final.get("texte"):
+            final["texte"] = texte_acc
+        return final
 
     # ------------------------------------------------------------- recherche
     def search(self, query: str, num: int = 6) -> dict[str, Any] | None:

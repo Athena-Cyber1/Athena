@@ -59,9 +59,15 @@ class Action:
     phase_budget: str = "reserve"
     critique: bool = True            # étape critique pour le stop-success
     fait: bool = False
+    # v20261224 — plan en DAG : étapes parallélisables (lecture seule) et
+    # dépendances explicites (ids d'étapes). Le planner remplit ces champs ;
+    # l'agent exécute un lot d'outils prêts en parallèle.
+    parallelisable: bool = False
+    depend_de: list[str] = field(default_factory=list)
 
     def vers_dict(self) -> dict[str, Any]:
-        return {"type": self.type, "objectif": self.objectif, "outil": self.outil}
+        return {"type": self.type, "objectif": self.objectif, "outil": self.outil,
+                "parallelisable": self.parallelisable, "depend_de": list(self.depend_de)}
 
 
 @dataclass
@@ -160,8 +166,54 @@ class AgentState:
     # PUR : AUCUN appel LLM, ni raisonnement, ni hedge, ni sous-agent).
     # Propagé jusqu'à rendu_final/_hedge/raisonner_llm/sous_agent.
     mode: str = "auto"
+    # v20261224 — streaming/orchestration : callback d'événements temps réel,
+    # callback de jetons LLM, drapeau d'annulation (threading.Event), identifiants
+    # de run/trace, compteurs d'usage (tokens, appels LLM, latence par phase).
+    emetteur: Any = None
+    on_jeton: Any = None
+    annuler: Any = None
+    run_id: str = ""
+    trace_id: str = ""
+    usage: dict[str, Any] = field(default_factory=dict)
+    llm_appels: int = 0
+    # v20261224 — vérification par sous-agent (seconde passe LLM) activable.
+    verifier_sous_agent: bool = True
 
     # ------------------------------------------------------------------ util
+    def est_annule(self) -> bool:
+        ev = self.annuler
+        try:
+            return bool(ev is not None and ev.is_set())
+        except Exception:
+            return False
+
+    def emettre(self, evenement: dict[str, Any]) -> None:
+        fn = self.emetteur
+        if fn is not None:
+            try:
+                fn(evenement)
+            except Exception:
+                pass
+
+    def noter_usage(self, reponse: dict[str, Any] | None) -> None:
+        """Cumule l'usage réel remonté par le pont (tokens, modèle, durée)."""
+        if not isinstance(reponse, dict):
+            return
+        self.llm_appels += 1
+        u = reponse.get("usage")
+        if not isinstance(u, dict):
+            u = {}
+        pt = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+        ct = int(u.get("completion_tokens") or u.get("output_tokens") or 0)
+        self.usage["prompt_tokens"] = int(self.usage.get("prompt_tokens", 0)) + pt
+        self.usage["completion_tokens"] = int(self.usage.get("completion_tokens", 0)) + ct
+        self.usage["total_tokens"] = self.usage["prompt_tokens"] + self.usage["completion_tokens"]
+        self.usage["llm_appels"] = int(self.usage.get("llm_appels", 0)) + 1
+        self.usage["duree_llm_ms"] = int(self.usage.get("duree_llm_ms", 0)) + int(reponse.get("duree_ms") or 0)
+        if reponse.get("provider"):
+            self.usage["dernier_provider"] = reponse.get("provider")
+        if reponse.get("model"):
+            self.usage["dernier_modele"] = reponse.get("model")
     def annoter(self, code: str, detail: str = "") -> None:
         """v10.9 — une gate ANNOTE (code raison interne + trace) ; elle ne
         termine jamais la boucle et ne rédige jamais le texte utilisateur."""

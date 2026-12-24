@@ -1,0 +1,382 @@
+openapi: 3.1.0
+info:
+  title: API Athéna
+  version: "1.0.0"
+  description: |
+    Contrat partagé entre la passerelle Next.js, le moteur Python (sidecar
+    :3010) et le bridge LLM (:3015). Les événements de streaming sont décrits
+    dans `components.schemas.Evenement` (SSE côté moteur, NDJSON côté front).
+
+servers:
+  - url: http://127.0.0.1:3010
+    description: Moteur Athéna (Python/FastAPI, loopback)
+  - url: http://localhost:3000
+    description: Passerelle Next.js
+  - url: http://127.0.0.1:3015
+    description: Bridge LLM (Bun, loopback)
+
+paths:
+  /chat:
+    post:
+      summary: Chat synchrone (compat)
+      parameters:
+        - in: header
+          name: X-Trace-Id
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequeteChat' }
+      responses:
+        '200':
+          description: Réponse complète
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseChat' }
+        '400': { $ref: '#/components/responses/Erreur' }
+        '422': { $ref: '#/components/responses/Erreur' }
+        '500': { $ref: '#/components/responses/Erreur' }
+
+  /chat/stream:
+    post:
+      summary: Chat en streaming SSE (événements typés + jetons temps réel)
+      parameters:
+        - in: header
+          name: X-Trace-Id
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequeteChat' }
+      responses:
+        '200':
+          description: Flux SSE
+          headers:
+            X-Athena-Run-Id:
+              schema: { type: string }
+            X-Trace-Id:
+              schema: { type: string }
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Blocs `id: <seq>`, `event: <type>`, `data: <json>`.
+                  Types : run.started, plan.created, progress, token,
+                  verification, critic.verdict, final, cancelled, error.
+        '400': { $ref: '#/components/responses/Erreur' }
+
+  /runs:
+    post:
+      summary: Crée un run asynchrone (idempotent par message_id)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequeteChat' }
+      responses:
+        '202':
+          description: Run accepté
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Run' }
+        '200':
+          description: Run déjà existant (idempotence)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Run' }
+
+  /runs/{run_id}:
+    get:
+      summary: État et résultat d'un run
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Run' }
+        '404': { $ref: '#/components/responses/Erreur' }
+
+  /runs/{run_id}/events:
+    get:
+      summary: Flux SSE reprenable (Last-Event-ID ou ?after=)
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - in: query
+          name: after
+          schema: { type: integer, minimum: 0 }
+        - in: header
+          name: Last-Event-ID
+          schema: { type: string }
+      responses:
+        '200':
+          description: Flux SSE
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /runs/{run_id}/cancel:
+    post:
+      summary: Demande l'annulation coopérative d'un run
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Annulation demandée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  run_id: { type: string }
+                  statut: { type: string }
+                  annulation_demandee: { type: boolean }
+
+  /fils/{fil_id}/messages:
+    get:
+      summary: Messages canoniques d'un fil (source de vérité serveur)
+      parameters:
+        - in: path
+          name: fil_id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: limite
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fil_id: { type: string }
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        role: { type: string }
+                        contenu: { type: string }
+                        ts: { type: number }
+
+  /complete:
+    post:
+      summary: Complétion LLM (bridge :3015)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  items: { $ref: '#/components/schemas/Message' }
+                temperature: { type: number, minimum: 0, maximum: 2 }
+                max_tokens: { type: integer, minimum: 1, maximum: 8192 }
+                model: { type: string }
+                effort: { type: string, enum: [low, medium, high, xhigh, max] }
+      responses:
+        '200':
+          description: Réponse complète
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReponseLLM' }
+        '400': { $ref: '#/components/responses/Erreur' }
+
+  /complete/stream:
+    post:
+      summary: Complétion LLM en streaming NDJSON (bridge :3015)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  items: { $ref: '#/components/schemas/Message' }
+                temperature: { type: number }
+                max_tokens: { type: integer }
+                model: { type: string }
+                effort: { type: string }
+      responses:
+        '200':
+          description: Lignes NDJSON {type:'token'|'final'|'erreur'}
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+
+  /v1/chat/completions:
+    post:
+      summary: Façade compatible OpenAI (bridge :3015)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                model: { type: string }
+                messages:
+                  type: array
+                  items: { $ref: '#/components/schemas/Message' }
+                temperature: { type: number }
+                max_tokens: { type: integer }
+                stream: { type: boolean }
+      responses:
+        '200':
+          description: Réponse OpenAI-compatible (JSON ou SSE)
+          content:
+            application/json:
+              schema: { type: object }
+            text/event-stream:
+              schema: { type: string }
+
+components:
+  parameters:
+    RunId:
+      in: path
+      name: run_id
+      required: true
+      schema: { type: string }
+
+  responses:
+    Erreur:
+      description: Erreur normalisée (problem+json, champs `erreur`/`code`/`trace_id`)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Erreur' }
+
+  schemas:
+    Message:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [system, user, assistant] }
+        content: { type: string }
+
+    RequeteChat:
+      type: object
+      required: [question]
+      properties:
+        question: { type: string, maxLength: 8000 }
+        historique:
+          type: array
+          items:
+            type: object
+            properties:
+              role: { type: string, enum: [utilisateur, assistant] }
+              contenu: { type: string }
+        fil_id: { type: string }
+        options: { type: object }
+        attachments:
+          type: array
+          items:
+            type: object
+            properties:
+              file_id: { type: string }
+              name: { type: string }
+        model_id: { type: string }
+        temperature: { type: number, minimum: 0, maximum: 2 }
+        effort: { type: string, enum: [low, medium, high, xhigh, max] }
+        skill: { type: string }
+        message_id: { type: string, description: Clé d'idempotence }
+        run_id: { type: string }
+        trace_id: { type: string }
+        delta: { type: boolean, description: Histoire reconstruite depuis le fil serveur }
+
+    ReponseChat:
+      type: object
+      properties:
+        reponse: { type: string }
+        reponse_courte: { type: string }
+        type_tache: { type: string }
+        statut: { type: string }
+        skill: { type: string }
+        verdicts: { type: array, items: { type: object } }
+        verification: { type: array, items: { type: object } }
+        trace: { type: array, items: { type: object } }
+        duree_ms: { type: integer }
+        fil_id: { type: string }
+        modele_repli: { type: boolean }
+        tronquee: { type: boolean }
+        provider: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        run_id: { type: string }
+        trace_id: { type: string }
+        usage: { type: object }
+        llm_appels: { type: integer }
+        annule: { type: boolean }
+
+    ReponseLLM:
+      type: object
+      properties:
+        texte: { type: string }
+        fin: { type: [string, 'null'] }
+        provider: { type: string }
+        model: { type: string }
+        repli: { type: boolean }
+        duree_ms: { type: integer }
+        usage: { type: object }
+        code: { type: string }
+
+    Run:
+      type: object
+      properties:
+        run_id: { type: string }
+        fil_id: { type: string }
+        statut: { type: string, enum: [queued, running, done, error, cancelled] }
+        events_url: { type: string }
+        trace_id: { type: string }
+        resultat: { $ref: '#/components/schemas/ReponseChat' }
+
+    Evenement:
+      type: object
+      description: |
+        Événement SSE/NDJSON. `type` ∈ run.started, plan.created, progress,
+        token, verification, critic.verdict, final, cancelled, error.
+        Côté navigateur : `token` est traduit en `jeton`.
+      properties:
+        type: { type: string }
+        run_id: { type: string }
+        trace_id: { type: string }
+        etape: { type: string }
+        message: { type: string }
+        texte: { type: string }
+        canal: { type: string }
+        goal: { type: string }
+        task_type: { type: string }
+        skill: { type: string }
+        etapes: { type: array, items: { type: object } }
+        verdicts: { type: array, items: { type: object } }
+        ok: { type: boolean }
+        action: { type: string }
+        erreurs: { type: array, items: { type: string } }
+        reponse: { type: string }
+        usage: { type: object }
+        llm_appels: { type: integer }
+        erreur: { type: string }
+        code: { type: string }
+
+    Erreur:
+      type: object
+      properties:
+        erreur: { type: string }
+        code: { type: string }
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        trace_id: { type: string }

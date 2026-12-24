@@ -1,5 +1,5 @@
 import { decoderJson, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { z } from "zod";
 
 /**
@@ -31,8 +31,10 @@ import { z } from "zod";
  * ils partent après l'exécution, groupés, dans l'ordre d'émission).
  */
 
-const URL_SIDECAR_CHAT = "http://127.0.0.1:3010/chat";
-const URL_SIDECAR_SANTE = "http://127.0.0.1:3010/sante";
+const URL_SIDECAR_BASE = "http://127.0.0.1:3010";
+const URL_SIDECAR_CHAT = `${URL_SIDECAR_BASE}/chat`;
+const URL_SIDECAR_CHAT_STREAM = `${URL_SIDECAR_BASE}/chat/stream`;
+const URL_SIDECAR_SANTE = `${URL_SIDECAR_BASE}/sante`;
 const TIMEOUT_MS = 150_000;
 
 /* v1.2 (pleine puissance) : 100 messages / 60 000 car. rejetaient en 400 une
@@ -171,6 +173,17 @@ const schemaCorpsDemo = z.object({
     .max(12)
     .optional()
     .catch(undefined),
+  // v20261224 — orchestration : idempotence, run_id, trace_id, mode delta
+  // (source de vérité serveur du fil), option sous-agent.
+  message_id: z.string().min(1).max(120).optional().catch(undefined),
+  run_id: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{3,80}$/)
+    .optional()
+    .catch(undefined),
+  trace_id: z.string().min(1).max(64).optional().catch(undefined),
+  delta: z.boolean().optional().catch(undefined),
+  sous_agent: z.union([z.boolean(), z.string().max(16)]).optional().catch(undefined),
 });
 
 const schemaMessageLegacy = z.object({
@@ -186,8 +199,16 @@ const schemaCorpsLegacy = z.object({
   options: z
     .object({
       maxEtapes: z.number().int().min(1).max(40).optional(),
+      sous_agent: z.union([z.boolean(), z.string().max(16)]).optional(),
     })
     .optional(),
+  message_id: z.string().min(1).max(120).optional().catch(undefined),
+  run_id: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{3,80}$/)
+    .optional()
+    .catch(undefined),
+  trace_id: z.string().min(1).max(64).optional().catch(undefined),
 });
 
 const schemaCorps = z.union([schemaCorpsDemo, schemaCorpsLegacy]);
@@ -223,9 +244,13 @@ function versSidecar(corps: z.infer<typeof schemaCorps>) {
     };
     const fil = filCanonique(corps.filId ?? corps.fil_id);
     if (fil) payload.fil_id = fil;
-    if (corps.options?.maxEtapes !== undefined) {
-      payload.options = { max_etapes: corps.options.maxEtapes };
-    }
+    const optionsLegacy: Record<string, unknown> = {};
+    if (corps.options?.maxEtapes !== undefined) optionsLegacy.max_etapes = corps.options.maxEtapes;
+    if (corps.options?.sous_agent !== undefined) optionsLegacy.sous_agent = corps.options.sous_agent;
+    if (Object.keys(optionsLegacy).length) payload.options = optionsLegacy;
+    if (corps.message_id) payload.message_id = corps.message_id;
+    if (corps.run_id) payload.run_id = corps.run_id;
+    if (corps.trace_id) payload.trace_id = corps.trace_id;
     return payload;
   }
 
@@ -323,8 +348,16 @@ function versSidecar(corps: z.infer<typeof schemaCorps>) {
   }
   // v10.6 (F12) : `outils` (bool OU liste) n'a pas d'équivalent sidecar —
   // les outils sont choisis par le planificateur ; le drapeau est accepté,
-  // jamais simulé. `options` reste vide pour le contrat démo.
+  // jamais simulé.
   payload.options = {};
+  if (corps.sous_agent !== undefined) {
+    (payload.options as Record<string, unknown>).sous_agent = corps.sous_agent;
+  }
+  // v20261224 — orchestration : idempotence, run/trace, mode delta.
+  if (corps.message_id) payload.message_id = corps.message_id;
+  if (corps.run_id) payload.run_id = corps.run_id;
+  if (corps.trace_id) payload.trace_id = corps.trace_id;
+  if (corps.delta) payload.delta = true;
   // v10.3 — CORRECTION du bug « le modèle ne lit pas les fichiers » : les
   // attachments (file_id) étaient validés puis silencieusement abandonnés ici,
   // si bien que le moteur ne recevait JAMAIS les pièces jointes. Ils sont
@@ -490,6 +523,12 @@ type ReponseSidecar = {
   tronquee?: boolean;
   provider?: string | null;
   model?: string | null;
+  // v20261224 — orchestration/observabilité.
+  run_id?: string;
+  trace_id?: string;
+  usage?: Record<string, unknown>;
+  llm_appels?: number;
+  simule?: boolean;
 };
 
 function versFormatDemo(api: ReponseSidecar) {
@@ -617,18 +656,109 @@ export async function POST(req: Request) {
       : Response.json(polie);
   }
 
-  // 3) Appel sidecar.
+  // 3) Identifiants de trace/run + annulation coopérative (v20261224).
+  const traceId = (
+    req.headers.get("x-trace-id") ||
+    (payload as Record<string, unknown>).trace_id ||
+    randomUUID().slice(0, 12)
+  ).toString().slice(0, 64);
+  (payload as Record<string, unknown>).trace_id = traceId;
+  let runId = String((payload as Record<string, unknown>).run_id || "");
+  let annulationEnvoyee = false;
+  const annulerMoteur = () => {
+    if (annulationEnvoyee || !runId) return;
+    annulationEnvoyee = true;
+    fetch(`${URL_SIDECAR_BASE}/runs/${encodeURIComponent(runId)}/cancel`, {
+      method: "POST",
+      signal: AbortSignal.timeout(3000),
+      cache: "no-store",
+    }).catch(() => {});
+  };
+  if (req.signal) {
+    if (req.signal.aborted) annulerMoteur();
+    else req.signal.addEventListener("abort", annulerMoteur, { once: true });
+  }
+
+  /* ---- 3a) Streaming réel : SSE Python → NDJSON navigateur ---- */
+  if (veutFlux) {
+    let reponseFlux: Response | null = null;
+    try {
+      reponseFlux = await fetch(URL_SIDECAR_CHAT_STREAM, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Trace-Id": traceId },
+        body: JSON.stringify(payload),
+        signal: fusionnerSignaux(req.signal, AbortSignal.timeout(TIMEOUT_MS)),
+        cache: "no-store",
+      });
+    } catch (err) {
+      const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+      return fluxNdjsonErreur(
+        {
+          erreur: timeout
+            ? "La génération a dépassé le délai disponible ou a été annulée."
+            : "Le moteur Athéna est indisponible. Réessayez dans un instant.",
+          code: timeout ? "DELAI" : "MOTEUR_INJOIGNABLE",
+          trace_id: traceId,
+        },
+        timeout ? 504 : 502,
+        { "X-Trace-Id": traceId },
+      );
+    }
+    const runEntete = reponseFlux.headers.get("x-athena-run-id");
+    if (runEntete) runId = runEntete;
+    const ctype = reponseFlux.headers.get("content-type") || "";
+    if (reponseFlux.ok && reponseFlux.body && ctype.includes("text/event-stream")) {
+      return fluxSseVersNdjson(reponseFlux.body, {
+        runId,
+        traceId,
+        annuler: annulerMoteur,
+      });
+    }
+    if (reponseFlux.status === 404 || reponseFlux.status === 405) {
+      // Moteur ancien sans /chat/stream : repli compatible ci-dessous.
+    } else if (!reponseFlux.ok) {
+      let message = "Le moteur Athéna est momentanément indisponible.";
+      try {
+        const brut = (await reponseFlux.json()) as { erreur?: string; detail?: string; detail_interne?: string };
+        message = brut.erreur || brut.detail || brut.detail_interne || message;
+      } catch {
+        /* corps illisible → message neutre */
+      }
+      const codeSortie = reponseFlux.status >= 400 && reponseFlux.status < 500 ? reponseFlux.status : 502;
+      return fluxNdjsonErreur(
+        { erreur: nettoyerErreur(message), code: reponseFlux.status >= 500 ? "ERREUR_MOTEUR" : `HTTP_${reponseFlux.status}`, trace_id: traceId },
+        codeSortie,
+        { "X-Trace-Id": traceId, ...(runId ? { "X-Athena-Run-Id": runId } : {}) },
+      );
+    } else {
+      // Réponse 200 inattendue (non SSE) : on tente de la lire comme JSON.
+      try {
+        const json = (await reponseFlux.json()) as ReponseSidecar;
+        const demo = versFormatDemo(json);
+        return fluxNdjson(
+          [{ type: "final", ...evenementFinal(demo, json, { runId, traceId }) }],
+          { "X-Trace-Id": traceId, ...(runId ? { "X-Athena-Run-Id": runId } : {}) },
+        );
+      } catch {
+        /* repli ci-dessous */
+      }
+    }
+  }
+
+  // 3b) Appel sidecar synchrone (stream=false ou moteur sans SSE).
   let api: ReponseSidecar;
   let statutSidecar = 0; // v10.6 (F15) : statut d'origine préservé pour les 4xx
+  let runIdReponse = runId;
   try {
     const reponse = await fetch(URL_SIDECAR_CHAT, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Trace-Id": traceId },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
     });
     statutSidecar = reponse.status;
+    runIdReponse = reponse.headers.get("x-athena-run-id") || runId;
     const texte = await reponse.text();
     let json: ReponseSidecar;
     try {
@@ -650,18 +780,24 @@ export async function POST(req: Request) {
     api = { erreur: raison };
   }
 
+  const entetesSync: Record<string, string> = {
+    "X-Trace-Id": traceId,
+    ...(runIdReponse ? { "X-Athena-Run-Id": runIdReponse } : {}),
+    "Cache-Control": "no-store",
+  };
+
   // 4a) Échec honnête sans réponse → erreur explicite.
   if (api.erreur && !api.reponse) {
     // v10.9.2 (P0) : le message d'erreur est neutralisé (aucune chaîne
     // d'infrastructure — code HTTP, corps upstream, traceback — ne sort).
-    const corps = { erreur: nettoyerErreur(api.erreur) };
+    const corps = { erreur: nettoyerErreur(api.erreur), trace_id: traceId };
     // v10.6 (F15) : une erreur CLIENT du sidecar (400/404/422 — ex. pièce
     // jointe fantôme) repart avec SON statut, pas un 502 trompeur.
     const codeSortie =
       statutSidecar >= 400 && statutSidecar < 500 ? statutSidecar : 502;
     return veutFlux
-      ? fluxNdjsonErreur(corps, codeSortie)
-      : Response.json(corps, { status: codeSortie });
+      ? fluxNdjsonErreur(corps, codeSortie, entetesSync)
+      : Response.json(corps, { status: codeSortie, headers: entetesSync });
   }
 
   // 4b) Traduction vers le format démo.
@@ -678,26 +814,214 @@ export async function POST(req: Request) {
     }
     evenements.push({
       type: "final",
-      reponse: demo.reponse,
-      outil: demo.outil,
-      verification: demo.verification,
-      rag: demo.rag,
-      tache: demo.tache,
-      conversation_id: demo.conversation_id,
-      raisonnement: demo.raisonnement,
-      modele_repli: demo.modele_repli,
-      tronquee: demo.tronquee,
-      provider: demo.provider,
-      model: demo.model,
+      ...evenementFinal(demo, api, { runId: runIdReponse, traceId }),
     });
-    return fluxNdjson(evenements);
+    return fluxNdjson(evenements, entetesSync);
   }
 
-  return Response.json(demo);
+  const extraJson = api as ReponseSidecar & {
+    usage?: Record<string, unknown>;
+    llm_appels?: number;
+    run_id?: string;
+    trace_id?: string;
+  };
+  return Response.json(
+    {
+      ...demo,
+      trace_id: extraJson.trace_id || traceId,
+      run_id: extraJson.run_id || runIdReponse || undefined,
+      usage: extraJson.usage || null,
+      llm_appels: typeof extraJson.llm_appels === "number" ? extraJson.llm_appels : null,
+    },
+    { headers: entetesSync },
+  );
+}
+
+/** Événement final NDJSON unifié (format démo + orchestration/usage). */
+function evenementFinal(
+  demo: ReturnType<typeof versFormatDemo>,
+  api: ReponseSidecar,
+  ids: { runId?: string; traceId?: string },
+): Record<string, unknown> {
+  const extra = api as ReponseSidecar & {
+    run_id?: string;
+    trace_id?: string;
+    usage?: Record<string, unknown>;
+    llm_appels?: number;
+  };
+  return {
+    reponse: demo.reponse,
+    outil: demo.outil,
+    verification: demo.verification,
+    rag: demo.rag,
+    tache: demo.tache,
+    conversation_id: demo.conversation_id,
+    raisonnement: demo.raisonnement,
+    modele_repli: demo.modele_repli,
+    tronquee: demo.tronquee,
+    provider: demo.provider,
+    model: demo.model,
+    duree_ms: demo.duree_ms,
+    statut: demo.statut,
+    run_id: extra.run_id || ids.runId || null,
+    trace_id: extra.trace_id || ids.traceId || null,
+    usage: extra.usage || null,
+    llm_appels: typeof extra.llm_appels === "number" ? extra.llm_appels : null,
+  };
+}
+
+/** Fusionne des AbortSignals (timeout + déconnexion client) sans dépendre d'AbortSignal.any. */
+function fusionnerSignaux(...signaux: Array<AbortSignal | null | undefined>): AbortSignal {
+  const ctrl = new AbortController();
+  for (const s of signaux) {
+    if (!s) continue;
+    if (s.aborted) {
+      ctrl.abort(s.reason);
+      break;
+    }
+    s.addEventListener("abort", () => ctrl.abort(s.reason), { once: true });
+  }
+  return ctrl.signal;
+}
+
+/** Traduit le flux SSE du moteur en NDJSON historique + événements typés. */
+function fluxSseVersNdjson(
+  corps: ReadableStream<Uint8Array>,
+  meta: { runId?: string; traceId?: string; annuler: () => void },
+): Response {
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const entetes: Record<string, string> = {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Accel-Buffering": "no",
+    ...(meta.traceId ? { "X-Trace-Id": meta.traceId } : {}),
+    ...(meta.runId ? { "X-Athena-Run-Id": meta.runId } : {}),
+  };
+  const flux = new ReadableStream<Uint8Array>({
+    async start(ctrl) {
+      const lecteur = corps.getReader();
+      let tampon = "";
+      let finalBrut: (ReponseSidecar & Record<string, unknown>) | null = null;
+      let finalEmis = false;
+      const emit = (obj: Record<string, unknown>) => {
+        try {
+          ctrl.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+        } catch {
+          /* flux déjà fermé */
+        }
+      };
+      const traiterBloc = (bloc: string) => {
+        let typeEv = "";
+        const datas: string[] = [];
+        for (const ligne of bloc.split(/\r?\n/)) {
+          if (ligne.startsWith("event:")) typeEv = ligne.slice(6).trim();
+          else if (ligne.startsWith("data:")) datas.push(ligne.slice(5).trimStart());
+        }
+        if (!datas.length) return;
+        let ev: Record<string, unknown>;
+        try {
+          ev = JSON.parse(datas.join("\n")) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const type = String(ev.type || typeEv || "message");
+        if (type === "token") {
+          emit({ type: "jeton", canal: String(ev.canal || "reponse"), texte: String(ev.texte || "") });
+          return;
+        }
+        if (type === "progress") {
+          emit({
+            type: "progress",
+            etape: String(ev.etape || "progress"),
+            message: nettoyerLibelle(String(ev.message || "")),
+          });
+          return;
+        }
+        if (type === "plan.created" || type === "critic.verdict" || type === "verification" ||
+            type === "run.started" || type === "cancelled") {
+          emit({ ...ev, type });
+          return;
+        }
+        if (type === "final") {
+          finalBrut = ev as ReponseSidecar & Record<string, unknown>;
+          return;
+        }
+        if (type === "error") {
+          emit({
+            type: "erreur",
+            erreur: nettoyerErreur(String(ev.erreur || "erreur moteur")),
+            code: String(ev.code || "ERREUR_MOTEUR"),
+          });
+          return;
+        }
+      };
+      try {
+        for (;;) {
+          const { done, value } = await lecteur.read();
+          if (done) break;
+          tampon += dec.decode(value, { stream: true });
+          let idx: number;
+          while ((idx = tampon.indexOf("\n\n")) >= 0) {
+            const bloc = tampon.slice(0, idx);
+            tampon = tampon.slice(idx + 2);
+            if (bloc.trim()) traiterBloc(bloc);
+          }
+        }
+        tampon += dec.decode();
+        if (tampon.trim()) traiterBloc(tampon);
+        if (finalBrut && !finalEmis) {
+          finalEmis = true;
+          const demo = versFormatDemo(finalBrut);
+          emit({ type: "final", ...evenementFinal(demo, finalBrut, { runId: meta.runId, traceId: meta.traceId }) });
+        }
+        if (!finalEmis) {
+          emit({
+            type: "erreur",
+            erreur: "Le flux de raisonnement a été interrompu avant la réponse — renvoyez votre message.",
+            code: "FLUX_INTERROMPU",
+          });
+        }
+      } catch (err) {
+        const nom = err instanceof Error ? err.name : "";
+        emit({
+          type: "erreur",
+          erreur:
+            nom === "AbortError"
+              ? "Génération annulée."
+              : "Le flux de raisonnement a été interrompu en cours de route — renvoyez votre message.",
+          code: nom === "AbortError" ? "ANNULE" : "FLUX_INTERROMPU",
+        });
+      } finally {
+        try {
+          ctrl.close();
+        } catch {
+          /* déjà fermé */
+        }
+        try {
+          lecteur.releaseLock();
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    cancel() {
+      try {
+        meta.annuler();
+        corps.cancel().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    },
+  });
+  return new Response(flux, { status: 200, headers: entetes });
 }
 
 /** Flux NDJSON : un JSON par ligne, terminé. */
-function fluxNdjson(evenements: Array<Record<string, unknown>>) {
+function fluxNdjson(
+  evenements: Array<Record<string, unknown>>,
+  entetesSup: Record<string, string> = {},
+) {
   const corps = evenements.map((e) => JSON.stringify(e)).join("\n") + "\n";
   return new Response(corps, {
     status: 200,
@@ -705,18 +1029,24 @@ function fluxNdjson(evenements: Array<Record<string, unknown>>) {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Accel-Buffering": "no",
+      ...entetesSup,
     },
   });
 }
 
 /** Flux NDJSON d'erreur (statut réel préservé, v10.6 F15). */
-function fluxNdjsonErreur(corps: Record<string, unknown>, statut: number) {
+function fluxNdjsonErreur(
+  corps: Record<string, unknown>,
+  statut: number,
+  entetesSup: Record<string, string> = {},
+) {
   return new Response(JSON.stringify(corps) + "\n", {
     status: statut,
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Accel-Buffering": "no",
+      ...entetesSup,
     },
   });
 }

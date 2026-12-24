@@ -4569,6 +4569,10 @@ let relanceEnCours = false;
 
 function relancerSiPromesse(convo, bulleEl) {
   try {
+    /* v20261224 : la relance anti-promesse était appelée après CHAQUE réponse
+       (y compris en mode manuel) et pouvait déclencher une 2e génération
+       complète sur simple détection de formule. Opt-in explicite uniquement. */
+    if (!preferences || preferences.relanceAuto !== true) return;
     /* v20261007 : unicité de la relance — deux relances ne peuvent pas
        cohabiter (elles se déclenchaient chacune depuis un tour différent et
        s'écrivaient dans le même historique). Le drapeau est levé au moment du
@@ -5894,10 +5898,17 @@ function corpsChat(historique, attachments, stream) {
      qu'un skill forçait l'envoi au moteur). */
   const plan = planActif();
   const t = Number(temperatureChoisie());
+  /* v20261224 : identifiant d'idempotence + trace par appel HTTP. Unique par
+     requête (la chaîne d'outils enchaîne plusieurs appels légitimes dans le
+     même tour) ; le moteur déduplique les relances réseau sur message_id. */
+  const appelId = 'm' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  const traceId = 'tr' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
   return {
     messages: historique,
     outils: preferences.outilsWeb !== false,
     ...(stream ? { stream: true } : {}),
+    message_id: appelId,
+    trace_id: traceId,
     /* v20261007 (Q1) : identifiant de TOUR. Le shim s'en sert pour remettre à
        zéro son plafond de requêtes provider au bon moment : la chaîne d'outils
        peut faire plusieurs requêtes pour UNE question de l'utilisateur, et le
@@ -5948,7 +5959,11 @@ async function appelerApiClassique(historique, signal = null, attachments = []) 
      requêtes provider : un incident réseau isolé devenait un incident de
      ~36 requêtes. On ne rejoue que ce qui a une chance d'être transitoire,
      et seulement si le premier essai n'a rien reçu du tout. */
-  const MAX_ESSAIS_CLASSIQUE = 2;
+  /* v20261224 : UN SEUL essai. Le second essai rejouait tout le pipeline
+     (historique entier + pièces) après un échec déjà coûteux — cumulé au
+     repli de appelerApi, une question déclenchait jusqu'à 3 générations.
+     La relance est désormais explicite (« Régénérer »). */
+  const MAX_ESSAIS_CLASSIQUE = 1;
   for (let essai = 0; essai < MAX_ESSAIS_CLASSIQUE; essai++) {
     /* v20261007 : un délai dépassé n'est pas rejoué (cf. (b)). */
     if (cause === 'delai') break;
@@ -5989,7 +6004,7 @@ async function appelerApiClassique(historique, signal = null, attachments = []) 
         const d = JSON.parse(texte);
         if (!r.ok) return { ok: false, erreur: humaniserErreur(d.erreur, r.status), statut: r.status };
         if (d.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
-        return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli) };
+        return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli), usage: d.usage || null, llm_appels: typeof d.llm_appels === 'number' ? d.llm_appels : null, run_id: d.run_id || null, trace_id: d.trace_id || null };
       } catch { cause = 'reponse'; /* corps non JSON -> réessai */ }
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;  // stop demandé : ne pas réessayer
@@ -6036,6 +6051,16 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
          prioritaire. */
       signal: signalCombine(DELAI_CHAT_MS, signal),
     });
+    const runId = r.headers.get('x-athena-run-id') || '';
+    if (runId && signal) {
+      const annulerRun = () => {
+        try {
+          fetch('/api/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' }).catch(() => {});
+        } catch (_) {}
+      };
+      if (signal.aborted) annulerRun();
+      else signal.addEventListener('abort', annulerRun, { once: true });
+    }
     const ctype = r.headers.get('content-type') || '';
     if (r.ok && ctype.includes('ndjson') && r.body) {
       const lecteur = r.body.getReader();
@@ -6077,6 +6102,25 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
           }
           else if (ev.type === 'final') {
             final = ev;
+            /* v20261224 : usage réel + nombre d'appels LLM du run exposés au
+               journal de debug (le HUD affiche déjà p/c/raison). */
+            if (ev.usage || typeof ev.llm_appels === 'number') {
+              try {
+                if (!window.__athenaDebug) window.__athenaDebug = { traces: [], journal: [] };
+                const u = ev.usage || null;
+                window.__athenaDebug.traces.push({
+                  t: Date.now(),
+                  provider: ev.provider || null,
+                  servi: ev.model || null,
+                  ms: typeof ev.duree_ms === 'number' ? ev.duree_ms : null,
+                  erreur: null,
+                  usage: u ? { prompt: u.prompt_tokens || 0, complet: u.completion_tokens || 0, raison: u.reasoning_tokens || 0 } : null,
+                  payload: { llm_appels: typeof ev.llm_appels === 'number' ? ev.llm_appels : null, run_id: ev.run_id || null, trace_id: ev.trace_id || null },
+                });
+                if (window.__athenaDebug.traces.length > 200) window.__athenaDebug.traces.shift();
+                majBadgeJournal();
+              } catch (_) {}
+            }
             /* v20261007 : le shim envoie maintenant le raisonnement agrégé, la
                note de compression, la durée du tour et la chaîne parcourue.
                On les conserve au lieu de les laisser dans le flux : le
@@ -6157,7 +6201,7 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
         if (final.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
         /* v20260926d : final PARTIEL (reponse null) — pas de '(réponse vide)'
            ici, genererReponse reprend la frappe déjà diffusée. */
-        return { ok: true, reponse: final.reponse || (final.partiel ? '' : '(réponse vide)'), outil: final.outil || null, correction: Boolean(final.correction), verification: final.verification || null, rag: final.rag || null, tache: final.tache || null, conversation_id: final.conversation_id || null, raisonnement: final.raisonnement || null, jetonsRecus, partiel: Boolean(final.partiel), tronquee: Boolean(final.tronquee), provider: typeof final.provider === 'string' ? final.provider : null, model: typeof final.model === 'string' ? final.model : null, modele_repli: Boolean(final.modele_repli), meta: metaTour };
+        return { ok: true, reponse: final.reponse || (final.partiel ? '' : '(réponse vide)'), outil: final.outil || null, correction: Boolean(final.correction), verification: final.verification || null, rag: final.rag || null, tache: final.tache || null, conversation_id: final.conversation_id || null, raisonnement: final.raisonnement || null, jetonsRecus, partiel: Boolean(final.partiel), tronquee: Boolean(final.tronquee), provider: typeof final.provider === 'string' ? final.provider : null, model: typeof final.model === 'string' ? final.model : null, modele_repli: Boolean(final.modele_repli), usage: final.usage || null, llm_appels: typeof final.llm_appels === 'number' ? final.llm_appels : null, run_id: final.run_id || null, trace_id: final.trace_id || null, meta: metaTour };
       }
       return { ok: false, erreur: 'Le flux de raisonnement a été interrompu avant la réponse — renvoyez votre message.' };
     }
@@ -6175,9 +6219,9 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
     }
     if (d) {
       if (d.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
-      return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee) };
+      return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli), usage: d.usage || null, llm_appels: typeof d.llm_appels === 'number' ? d.llm_appels : null, run_id: d.run_id || null, trace_id: d.trace_id || null };
     }
-    /* r.ok mais corps illisible -> réessai via chemin classique (une fois) */
+    return { ok: false, erreur: 'Réponse illisible du service — utilisez « Régénérer ».', cause: 'reponse' };
   } catch (err) {
     if (err && err.name === 'AbortError') throw err;  // stop demandé : ne pas réessayer
     /* v7.1 : si le flux s'est interrompu APRÈS des étapes reçues (délai
@@ -6186,9 +6230,12 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
     if (aRecuEvenement) {
       return { ok: false, erreur: 'Le flux de raisonnement a été interrompu en cours de route (délai du serveur ou coupure) — renvoyez votre message.' };
     }
-    /* réseau indisponible AVANT toute étape -> réessai via chemin classique */
+    /* v20261224 : plus de repli automatique vers appelerApiClassique.
+       Avant, toute coupure avant le premier événement rejouait le pipeline
+       complet (2e génération payée, parfois 3 avec le retry classique). Ici on
+       rend une erreur honnête ; « Régénérer » reste explicite. */
+    return { ok: false, erreur: 'Connexion interrompue pendant l’appel. Utilisez « Régénérer » pour relancer la réponse.', cause: 'reseau' };
   }
-  return appelerApiClassique(historique, signal, attachments);
 }
 
 /* ---------- Sonde d'état ---------- */

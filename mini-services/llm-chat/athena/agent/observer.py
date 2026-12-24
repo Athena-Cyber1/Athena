@@ -127,24 +127,38 @@ def raisonner_llm(state: AgentState, prompt_messages: list[dict[str, str]], phas
                         "detail_interne": "circuit modèle ouvert ou pont injoignable"}
         state.erreurs.append({"type": "outil_indisponible", "outil": "llm"})
         return obs
+    if state.est_annule():
+        obs.erreurs = ["ANNULE"]
+        obs.resultat = {"statut": "UNKNOWN", "texte": "", "detail_interne": "annulé"}
+        return obs
     temp = temperature if temperature is not None else (
         state.temperature if state.temperature is not None else 0.5)
     effort = getattr(state, "effort", None)
+    kwargs_stream: dict[str, Any] = {}
+    if getattr(state, "on_jeton", None) is not None:
+        kwargs_stream["on_token"] = state.on_jeton
+        kwargs_stream["cancel_event"] = getattr(state, "annuler", None)
     reponse = MOTEUR.complete(prompt_messages, temperature=temp,
                               max_tokens=max_tokens,
                               model_id=getattr(state, "model_id", None),
-                              effort=effort)
+                              effort=effort, **kwargs_stream)
     if not reponse or "erreur" in reponse:
         code = str((reponse or {}).get("code") or "INCONNU")
         obs.erreurs = ["MODELE_INDISPONIBLE"]
         obs.resultat = {"statut": "UNKNOWN", "texte": "",
                         "detail_interne": f"code moteur : {code}"}
         return obs
+    state.noter_usage(reponse)
     # P0 (audit fainéant) : fin=length → UNE prolongation bornée. Le MÊME
     # modèle (model_id identique) continue le texte ; la consigne interdit de
     # répéter/reformuler. Si la suite échoue ou est vide, le premier jeton est
     # conservé tel quel (jamais de pire que l'ancien comportement).
     if reponse.get("fin") == "length" and (reponse.get("texte") or "").strip():
+        if state.est_annule():
+            obs.erreurs = ["ANNULE"]
+            obs.resultat = {"statut": "UNKNOWN", "texte": reponse.get("texte", ""),
+                            "detail_interne": "annulé pendant la prolongation"}
+            return obs
         suite = MOTEUR.complete(
             prompt_messages + [
                 {"role": "assistant", "content": reponse.get("texte", "")},
@@ -153,8 +167,9 @@ def raisonner_llm(state: AgentState, prompt_messages: list[dict[str, str]], phas
                             "sans le résumer, sans reformuler ce qui est déjà écrit."},
             ],
             temperature=temp, max_tokens=max_tokens,
-            model_id=getattr(state, "model_id", None), effort=effort)
+            model_id=getattr(state, "model_id", None), effort=effort, **kwargs_stream)
         if suite and "erreur" not in suite and (suite.get("texte") or "").strip():
+            state.noter_usage(suite)
             concat = (reponse.get("texte") or "") + suite.get("texte", "")
             duree_totale = (reponse.get("duree_ms") or 0) + (suite.get("duree_ms") or 0)
             reponse = dict(suite)

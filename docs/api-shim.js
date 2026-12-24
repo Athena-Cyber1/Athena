@@ -3142,6 +3142,10 @@ if (err && /timeout|en-têtes jamais reçus|réponse vide/i.test(String((err && 
               tronquee: fin.payload.tronquee,
               provider: fin.payload.provider,
               model: fin.payload.model,
+              /* v20261224 : observabilité — un tour peut enchaîner plusieurs
+                 modèles en cascade ; on expose le nombre d'appels réels. */
+              llm_appels: chainDiag.length || 1,
+              trace_id: (body && body.trace_id) || null,
             });
             try { ctrl.close(); } catch (e) {}
             return;
@@ -3334,6 +3338,11 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
       return json({ serveurs: [], dispo: false });
     }
 
+    /* v20261224 : annulation de run (stack réel) — sur Pages statique il n'y a
+       pas de run serveur : réponse idempotente pour ne pas polluer la console. */
+    if (/^\/api\/runs\/[A-Za-z0-9_.-]+\/cancel$/.test(path)) {
+      return json({ ok: true, annulation_demandee: false, statique: true });
+    }
     if (path === '/api/chat') {
       if (method === 'GET') return json({ modele_charge: true, version: '10.9.4-pages' });
       if (method === 'POST') {

@@ -385,6 +385,33 @@ Enregistrer/Télécharger, largeur réglable à la souris (persistée),
 
 Erreur : `{"type":"erreur","erreur":"Échec des modèles : …"}`
 
+**Orchestration v20261224 (contrat complet : [`contracts/openapi.yaml`](./contracts/openapi.yaml)) :**
+
+| Route | Description |
+|-------|-------------|
+| `POST /chat` | Synchrone, idempotent par `message_id` ; expose `run_id`, `trace_id`, `usage`, `llm_appels`, `annule`. |
+| `POST /chat/stream` | SSE typé (token réel, progression, vérification, `final`, `cancelled`, `error`). |
+| `POST /runs` | Run asynchrone `202 {run_id, fil_id, events_url, trace_id}` ; idempotent par `message_id`. |
+| `GET /runs/{run_id}` | État + résultat du run. |
+| `GET /runs/{run_id}/events` | SSE reprenable (`Last-Event-ID` ou `?after=`) ; rejoue depuis SQLite si le run a été évincé/redémarré. |
+| `POST /runs/{run_id}/cancel` | Annulation coopérative (arrêt entre étapes, pendant un stream LLM, ou branche DAG). |
+| `GET /fils/{fil_id}/messages` | Messages canoniques du fil (source de vérité serveur ; `delta:true` reconstruit l'historique). |
+
+La passerelle Next relaie `/chat/stream` en NDJSON (`jeton`, `progress`,
+`final`, `erreur`) pour rester compatible avec `docs/chat-demo.js`, et expose
+`/api/runs/*`, `/api/fils/[filId]/messages`. Toutes les réponses portent
+`X-Trace-Id` ; les runs `X-Athena-Run-Id`. Erreurs HTTP : `application/problem+json`
+avec `erreur`, `code` (`HTTP_422`, `ERREUR_MOTEUR`, …), `status`, `trace_id`.
+
+**Une requête = un run** : le front n'enchaîne plus deux pipelines (plus de repli
+`appelerApi` → `appelerApiClassique`, plus de relance automatique cachée) ; le
+moteur n'appelle le sous-agent vérificateur qu'en mode `auto` sur tâche `hard`
+(`ATHENA_SOUS_AGENT=auto|1|0`) ; les jetons proviennent d'un vrai flux LLM (pas
+d'appels supplémentaires). Budget de contexte appliqué avant chaque appel
+(`ATHENA_CONTEXTE_MAX_TOKENS`, défaut 30 000). Le bridge expose
+`POST /complete/stream`, `POST /v1/chat/completions`, ETag sur `GET /modeles`
+et coalesce les `/complete` identiques en vol.
+
 ### 5.2 `POST /api/exec` → local-agent
 
 **Chemin Pages :** UI `lancerCommandeLocale` → shim `/api/exec` → `fetch http://127.0.0.1:3020/exec`

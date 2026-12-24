@@ -16,16 +16,20 @@ GET  /sante              → santé
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import sys
+import threading
+import time
 import traceback
 from pathlib import Path
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fastapi import FastAPI, File, HTTPException, UploadFile  # noqa: E402
-from fastapi.responses import JSONResponse, Response  # noqa: E402
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+from fastapi.responses import JSONResponse, Response, StreamingResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 import uuid  # noqa: E402
@@ -42,6 +46,222 @@ from athena.tools import files as tfiles  # noqa: E402
 from athena.tools import mcp as tmcp  # noqa: E402 — pont MCP (serveurs externes)
 
 app = FastAPI(title="Athéna", version=__version__, docs_url=None, redoc_url=None)
+
+
+# ============================================================================
+# v20261224 — orchestration : runs asynchrones, SSE, annulation, trace_id,
+# idempotence par message_id. La mémoire SQLite reste la source de vérité des
+# fils ; les runs vivants sont en mémoire et journalisés dans SQLite.
+# ============================================================================
+
+_RUNS: dict[str, dict] = {}
+_RUNS_LOCK = threading.RLock()
+_RUNS_MAX = 200
+
+
+@app.middleware("http")
+async def _middleware_trace(request: Request, call_next):
+    trace_id = (request.headers.get("x-trace-id") or uuid.uuid4().hex[:12]).strip()[:64]
+    request.state.trace_id = trace_id
+    reponse = await call_next(request)
+    reponse.headers.setdefault("x-trace-id", trace_id)
+    reponse.headers.setdefault("x-request-id", trace_id)
+    return reponse
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exception(request: Request, exc: RequestValidationError):
+    trace_id = getattr(request.state, "trace_id", uuid.uuid4().hex[:12])
+    erreurs = []
+    for err in exc.errors()[:10]:
+        loc = [str(x) for x in (err.get("loc") or [])]
+        erreurs.append({"loc": loc, "msg": str(err.get("msg") or "invalide"),
+                        "type": str(err.get("type") or "validation")})
+    if erreurs:
+        detail = "requête invalide : " + ".".join(erreurs[0]["loc"]) + " — " + erreurs[0]["msg"]
+    else:
+        detail = "requête invalide"
+    return JSONResponse(
+        status_code=422,
+        content={
+            "erreur": detail,
+            "detail": detail,
+            "code": "HTTP_422",
+            "status": 422,
+            "title": detail,
+            "trace_id": trace_id,
+            "erreurs": erreurs,
+        },
+        headers={"x-trace-id": trace_id},
+    )
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception(request: Request, exc: HTTPException):
+    trace_id = getattr(request.state, "trace_id", uuid.uuid4().hex[:12])
+    detail = exc.detail if isinstance(exc.detail, str) else "requête invalide"
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "erreur": detail,
+            "detail": detail,
+            "code": f"HTTP_{exc.status_code}",
+            "status": exc.status_code,
+            "title": detail,
+            "trace_id": trace_id,
+        },
+        headers={"x-trace-id": trace_id},
+    )
+
+
+def _run_creer(run_id: str, fil_id: str | None, message_id: str | None,
+               payload: dict | None = None, statut: str = "queued") -> dict:
+    maintenant = time.time()
+    rec = {
+        "run_id": run_id,
+        "fil_id": fil_id or "",
+        "message_id": message_id or "",
+        "statut": statut,
+        "events": [],
+        "seq": 0,
+        "cond": threading.Condition(),
+        "annuler": threading.Event(),
+        "resultat": None,
+        "erreur": None,
+        "cree": maintenant,
+        "maj": maintenant,
+    }
+    with _RUNS_LOCK:
+        # Éviction des plus anciens runs terminés si le plafond est atteint.
+        if len(_RUNS) >= _RUNS_MAX:
+            termines = sorted(
+                (r for r in _RUNS.values() if r["statut"] in ("done", "error", "cancelled")),
+                key=lambda r: r["maj"])
+            for r in termines[: max(1, len(_RUNS) - _RUNS_MAX + 1)]:
+                _RUNS.pop(r["run_id"], None)
+        _RUNS[run_id] = rec
+    try:
+        memoire.run_creer(run_id, fil_id, message_id, payload, statut)
+    except Exception as e:
+        print(f"[serveur] run_creer SQLite : {type(e).__name__}: {e}", flush=True)
+    return rec
+
+
+def _run_emit(run_id: str, evenement: dict) -> None:
+    rec = None
+    with _RUNS_LOCK:
+        rec = _RUNS.get(run_id)
+    if rec is None:
+        return
+    ev = dict(evenement)
+    ev.setdefault("run_id", run_id)
+    with rec["cond"]:
+        rec["seq"] += 1
+        ev["_seq"] = rec["seq"]
+        rec["events"].append(ev)
+        rec["maj"] = time.time()
+        rec["cond"].notify_all()
+    # Journalisation SQLite : les jetons unitaires ne sont pas persistés un à
+    # un (volume) ; le résultat final et les étapes le sont pour la reprise.
+    if ev.get("type") != "token":
+        try:
+            memoire.run_evenement(run_id, rec["seq"], {k: v for k, v in ev.items() if k != "_seq"})
+        except Exception:
+            pass
+
+
+def _run_terminer(run_id: str, statut: str, resultat: dict | None = None,
+                  erreur: str | None = None) -> None:
+    with _RUNS_LOCK:
+        rec = _RUNS.get(run_id)
+    if rec is None:
+        return
+    with rec["cond"]:
+        rec["statut"] = statut
+        rec["resultat"] = resultat
+        rec["erreur"] = erreur
+        rec["maj"] = time.time()
+        rec["cond"].notify_all()
+    try:
+        memoire.run_maj(run_id, statut=statut, resultat=resultat, erreur=erreur)
+    except Exception:
+        pass
+
+
+def _run_get(run_id: str) -> dict | None:
+    with _RUNS_LOCK:
+        rec = _RUNS.get(run_id)
+    if rec is not None:
+        return rec
+    # Après redémarrage : reconstruire une vue minimale depuis SQLite.
+    try:
+        lu = memoire.run_lire(run_id)
+    except Exception:
+        lu = None
+    if lu is None:
+        return None
+    return {
+        "run_id": run_id,
+        "fil_id": lu.get("fil_id", ""),
+        "statut": lu.get("statut", "done"),
+        "events": [],
+        "seq": 0,
+        "cond": threading.Condition(),
+        "annuler": threading.Event(),
+        "resultat": lu.get("resultat"),
+        "erreur": lu.get("erreur"),
+        "cree": lu.get("cree"),
+        "maj": lu.get("maj"),
+        "persiste": True,
+    }
+
+
+def _run_sse(run_id: str, after_seq: int = 0):
+    """Générateur SSE : rejoue puis suit les événements ; heartbeat 15 s."""
+    rec = _run_get(run_id)
+    if rec is None:
+        yield "event: error\ndata: {\"erreur\": \"run introuvable\", \"code\": \"RUN_INTROUVABLE\"}\n\n"
+        return
+    seq = int(after_seq or 0)
+    # Run rechargé depuis SQLite (process redémarré) : événements persistés.
+    if rec.get("persiste"):
+        evenements = memoire.run_lire_evenements(run_id, seq)
+        for ev in evenements:
+            s = int(ev.pop("_seq", 0))
+            typ = ev.get("type", "message")
+            yield f"id: {s}\nevent: {typ}\ndata: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
+        if rec.get("resultat") is not None and rec.get("statut") == "done":
+            r = dict(rec["resultat"])
+            typ = "final"
+            yield f"event: {typ}\ndata: {json.dumps({'type': 'final', **r}, ensure_ascii=False, default=str)}\n\n"
+        return
+    while True:
+        lot: list[dict] = []
+        with rec["cond"]:
+            lot = [dict(e) for e in rec["events"] if int(e.get("_seq", 0)) > seq]
+            if not lot and rec["statut"] not in ("done", "error", "cancelled"):
+                rec["cond"].wait(timeout=15.0)
+                lot = [dict(e) for e in rec["events"] if int(e.get("_seq", 0)) > seq]
+            terminal = rec["statut"] in ("done", "error", "cancelled")
+        for ev in lot:
+            s = int(ev.get("_seq", 0))
+            seq = max(seq, s)
+            typ = ev.get("type", "message")
+            yield f"id: {s}\nevent: {typ}\ndata: {json.dumps({k: v for k, v in ev.items() if k != '_seq'}, ensure_ascii=False, default=str)}\n\n"
+        if terminal:
+            # Dernier drain après le passage terminal.
+            with rec["cond"]:
+                reste = [dict(e) for e in rec["events"] if int(e.get("_seq", 0)) > seq]
+            for ev in reste:
+                s = int(ev.get("_seq", 0))
+                seq = max(seq, s)
+                typ = ev.get("type", "message")
+                yield f"id: {s}\nevent: {typ}\ndata: {json.dumps({k: v for k, v in ev.items() if k != '_seq'}, ensure_ascii=False, default=str)}\n\n"
+            if rec["statut"] == "error":
+                yield f"event: error\ndata: {json.dumps({'type': 'error', 'erreur': rec.get('erreur') or 'erreur interne', 'code': 'RUN_ERREUR', 'run_id': run_id}, ensure_ascii=False)}\n\n"
+            break
+        if not lot:
+            yield ": ping\n\n"
 
 
 @app.on_event("shutdown")
@@ -86,6 +306,13 @@ class RequeteChat(BaseModel):
     # v10.10 — skill forcé (id court, ex. « math-exact »). Absent/vide →
     # sélection automatique par type de tâche / motifs.
     skill: str | None = Field(default=None, max_length=64)
+    # v20261224 — orchestration : idempotence par message_id, run_id client
+    # optionnel, trace_id, et mode delta (le client n'envoie que le nouveau
+    # message ; l'historique vient du fil SQLite serveur).
+    message_id: str | None = Field(default=None, max_length=120)
+    run_id: str | None = Field(default=None, max_length=80)
+    trace_id: str | None = Field(default=None, max_length=64)
+    delta: bool = False
 
 
 class RequeteEntrainement(BaseModel):
@@ -162,62 +389,313 @@ def telemetrie() -> dict:
         distribution["providers"] = MOTEUR.statut_providers()
     except Exception:
         distribution["providers"] = {"dispo": False, "erreur": "PONT_INJOIGNABLE"}
+    with _RUNS_LOCK:
+        recs = list(_RUNS.values())
+    distribution["runs"] = {
+        "actifs": sum(1 for r in recs if r["statut"] in ("queued", "running")),
+        "total_memoire": len(recs),
+        "par_statut": {
+            s: sum(1 for r in recs if r["statut"] == s)
+            for s in ("queued", "running", "done", "error", "cancelled")
+        },
+    }
     return distribution
 
 
-@app.post("/chat")
-def chat(req: RequeteChat) -> dict:
+_VALID_RUN_ID = re.compile(r"^[A-Za-z0-9_.-]{3,80}$")
+
+
+def _run_id_depuis(client: str | None) -> str:
+    if client and _VALID_RUN_ID.match(client):
+        return client
+    return f"run-{uuid.uuid4().hex[:12]}"
+
+
+def _args_chat(req: RequeteChat) -> tuple[dict | None, JSONResponse | None]:
+    """Construit les arguments de run_agent + fil canonique ; erreur 400 sinon."""
     try:
-        # v20260926d (kimi) : max_etapes borné et parsé sans exception — un
-        # client ne peut ni crasher la route (ValueError → 500) ni gonfler
-        # la boucle agent.
+        max_etapes = int(req.options.get("max_etapes", 14))
+    except (TypeError, ValueError):
+        max_etapes = 14
+    max_etapes = max(1, min(32, max_etapes))
+    mode = req.options.get("mode", "auto")
+    fil_id = req.fil_id or f"fil-{uuid.uuid4().hex[:8]}"
+    historique = [{"role": m.role, "contenu": m.contenu} for m in req.historique][-20:]
+    # v20261224 — source de vérité serveur : en mode delta (ou historique vide
+    # avec fil_id + delta), l'historique est relu depuis le fil SQLite.
+    if req.delta and not historique:
         try:
-            max_etapes = int(req.options.get("max_etapes", 14))
+            messages = memoire.fil_messages(fil_id, limite=20)
+        except Exception:
+            messages = []
+        historique = [
+            {"role": m.get("role"), "contenu": m.get("contenu", "")}
+            for m in messages
+            if m.get("role") in ("utilisateur", "assistant") and m.get("contenu")
+        ]
+    pieces = [{"file_id": p.file_id, "name": p.name} for p in req.attachments][:10]
+    inconnus = [p["file_id"] for p in pieces if memoire.lire_fichier(p["file_id"]) is None]
+    if inconnus:
+        return None, JSONResponse(status_code=400, content={
+            "erreur": "fichier(s) joint(s) introuvable(s) dans le registre : "
+                      + ", ".join(inconnus),
+            "fichiers_inconnus": inconnus,
+            "code": "FICHIERS_INCONNUS",
+        })
+    temperature = req.temperature
+    if temperature is not None:
+        try:
+            temperature = float(temperature)
         except (TypeError, ValueError):
-            max_etapes = 14
-        max_etapes = max(1, min(32, max_etapes))
-        mode = req.options.get("mode", "auto")
-        # v1.2 (anti-bâclage, item 18) : les 20 DERNIERS (avant : les 20
-        # premiers — piège pour tout appelant hors route.ts).
-        historique = [{"role": m.role, "contenu": m.contenu} for m in req.historique][-20:]
-        pieces = [{"file_id": p.file_id, "name": p.name} for p in req.attachments][:10]
-        # v10.6 (F15) : un file_id FANTÔME n'est plus accepté en silence —
-        # l'utilisateur croyait le fichier joint alors qu'il n'existait pas.
-        # Refus dédié (400) avec la liste des ids inconnus.
-        inconnus = [p["file_id"] for p in pieces if memoire.lire_fichier(p["file_id"]) is None]
-        if inconnus:
-            return JSONResponse(status_code=400, content={
-                "erreur": "fichier(s) joint(s) introuvable(s) dans le registre : "
-                          + ", ".join(inconnus),
-                "fichiers_inconnus": inconnus,
-            })
-        # v1.2 (anti-bâclage, item 12) : température UI validée (0..2).
-        temperature = req.temperature
-        if temperature is not None:
-            try:
-                temperature = float(temperature)
-            except (TypeError, ValueError):
-                temperature = None
-            if temperature is not None and not (0.0 <= temperature <= 2.0):
-                temperature = None
-        # P0 (audit fainéant) : effort du HUD validé (échelle low..max),
-        # None sinon — jamais d'erreur pour une valeur inconnue.
-        effort = req.effort if req.effort in ("low", "medium", "high", "xhigh", "max") else None
-        return run_agent(req.question, historique=historique, fil_id=req.fil_id,
-                         max_etapes=max_etapes, mode=mode, attachments=pieces,
-                         model_id=(req.model_id or None),
-                         skill=(req.skill or None),
-                         temperature=temperature,
-                         effort=effort)
+            temperature = None
+        if temperature is not None and not (0.0 <= temperature <= 2.0):
+            temperature = None
+    effort = req.effort if req.effort in ("low", "medium", "high", "xhigh", "max") else None
+    sous_agent = req.options.get("sous_agent")
+    sous_agent_mode = None
+    if isinstance(sous_agent, bool):
+        sous_agent_mode = "1" if sous_agent else "0"
+    elif isinstance(sous_agent, str) and sous_agent.strip():
+        sous_agent_mode = sous_agent.strip().lower()
+    args = {
+        "question": req.question,
+        "historique": historique,
+        "fil_id": fil_id,
+        "max_etapes": max_etapes,
+        "mode": mode,
+        "attachments": pieces,
+        "model_id": (req.model_id or None),
+        "skill": (req.skill or None),
+        "temperature": temperature,
+        "effort": effort,
+    }
+    if sous_agent_mode is not None:
+        args["sous_agent_mode"] = sous_agent_mode
+    return args, None
+
+
+def _executer_run(run_id: str, args: dict, trace_id: str) -> None:
+    rec = _run_get(run_id)
+    if rec is None:
+        return
+    rec["statut"] = "running"
+    try:
+        memoire.run_maj(run_id, statut="running")
+    except Exception:
+        pass
+
+    def _emettre(ev: dict) -> None:
+        if not isinstance(ev, dict):
+            return
+        if ev.get("type") == "final":
+            return  # le final est émis une seule fois par _executer_run
+        _run_emit(run_id, ev)
+
+    args_run = dict(args)
+    args_run["emetteur"] = _emettre
+    args_run["cancel_event"] = rec["annuler"]
+    args_run["run_id"] = run_id
+    args_run["trace_id"] = trace_id
+    try:
+        resultat = run_agent(**args_run)
+        annule = bool(rec["annuler"].is_set() or resultat.get("annule"))
+        statut = "cancelled" if annule else "done"
+        _run_emit(run_id, {"type": "final", **resultat})
+        _run_terminer(run_id, statut, resultat)
+    except Exception as e:
+        print(f"[serveur] erreur interne run {run_id} : {type(e).__name__}: {e}", flush=True)
+        traceback.print_exc()
+        msg = "une erreur interne est survenue côté moteur"
+        _run_emit(run_id, {
+            "type": "error",
+            "erreur": msg,
+            "reponse": "Une erreur interne est survenue. Je préfère l'admettre que d'inventer une réponse.",
+            "statut": "ECHEC_HONNETE",
+            "code": "ERREUR_MOTEUR",
+            "run_id": run_id,
+            "trace_id": trace_id,
+        })
+        _run_terminer(run_id, "error", None, msg)
+
+
+def _headers_run(run_id: str, trace_id: str) -> dict[str, str]:
+    return {
+        "X-Athena-Run-Id": run_id,
+        "X-Trace-Id": trace_id,
+        "Cache-Control": "no-store",
+        "X-Accel-Buffering": "no",
+    }
+
+
+@app.post("/runs")
+def runs_creer(req: RequeteChat, request: Request):
+    """Crée un run asynchrone : 202 {run_id, events_url}."""
+    trace_id = (req.trace_id or getattr(request.state, "trace_id", "") or uuid.uuid4().hex[:12])[:64]
+    if req.message_id:
+        existant = memoire.run_par_message_id(req.message_id)
+        if existant and existant.get("run_id"):
+            statut = existant.get("statut") or "queued"
+            return JSONResponse(
+                status_code=202 if statut in ("queued", "running") else 200,
+                content={
+                    "run_id": existant["run_id"],
+                    "fil_id": existant.get("fil_id"),
+                    "statut": statut,
+                    "events_url": f"/runs/{existant['run_id']}/events",
+                    "trace_id": trace_id,
+                    "idempotent": True,
+                    **(existant.get("resultat") or {}),
+                },
+                headers=_headers_run(existant["run_id"], trace_id))
+    args, err = _args_chat(req)
+    if err is not None:
+        return err
+    run_id = _run_id_depuis(req.run_id)
+    rec = _run_creer(run_id, args["fil_id"], req.message_id,
+                     payload={"question": req.question[:500], "fil_id": args["fil_id"]})
+    threading.Thread(target=_executer_run, args=(run_id, args, trace_id), daemon=True).start()
+    return JSONResponse(
+        status_code=202,
+        content={
+            "run_id": run_id,
+            "fil_id": args["fil_id"],
+            "statut": rec["statut"],
+            "events_url": f"/runs/{run_id}/events",
+            "trace_id": trace_id,
+        },
+        headers=_headers_run(run_id, trace_id))
+
+
+@app.get("/runs/{run_id}")
+def runs_lire(run_id: str):
+    rec = _run_get(run_id)
+    if rec is None:
+        raise HTTPException(404, "run introuvable")
+    return {
+        "run_id": run_id,
+        "fil_id": rec.get("fil_id"),
+        "statut": rec.get("statut"),
+        "resultat": rec.get("resultat"),
+        "erreur": rec.get("erreur"),
+        "cree": rec.get("cree"),
+        "maj": rec.get("maj"),
+        "nb_evenements": len(rec.get("events") or []),
+    }
+
+
+@app.post("/runs/{run_id}/cancel")
+def runs_annuler(run_id: str):
+    rec = _run_get(run_id)
+    if rec is None:
+        raise HTTPException(404, "run introuvable")
+    rec["annuler"].set()
+    if rec["statut"] in ("queued", "running"):
+        _run_emit(run_id, {"type": "progress", "etape": "annulation",
+                           "message": "Annulation demandée par l'utilisateur"})
+    return {
+        "ok": True,
+        "run_id": run_id,
+        "statut": rec["statut"],
+        "annulation_demandee": True,
+    }
+
+
+@app.get("/runs/{run_id}/events")
+def runs_evenements(run_id: str, request: Request, after: int = 0):
+    """Flux SSE reprenable : `Last-Event-ID` ou ?after=<seq>."""
+    entete = request.headers.get("last-event-id") or request.headers.get("Last-Event-ID") or ""
+    try:
+        after_seq = max(int(after or 0), int(entete.strip()) if entete.strip() else 0)
+    except (TypeError, ValueError):
+        after_seq = 0
+    return StreamingResponse(
+        _run_sse(run_id, after_seq),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-store",
+            "X-Accel-Buffering": "no",
+            "X-Athena-Run-Id": run_id,
+        })
+
+
+@app.post("/chat/stream")
+def chat_stream(req: RequeteChat, request: Request):
+    """Chat en streaming SSE (événements typés + jetons temps réel)."""
+    trace_id = (req.trace_id or getattr(request.state, "trace_id", "") or uuid.uuid4().hex[:12])[:64]
+    if req.message_id:
+        existant = memoire.run_par_message_id(req.message_id)
+        if existant and existant.get("resultat") is not None and existant.get("run_id") not in _RUNS:
+            run_id_ex = existant["run_id"]
+
+            def _rejeu(run_id=run_id_ex, resultat=existant["resultat"], tid=trace_id):
+                ev0 = {"type": "final", **resultat}
+                yield f"event: final\ndata: {json.dumps(ev0, ensure_ascii=False, default=str)}\n\n"
+
+            return StreamingResponse(_rejeu(), media_type="text/event-stream; charset=utf-8",
+                                     headers=_headers_run(run_id_ex, trace_id))
+    args, err = _args_chat(req)
+    if err is not None:
+        return err
+    run_id = _run_id_depuis(req.run_id)
+    rec = _run_creer(run_id, args["fil_id"], req.message_id,
+                     payload={"question": req.question[:500], "fil_id": args["fil_id"]})
+    threading.Thread(target=_executer_run, args=(run_id, args, trace_id), daemon=True).start()
+    return StreamingResponse(
+        _run_sse(run_id, 0),
+        media_type="text/event-stream; charset=utf-8",
+        headers=_headers_run(run_id, trace_id))
+
+
+@app.get("/fils/{fil_id}/messages")
+def fil_messages_route(fil_id: str, limite: int = 50):
+    """Messages d'un fil (source de vérité serveur)."""
+    limite = max(1, min(200, int(limite or 50)))
+    return {"fil_id": fil_id, "messages": memoire.fil_messages(fil_id, limite=limite)}
+
+
+@app.post("/chat")
+def chat(req: RequeteChat, request: Request):
+    trace_id = (req.trace_id or getattr(request.state, "trace_id", "") or uuid.uuid4().hex[:12])[:64]
+    try:
+        # Idempotence : un même message_id déjà terminé renvoie le même résultat
+        # (les retries réseau ne relancent pas une génération payée).
+        if req.message_id:
+            existant = memoire.run_par_message_id(req.message_id)
+            if existant and existant.get("resultat") is not None:
+                run_id_ex = existant.get("run_id") or _run_id_depuis(None)
+                return JSONResponse(
+                    content={**existant["resultat"], "idempotent": True},
+                    headers=_headers_run(run_id_ex, trace_id))
+        args, err = _args_chat(req)
+        if err is not None:
+            return err
+        run_id = _run_id_depuis(req.run_id)
+        rec = _run_creer(run_id, args["fil_id"], req.message_id,
+                         payload={"question": req.question[:500], "fil_id": args["fil_id"]},
+                         statut="running")
+        args["run_id"] = run_id
+        args["trace_id"] = trace_id
+        args["cancel_event"] = rec["annuler"]
+        try:
+            resultat = run_agent(**args)
+        finally:
+            pass
+        statut = "cancelled" if (rec["annuler"].is_set() or resultat.get("annule")) else "done"
+        _run_emit(run_id, {"type": "final", **resultat})
+        _run_terminer(run_id, statut, resultat)
+        return JSONResponse(content=resultat, headers=_headers_run(run_id, trace_id))
     except Exception as e:  # jamais de crash silencieux : échec honnête
         # v10.9.2 (P0) : le DÉTAIL (type + message d'exception) reste dans le
         # log serveur (uvicorn/console). Le corps HTTP n'emporte qu'une phrase
         # neutre — la route.ts ne doit jamais pouvoir afficher une traceback.
         print(f"[serveur] erreur interne /chat : {type(e).__name__}: {e}", flush=True)
+        traceback.print_exc()
         return JSONResponse(status_code=500, content={
             "erreur": "une erreur interne est survenue côté moteur",
             "reponse": "Une erreur interne est survenue. Je préfère l'admettre que d'inventer une réponse.",
-            "statut": "ECHEC_HONNETE"})
+            "statut": "ECHEC_HONNETE",
+            "code": "ERREUR_MOTEUR",
+            "trace_id": trace_id})
 
 
 @app.post("/entrainer")
