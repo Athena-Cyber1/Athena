@@ -1,0 +1,136 @@
+/* ————— Animations ————— */
+@keyframes apparait {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes monte {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes fondu {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+/* ————— Responsive ————— */
+@media (max-width: 940px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-menu);
+    width: min(var(--pos-sidebar-largeur), 86vw);
+    flex-basis: auto;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0);
+    transform: var(--pos-sidebar-cachee);
+    transition: transform 0.24s ease, box-shadow 0.24s ease;
+    margin-left: 0 !important;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  /* Inversion mobile : la classe du bouton sert d'OUVERTURE. */
+  #app.sidebar-fermee .sidebar {
+    margin-left: 0;
+    transform: var(--pos-sidebar-ouverte);
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+    opacity: 1;
+  }
+  .settings-layout {
+    flex-direction: column;
+  }
+  .settings-tabs {
+    flex: 0 0 auto;
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .settings-tabs .settings-tab {
+    border: 1px solid var(--bord);
+    background: var(--carte);
+  }
+  .row {
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .bubble {
+    max-width: 88%;
+  }
+  .chat-tete {
+    padding: 8px 12px;
+  }
+  .composeur {
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .toast-notice {
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+  .pastille-reponse {
+    bottom: 96px;
+  }
+}
+/* Très petits écrans */
+@media (max-width: 480px) {
+  .examples {
+    margin-top: 7vh;
+  }
+  .examples p {
+    font-size: 1.08rem;
+  }
+  .ligne-projet {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ligne-projet-actions {
+    justify-content: flex-end;
+  }
+}
+/* Impression : le fil seul */
+@media print {
+  .sidebar,
+  .composeur,
+  .chat-tete,
+  .pastille-reponse,
+  .toast-notice {
+    display: none !important;
+  }
+  .msgs {
+    overflow: visible;
+  }
+  /* v20260926o (kimi) : sans ça, le contenu au-delà d'une page est coupé. */
+  .page-demo {
+    height: auto;
+    overflow: visible;
+  }
+}
