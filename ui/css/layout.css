@@ -1,0 +1,646 @@
+/* ————— Structure ————— */
+#app {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  display: flex;
+}
+.sidebar {
+  flex: 0 0 var(--pos-sidebar-largeur);
+  width: var(--pos-sidebar-largeur);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--carte);
+  border-right: 1px solid var(--bord);
+  transition: margin 0.22s ease, opacity 0.18s ease;
+}
+#app.sidebar-fermee .sidebar {
+  margin-left: calc(-1 * (var(--pos-sidebar-largeur) + 1px));
+  opacity: 0;
+  pointer-events: none;
+}
+.chat-shell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+/* ————— Barre latérale ————— */
+.side-corps {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 2px;
+  overflow: hidden;
+}
+/* Bloc « Conversations » : titre de section + recherche + liste (flex:1). */
+.side-bloc {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.side-bloc-titre {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--texte-doux);
+  padding: 0 4px;
+}
+.btn-nouvelle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  border: none;
+  border-radius: var(--rayon);
+  padding: 7px 10px;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  min-height: 34px;
+}
+.btn-nouvelle:hover {
+  background: var(--primaire-fort);
+}
+.btn-nouvelle .ico {
+  width: 15px;
+  height: 15px;
+}
+.btn-nouvelle:active {
+  transform: scale(0.985);
+}
+.side-recherche {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  /* v20260926o (kimi) : la loupe suit le thème via mask (avant : stroke
+     #888 en dur, invisible sur fond sombre comme clair). */
+  position: relative;
+}
+.side-recherche::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  background-color: var(--texte-doux);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21 21-4.34-4.34' /%3E %3Ccircle cx='11' cy='11' r='8' /%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21 21-4.34-4.34' /%3E %3Ccircle cx='11' cy='11' r='8' /%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  pointer-events: none;
+}
+.recherche {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--bord);
+  background-color: var(--carte-doux);
+  border-radius: 10px;
+  padding: 6px 10px 6px 31px;
+  font-size: 0.8rem;
+  color: var(--texte);
+  min-height: 32px;
+}
+.recherche:focus {
+  outline: 2px solid var(--primaire-doux);
+  border-color: var(--primaire);
+}
+.recherche::placeholder {
+  color: var(--texte-doux);
+  /* v20260926o-2 (kimi) : Firefox atténue les placeholders par défaut. */
+  opacity: 1;
+}
+.plier {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte-doux);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+.plier .ico {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.18s ease;
+}
+.plier[aria-expanded="false"] .ico {
+  transform: rotate(-90deg);
+}
+.plier:hover {
+  color: var(--primaire);
+  border-color: var(--primaire);
+}
+.liste-conversations {
+  flex: 1 1 auto;
+  min-height: 70px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 -2px;
+  border-radius: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bord-fort) transparent;
+}
+.liste-conversations::-webkit-scrollbar {
+  width: 8px;
+}
+.liste-conversations::-webkit-scrollbar-thumb {
+  background: var(--bord-fort);
+  border-radius: var(--rayon-s);
+}
+.liste-conversations.import-md {
+  outline: 2px dashed var(--primaire);
+  outline-offset: -4px;
+  background: var(--primaire-doux);
+}
+.aucun-resultat {
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+  text-align: center;
+  padding: 6px 4px;
+  margin: 0;
+}
+.convo-ligne,
+.projet-ligne {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+  /* v20261007 (dr) : repère du panneau .convo-actions, qui est en absolute. */
+  position: relative;
+}
+.side-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  color: var(--texte);
+  font-size: 0.88rem;
+  min-height: 48px;
+  transition: background 0.13s ease;
+}
+.side-item:hover {
+  background: var(--gris-fond);
+}
+.side-item.active {
+  background: var(--gris-fond);
+  color: var(--texte);
+  font-weight: 600;
+}
+.side-item-l1 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.side-item-l1 .ico {
+  width: 13px;
+  height: 13px;
+  color: var(--primaire);
+  opacity: 0.8;
+}
+.side-item-l2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.side-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+.side-item.active .side-item-label {
+  font-weight: 600;
+}
+.convo-extrait {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--texte-doux);
+  font-weight: 400;
+}
+.convo-h {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  color: var(--texte-doux);
+  /* v20260926o-2 (kimi) : l'opacity 0.72 faisait tomber le contraste à ~3:1
+     pour un micro-texte — couleur pleine (~5,9:1 en clair). */
+  font-variant-numeric: tabular-nums;
+}
+.convo-renommer,
+.convo-export,
+.convo-suppr,
+.convo-epingle,
+.projet-desepingle {
+  flex: 0 0 auto;
+  width: 27px;
+  height: 27px;
+  display: inline-grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: var(--texte-doux);
+  cursor: pointer;
+  border-radius: 7px;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+/* v20261007 (dr) : les quatre boutons d'action d'une conversation sont regroupés. Il ne reste donc qu'UNE cible cliquable sur la ligne (le bouton « trois points »), au survol ou au focus — plus quatre zones mortelles à côté du titre. Les actions vivent dans u… */
+.convo-menu {
+  flex: 0 0 auto;
+  width: 27px;
+  height: 27px;
+  display: inline-grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: var(--texte-doux);
+  cursor: pointer;
+  border-radius: 7px;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.convo-menu .ico {
+  /* Les trois points sont verticaux : une boîte carrée les tassait en un trait
+     illisible, et le vide de la moitié basse rendait le clic imprécis.
+     Boîte plus haute que large, comme un vrai kebab. */
+  width: 15px;
+  height: 20px;
+}
+.convo-ligne:hover .convo-menu,
+.convo-ligne:focus-within .convo-menu,
+.convo-ligne.ouvert .convo-menu {
+  opacity: 1;
+}
+.convo-ligne.ouvert .convo-menu {
+  background: color-mix(in srgb, var(--texte) 12%, transparent);
+  color: var(--texte);
+}
+/* Panneau d'actions : en position FIXE dans <body> (voir placerMenuConvo).
+   Ancré dans la ligne, il recouvrait le bouton de la ligne suivante et
+   rendait impossible l'ouverture d'un second menu. `right` n'est pas utilisé :
+   c'est le JS qui calcule un `left` borné aux bords de l'écran. */
+/* v20261007 (dw) : panneau VERTICAL, icône + libellé. Quatre icônes de 27 px alignées horizontalement sans texte étaient une devinette : rien ne distinguait « Exporter en Markdown » d'« Èpingler », et rien n'était lisible au doigt — le panneau ne s'ouvre pas… */
+.convo-actions {
+  position: fixed;
+  /* --z-toast-hud : même rang que les panneaux flottants du HUD fichier. Un
+     400 en dur — mon premier réflexe — était le SEUL z-index du CSS à
+     contourner l'échelle ; l'audit l'a montré net (18 usages par token,
+     1 nombre en dur). */
+  z-index: var(--z-toast-hud);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-s);
+  box-shadow: var(--ombre);
+  max-height: 80vh;
+  overflow: auto;
+}
+.convo-actions[hidden] {
+  display: none;
+}
+.convo-action-nom {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--texte);
+  white-space: nowrap;
+}
+/* Dans le panneau, les actions sont le contenu : pas d'opacité conditionnelle
+   au survol de ligne, sinon elles seraient invisibles au clavier. Le bouton est
+   étiré pour que son étiquette ait la place, et l'icône passe au-dessus. */
+.convo-actions .convo-renommer,
+.convo-actions .convo-export,
+.convo-actions .convo-suppr,
+.convo-actions .convo-epingle {
+  opacity: 1;
+  width: 100%;
+  height: auto;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.convo-renommer .ico,
+.convo-export .ico,
+.convo-suppr .ico,
+.convo-epingle .ico,
+.projet-desepingle .ico {
+  width: 15px;
+  height: 15px;
+}
+.convo-ligne:hover .convo-renommer,
+.convo-ligne:hover .convo-export,
+.convo-ligne:hover .convo-suppr,
+.convo-ligne:hover .convo-epingle,
+.convo-ligne:focus-within .convo-renommer,
+.convo-ligne:focus-within .convo-export,
+.convo-ligne:focus-within .convo-suppr,
+.convo-ligne:focus-within .convo-epingle,
+.projet-ligne:hover .projet-desepingle,
+.projet-ligne:focus-within .projet-desepingle {
+  opacity: 1;
+}
+.convo-renommer:hover,
+.convo-export:hover,
+.convo-epingle:hover,
+.projet-desepingle:hover {
+  color: var(--primaire);
+  background: var(--primaire-doux);
+}
+.convo-suppr:hover {
+  color: var(--danger-texte);
+  background: var(--danger-fond);
+}
+.renommer-conversation {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--primaire);
+  border-radius: var(--rayon-s);
+  padding: 7px 9px;
+  font-size: 0.85rem;
+  background: var(--carte);
+  color: var(--texte);
+  margin: 2px 4px;
+}
+.side-section {
+  flex: 0 0 auto;
+  max-height: 30%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--bord);
+  padding-top: 8px;
+}
+.side-section-titre {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--texte-doux);
+  padding: 0 4px 4px;
+}
+.btn-plus {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte-doux);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+.btn-plus .ico {
+  width: 14px;
+  height: 14px;
+}
+.btn-plus:hover {
+  color: var(--primaire);
+  border-color: var(--primaire);
+}
+#liste-projets {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.project-empty {
+  font-size: 0.78rem;
+  color: var(--texte-doux);
+  margin: 2px 4px 4px;
+  font-style: italic;
+}
+.side-pied {
+  border-top: 1px solid var(--bord);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* v20260926n (audit) : tuiles .side-actions/.side-onglet supprimées du DOM
+   avec leurs boutons — règles purgées. */
+.compte-wrap {
+  position: relative;
+  margin-top: 4px;
+}
+.compte-bouton {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: var(--carte-doux);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+  padding: 5px 8px;
+  cursor: pointer;
+  min-height: 38px;
+  transition: border-color 0.15s;
+}
+.compte-bouton:hover {
+  border-color: var(--primaire);
+}
+.avatar {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+.compte-infos {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+  min-width: 0;
+}
+.compte-nom {
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--texte);
+}
+.compte-infos small {
+  font-size: 0.7rem;
+  color: var(--texte-doux);
+}
+.menu-compte {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  /* v20260926o (kimi) : jamais plus haut que le viewport sur petit écran. */
+  max-height: 60dvh;
+  overflow-y: auto;
+  background: var(--carte);
+  border: 1px solid var(--bord-fort);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: var(--z-voile);
+  animation: monte 0.16s ease;
+}
+.menu-compte button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  background: transparent;
+  border-radius: var(--rayon-s);
+  padding: 6px 9px;
+  font-size: 0.8rem;
+  color: var(--texte);
+  cursor: pointer;
+  min-height: 32px;
+  text-align: left;
+}
+.menu-compte button:hover {
+  background: var(--gris-fond);
+}
+/* ————— En-tête de discussion ————— */
+.chat-tete {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  /* v20261007 (dx) : plus de trait de séparation. L'en-tête était déjà transparent, mais une bordure basse dessinait un cadre de plus entre la barre latérale et le fil — alors que le composeur, lui, gardait le sien. */
+  border-bottom: none;
+  background: transparent;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-collant);
+}
+.bascule {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte-doux);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+.bascule .ico {
+  width: 17px;
+  height: 17px;
+}
+.bascule:hover {
+  color: var(--primaire);
+  border-color: var(--primaire);
+}
+.chat-marque h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.etat-moteur {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+  font-variant-numeric: tabular-nums;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--gris-bord);
+  box-shadow: none;
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+  cursor: default;
+  border: 0 solid transparent;
+}
+/* Prêt : disque PLEIN — lisibles sans animation (reduce-motion compris). */
+.dot.pret {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+}
+/* Indisponible : ANNEAU creux — forme distincte du disque plein,
+   donc distinguishable même sans pulse (reduce-animation). */
+.dot.indisponible {
+  background: transparent;
+  border: 2.5px solid var(--primaire);
+  box-shadow: 0 0 0 3px var(--primaire-doux);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+/* Actionnable : clic = relance immédiate de la sonde. */
+button.dot,
+.dot[data-actionnable] {
+  cursor: pointer;
+  padding: 0;
+}
+button.dot:focus-visible,
+.dot[data-actionnable]:focus-visible {
+  outline: 2px solid var(--primaire);
+  outline-offset: 3px;
+}
