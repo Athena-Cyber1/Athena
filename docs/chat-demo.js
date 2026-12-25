@@ -1367,10 +1367,27 @@ function copierTexteRepli(texte, fini) {
   finally { z.remove(); }
 }
 function copierTexte(texte, bouton) {
+  const spanOrig = bouton && bouton.querySelector ? bouton.querySelector('span') : null;
+  const labelOrig = spanOrig ? spanOrig.textContent : '';
   const fini = () => {
-    bouton.replaceChildren(icoSvg('check'));
+    if (labelOrig) {
+      const spOk = document.createElement('span');
+      spOk.textContent = 'Copié';
+      bouton.replaceChildren(icoSvg('check'), spOk);
+    } else {
+      bouton.replaceChildren(icoSvg('check'));
+    }
     bouton.classList.add('copie-ok');
-    setTimeout(() => { bouton.replaceChildren(icoSvg('copy')); bouton.classList.remove('copie-ok'); }, 1200);
+    setTimeout(() => {
+      if (labelOrig) {
+        const sp = document.createElement('span');
+        sp.textContent = labelOrig;
+        bouton.replaceChildren(icoSvg('copy'), sp);
+      } else {
+        bouton.replaceChildren(icoSvg('copy'));
+      }
+      bouton.classList.remove('copie-ok');
+    }, 1200);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(texte).then(fini).catch(() => copierTexteRepli(texte, fini));
@@ -2326,6 +2343,8 @@ function afficherParametres(ongletActif = 'Apparence') {
         else if (/^AIza/.test(v)) selectProv.value = 'gemini';
         else if (/^xai-/i.test(v)) selectProv.value = 'xai';
         else if (/^csk-/i.test(v)) selectProv.value = 'cerebras';
+        const f = FOURNISSEURS_CLES.find((x) => x.id === selectProv.value);
+        if (f) cleChamp.placeholder = f.placeholder;
       });
       const ajouter = document.createElement('button');
       ajouter.type = 'button';
@@ -6131,12 +6150,6 @@ function detailsRaisonnementDepuisEtapes(etapes) {
   det.appendChild(sum);
   const corps = document.createElement('div');
   corps.className = 'activite-corps';
-  if (agg.transitions.length) {
-    const statut = document.createElement('div');
-    statut.className = 'raisonnement-phases';
-    statut.textContent = agg.transitions.join(' · ');
-    corps.appendChild(statut);
-  }
   if (agg.texte) {
     const pre = document.createElement('pre');
     pre.className = 'pensee-vive';
