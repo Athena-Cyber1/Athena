@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225p" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225p" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225r" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225r" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -53,7 +53,7 @@
             <span class="brand-nom">Athéna</span>
           </div>
 
-          <button id="nouvelle-discussion" type="button" class="btn-nouvelle">
+          <button id="nouvelle-discussion" type="button" class="btn-nouvelle ui-button" data-variant="secondary" data-size="sm">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
             <span>Nouvelle discussion</span>
           </button>
@@ -272,7 +272,7 @@
               </div>
 
               <div class="composeur-barre-droite">
-                <button id="btn" type="submit" class="btn-envoyer" title="Envoyer" aria-label="Envoyer">
+                <button id="btn" type="submit" class="btn-envoyer ui-button" data-variant="primary" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
                 </button>
               </div>
@@ -319,9 +319,9 @@
           <span class="interpreteur-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" /><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" /></svg></span>
           <span id="interpreteur-nom" class="interpreteur-nom">sans-titre.html</span>
           <div class="interpreteur-actions">
-            <button id="interpreteur-toggle" class="btn-interpreteur" type="button" aria-pressed="true" title="Afficher ou masquer le code source">Code</button>
-            <button id="interpreteur-exe" class="btn-interpreteur btn-interpreteur-plein" type="button" title="Exécuter le code (Ctrl+Entrée)">Exécuter</button>
-            <button id="interpreteur-fermer" class="btn-interpreteur" type="button" title="Fermer l’interpréteur (Échap)" aria-label="Fermer l’interpréteur">
+            <button id="interpreteur-toggle" class="btn-interpreteur ui-button" data-variant="ghost" data-size="sm" type="button" aria-pressed="true" title="Afficher ou masquer le code source">Code</button>
+            <button id="interpreteur-exe" class="btn-interpreteur btn-interpreteur-plein ui-button" data-variant="primary" data-size="sm" type="button" title="Exécuter le code (Ctrl+Entrée)">Exécuter</button>
+            <button id="interpreteur-fermer" class="btn-interpreteur ui-button" data-variant="ghost" data-size="sm" data-icon-only="true" type="button" title="Fermer l’interpréteur (Échap)" aria-label="Fermer l’interpréteur">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
             </button>
           </div>
@@ -336,14 +336,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261225p"></script>
-    <script src="./completion-engine.js?v=20261225p"></script>
-    <script src="./sandbox-tools.js?v=20261225p"></script>
-    <script src="./api-shim.js?v=20261225p"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261225p"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225p"></script>
-    <script src="./chat-demo.js?v=20261225p"></script>
-    <script src="./ux-plus.js?v=20261225p"></script>
+    <script src="./keys.js?v=20261225r"></script>
+    <script src="./completion-engine.js?v=20261225r"></script>
+    <script src="./sandbox-tools.js?v=20261225r"></script>
+    <script src="./api-shim.js?v=20261225r"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261225r"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225r"></script>
+    <script src="./chat-demo.js?v=20261225r"></script>
+    <script src="./ux-plus.js?v=20261225r"></script>
   </div>
 </body>
 </html>

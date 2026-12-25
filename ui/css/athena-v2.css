@@ -2509,6 +2509,338 @@ dl.hud-contexte-lignes dd {
   .settings-tabs { flex-direction: row; flex-wrap: wrap; flex: none; }
 }
 
+/* ==========================================================================
+   Composants AffectUI (MIT) adaptés au thème Athéna :
+   1. Button (.ui-button) — primary / secondary / ghost / destructive + shimmer
+   2. Code Block (.ui-code) — tray + carte interne + blur-morph copy/check
+   3. Progress Tracker (.ui-progress) — barre fluide + coches SVG animées
+      + variante temps réel (.ui-progress--live) pour voir l'agent écrire/lire
+   ========================================================================== */
+
+/* ---- 1. AffectUI Button -------------------------------------------------- */
+.ui-button {
+  --ui-btn-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --h: 36px;
+  --px: 14px;
+  --gap: 7px;
+  --fs: 0.84rem;
+  --radius: 10px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  height: var(--h);
+  padding: 0 var(--px);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-family: var(--police);
+  font-size: var(--fs);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms var(--ui-btn-ease),
+    opacity 160ms ease;
+}
+.ui-button[data-size="sm"] { --h: 30px; --px: 11px; --gap: 6px; --fs: 0.78rem; --radius: 8px; }
+.ui-button[data-size="lg"] { --h: 44px; --px: 18px; --gap: 9px; --fs: 0.9rem; --radius: 12px; }
+.ui-button[data-icon-only] { width: var(--h); padding: 0; }
+.ui-button:active:not(:disabled) { transform: scale(0.975); }
+.ui-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.ui-button .ico { width: 15px; height: 15px; flex-shrink: 0; }
+
+.ui-button[data-variant="primary"] {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--primaire) 100%, #fff 8%), color-mix(in srgb, var(--primaire) 100%, #000 10%)) padding-box,
+    linear-gradient(180deg, color-mix(in srgb, var(--primaire) 70%, #fff 30%), color-mix(in srgb, var(--primaire) 100%, #000 22%)) border-box;
+  color: var(--sur-primaire);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.ui-button[data-variant="primary"]:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primaire) 35%, transparent);
+}
+.ui-button[data-variant="secondary"] {
+  background: var(--carte);
+  border-color: var(--bord-fort);
+  color: var(--texte);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.ui-button[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--carte-doux);
+  border-color: color-mix(in srgb, var(--texte) 22%, var(--bord-fort));
+}
+.ui-button[data-variant="ghost"] {
+  background: transparent;
+  color: var(--texte-doux);
+}
+.ui-button[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.ui-button[data-variant="destructive"] {
+  background: color-mix(in srgb, var(--danger-texte) 14%, transparent);
+  border-color: color-mix(in srgb, var(--danger-texte) 35%, transparent);
+  color: var(--danger-texte);
+}
+.ui-button[data-variant="destructive"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger-texte) 22%, transparent);
+}
+.ui-button[data-loading] {
+  pointer-events: none;
+  opacity: 0.85;
+}
+.ui-button[data-loading] > span {
+  background: linear-gradient(90deg, currentColor 0%, color-mix(in srgb, currentColor 40%, #fff) 50%, currentColor 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: athenaShimmer 1.4s linear infinite;
+}
+
+/* ---- 2. AffectUI Code Block (.ui-code) ----------------------------------- */
+.md pre.ui-code {
+  --ui-code-tray: color-mix(in srgb, var(--carte) 92%, var(--fond));
+  --ui-code-bg: var(--fond-code-bloc);
+  --ui-code-line: var(--bord);
+  --ui-code-r: 12px;
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0;
+  padding: 3px;
+  border-radius: var(--ui-code-r);
+  border: 1px solid var(--ui-code-line);
+  background: var(--ui-code-tray);
+  overflow: hidden;
+}
+.md pre.ui-code > .code-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  background: transparent;
+  border-bottom: none;
+}
+.md pre.ui-code > .code-tete .code-lang {
+  font-family: var(--police);
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  letter-spacing: 0.01em;
+}
+.md pre.ui-code .ui-code__scroll {
+  position: relative;
+  overflow: auto;
+  max-height: 460px;
+  border-radius: calc(var(--ui-code-r) - 3px);
+  border: 1px solid var(--ui-code-line);
+  background: var(--ui-code-bg);
+}
+.md pre.ui-code .ui-code__scroll > code {
+  display: block;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  tab-size: 2;
+}
+.md pre.ui-code .code-copier {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--texte-muet);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.md pre.ui-code .code-copier:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.md pre.ui-code .code-copier .ico {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  transition: opacity 200ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 200ms ease;
+}
+.md pre.ui-code .code-copier .ui-code__copy-done {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+  color: var(--ok);
+}
+.md pre.ui-code .code-copier[data-copied] .ui-code__copy-icon {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+}
+.md pre.ui-code .code-copier[data-copied] .ui-code__copy-done {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* ---- 3. AffectUI Progress Tracker (.ui-progress + .ui-progress--live) ---- */
+.ui-progress {
+  --ui-pg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-pg-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 14px 10px;
+  margin: 6px 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--bord);
+  background: color-mix(in srgb, var(--carte) 85%, transparent);
+  font-family: var(--police);
+}
+.ui-progress--live {
+  max-width: 100%;
+  padding: 10px 12px 8px;
+}
+.ui-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.ui-progress__title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--texte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-progress__count {
+  flex: none;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+}
+.ui-progress__bar {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bord-fort) 60%, transparent);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.ui-progress__fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: var(--marque);
+  transform-origin: left center;
+  transition: transform 420ms var(--ui-pg-ease), background-color 260ms ease;
+}
+.ui-progress[data-complete] .ui-progress__fill {
+  background: var(--ok);
+}
+.ui-progress__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ui-progress__item,
+.ui-progress__list > li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 4px;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+  animation: uiProgressRowIn 280ms var(--ui-pg-ease) both;
+}
+@keyframes uiProgressRowIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.ui-progress__check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bord-fort);
+  color: transparent;
+  transition: background-color 220ms var(--ui-pg-ease), border-color 220ms var(--ui-pg-ease), transform 280ms var(--ui-pg-pop);
+}
+.ui-progress__check .ico {
+  width: 11px;
+  height: 11px;
+}
+.ui-progress__item[data-state="running"] .ui-progress__check {
+  border-color: transparent;
+  color: var(--marque);
+}
+.ui-progress__item[data-state="running"] .ui-progress__check .ico {
+  width: 14px;
+  height: 14px;
+  animation: athenaSpin 0.9s linear infinite;
+}
+.ui-progress__item[data-state="done"] .ui-progress__check {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #0b0b0a;
+  transform: scale(1.04);
+}
+.ui-progress__item[data-state="error"] .ui-progress__check {
+  background: var(--danger-texte);
+  border-color: var(--danger-texte);
+  color: #ffffff;
+}
+.ui-progress__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-progress__item[data-state="done"] .ui-progress__label {
+  color: var(--texte-muet);
+}
+.ui-progress__target {
+  font-family: var(--mono);
+  font-size: 0.77rem;
+  color: var(--texte);
+  margin-left: 4px;
+}
+.ui-progress__item[data-state="done"] .ui-progress__target {
+  color: var(--texte-doux);
+}
+.ui-progress__meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+}
+.ui-progress__meta .ico { width: 13px; height: 13px; }
+
 @media (max-width: 640px) {
   .chat-tete { padding: 0 10px; gap: 6px; }
   .hero-suggestions { grid-template-columns: 1fr; }

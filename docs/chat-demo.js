@@ -3076,6 +3076,24 @@ function creerBlocCode(langage, code) {
       if (ev.target && ev.target.closest && ev.target.closest('button')) return;
       pre.classList.toggle('deplie');
     });
+  } else if (langBas !== 'athena-plan') {
+    /* AffectUI Code Block : tray + carte interne scrollable + bouton copier blur-morph */
+    pre.classList.add('ui-code');
+    if (!etiquette.textContent) etiquette.textContent = 'code';
+    const scrollWrap = document.createElement('div');
+    scrollWrap.className = 'ui-code__scroll';
+    scrollWrap.appendChild(codeEl);
+    pre.appendChild(scrollWrap);
+    copier.replaceChildren();
+    const icCopy = icoSvg('copy');
+    icCopy.classList.add('ui-code__copy-icon');
+    const icDone = icoSvg('check');
+    icDone.classList.add('ui-code__copy-done');
+    copier.append(icCopy, icDone);
+    copier.addEventListener('click', () => {
+      copier.dataset.copied = '1';
+      setTimeout(() => { delete copier.dataset.copied; }, 1400);
+    });
   }
   /* v20261001 : HTML/SVG → bouton « Interpréter » (rendu immédiat dans le
      HUD à droite, iframe sandboxée + console des erreurs). */
@@ -4418,19 +4436,41 @@ function majPlan(lignes) {
       const liste = hud.querySelector('.plan-liste');
       let faites = 0;
       if (liste) {
+        liste.classList.add('ui-progress__list');
         liste.replaceChildren();
         for (const etape of planEtapes) {
           const li = document.createElement('li');
           const t = etape.trim();
           const faite = /^\[(x|X|v|✓)\]/.test(t);
           if (faite) faites++;
-          li.textContent = t.replace(/^\[(x|X|v|✓| )\]\s*/, '');
           if (faite) li.className = 'fait';
+          li.dataset.state = faite ? 'done' : 'pending';
+          const chk = document.createElement('span');
+          chk.className = 'ui-progress__check';
+          chk.appendChild(icoSvg('check'));
+          const lbl = document.createElement('span');
+          lbl.className = 'ui-progress__label';
+          lbl.textContent = t.replace(/^\[(x|X|v|✓| )\]\s*/, '');
+          li.append(chk, lbl);
           liste.appendChild(li);
         }
       }
-      /* v20261007 (dm) : suivi « 2/5 » dans l'en-tête. Le plan replié doit
-         rester informatif — c'est la seule chose visible au repos. */
+      const corpsPlan = document.getElementById('plan-corps');
+      if (corpsPlan && planEtapes.length > 0) {
+        let barre = corpsPlan.querySelector('.ui-progress__bar');
+        if (!barre) {
+          barre = document.createElement('div');
+          barre.className = 'ui-progress__bar';
+          const fill = document.createElement('div');
+          fill.className = 'ui-progress__fill';
+          barre.appendChild(fill);
+          corpsPlan.insertBefore(barre, corpsPlan.firstChild);
+        }
+        const ratio = planEtapes.length ? (faites / planEtapes.length) : 0;
+        const fill = barre.querySelector('.ui-progress__fill');
+        if (fill) fill.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+        corpsPlan.toggleAttribute('data-complete', faites === planEtapes.length && planEtapes.length > 0);
+      }
       const suivi = document.getElementById('plan-suivi');
       if (suivi) suivi.textContent = faites + '/' + planEtapes.length;
     }
@@ -5906,10 +5946,109 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     liste.hidden = false;
   }
 
+  /* AffectUI Progress Tracker LIVE — toujours visible dans le fil dès que
+     l’IA écrit un fichier, patche, lit, cherche ou exécute une commande. */
+  const tracker = document.createElement('div');
+  tracker.className = 'ui-progress ui-progress--live';
+  tracker.hidden = true;
+  const trHead = document.createElement('div');
+  trHead.className = 'ui-progress__head';
+  const trTitle = document.createElement('h3');
+  trTitle.className = 'ui-progress__title';
+  trTitle.textContent = 'Actions en cours';
+  const trCount = document.createElement('span');
+  trCount.className = 'ui-progress__count';
+  trCount.textContent = '0/0';
+  trHead.append(trTitle, trCount);
+  const trBar = document.createElement('div');
+  trBar.className = 'ui-progress__bar';
+  trBar.setAttribute('role', 'progressbar');
+  const trFill = document.createElement('div');
+  trFill.className = 'ui-progress__fill';
+  trFill.style.transform = 'scaleX(0)';
+  trBar.appendChild(trFill);
+  const trList = document.createElement('ul');
+  trList.className = 'ui-progress__list';
+  tracker.append(trHead, trBar, trList);
+  if (conteneur && typeof conteneur.appendChild === 'function') {
+    conteneur.appendChild(tracker);
+  }
+
+  const actionsMap = new Map();
+  function majTrackerBar() {
+    const total = actionsMap.size;
+    if (!total) { tracker.hidden = true; return; }
+    tracker.hidden = false;
+    let doneN = 0;
+    for (const it of actionsMap.values()) {
+      if (it.state === 'done' || it.state === 'error') doneN++;
+    }
+    trCount.textContent = doneN + '/' + total;
+    trFill.style.transform = 'scaleX(' + (doneN / total).toFixed(4) + ')';
+    const finiTout = doneN === total;
+    tracker.toggleAttribute('data-complete', finiTout);
+    trTitle.textContent = finiTout ? 'Actions terminées' : 'Actions en cours';
+  }
+
+  function debutAction(id, verbe, cible, icone) {
+    if (!id) return;
+    if (gardeVue && !gardeVue()) return;
+    if (enReflexion) terminerReflexion();
+    let rec = actionsMap.get(id);
+    if (!rec) {
+      const li = document.createElement('li');
+      li.className = 'ui-progress__item';
+      li.dataset.state = 'running';
+      const chk = document.createElement('span');
+      chk.className = 'ui-progress__check';
+      chk.appendChild(icoSvg('loader'));
+      const lbl = document.createElement('span');
+      lbl.className = 'ui-progress__label';
+      const vSpan = document.createElement('span');
+      vSpan.textContent = verbe;
+      lbl.appendChild(vSpan);
+      let tSpan = null;
+      if (cible) {
+        tSpan = document.createElement('span');
+        tSpan.className = 'ui-progress__target';
+        tSpan.textContent = cible;
+        tSpan.title = cible;
+        lbl.appendChild(tSpan);
+      }
+      const meta = document.createElement('span');
+      meta.className = 'ui-progress__meta';
+      if (icone) meta.appendChild(icoSvg(icone));
+      li.append(chk, lbl, meta);
+      trList.appendChild(li);
+      rec = { li, chk, vSpan, tSpan, meta, state: 'running', tStart: performance.now() };
+      actionsMap.set(id, rec);
+    } else if (cible && rec.tSpan && rec.tSpan.textContent !== cible) {
+      rec.tSpan.textContent = cible;
+      rec.tSpan.title = cible;
+    }
+    majTrackerBar();
+  }
+
+  function finAction(id, ok = true) {
+    const rec = actionsMap.get(id);
+    if (!rec || rec.state !== 'running') return;
+    rec.state = ok ? 'done' : 'error';
+    rec.li.dataset.state = rec.state;
+    rec.chk.replaceChildren(icoSvg(ok ? 'check' : 'x'));
+    const sec = ((performance.now() - rec.tStart) / 1000);
+    const dur = document.createElement('span');
+    dur.textContent = sec < 1 ? Math.round(sec * 1000) + ' ms' : sec.toFixed(1) + ' s';
+    rec.meta.prepend(dur);
+    majTrackerBar();
+  }
+
   function finaliser() {
     if (termine) return;
     termine = true;
     terminerReflexion();
+    for (const [id, rec] of actionsMap.entries()) {
+      if (rec.state === 'running') finAction(id, true);
+    }
     if (aPensee) {
       titre.textContent = 'Réflexion';
       temps.textContent = formatSec(dureeReflSec);
@@ -5921,7 +6060,11 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     return aPensee;
   }
 
-  return { el: details, corps, ajouter, definirActivite, marquerReflexion, terminerReflexion, finaliser, aContenu, etapes };
+  function aActions() {
+    return actionsMap.size > 0;
+  }
+
+  return { el: details, trackerEl: tracker, corps, ajouter, definirActivite, debutAction, finAction, marquerReflexion, terminerReflexion, finaliser, aContenu, aActions, etapes };
 }
 
 /* v20260926b (direct) : compteur de diffusion (frappe + sorties live),
@@ -5967,54 +6110,51 @@ zone.className = 'diffusion';
     try {
       const lignes = reponse.split('\n');
       let dansBloc = false, pos = 0, finBloc = -1, debutBloc = -1, enteteBloc = '';
-      /* v1.2 (fence collé) : ```code…``` sur UNE seule ligne — l'ancien test
-         (fermeture seule sur sa ligne) laissait le bloc « ouvert » à jamais :
-         la queue restait masquée et la commande n'apparaissait jamais. On
-         repère l'ouverture et la fermeture à l'intérieur de la ligne. */
+      let indexBloc = 0;
+      const blocsVus = [];
       for (const l of lignes) {
         if (!dansBloc && /^\s*```/.test(l)) {
           const oi = l.indexOf('```');
           const fi = l.indexOf('```', oi + 3);
-          if (fi >= 0) finBloc = pos + fi + 3;
-          else { dansBloc = true; debutBloc = pos; enteteBloc = l.slice(oi + 3).trim(); }
+          const ent = l.slice(oi + 3, fi >= 0 ? fi : undefined).trim();
+          indexBloc += 1;
+          if (fi >= 0) {
+            finBloc = pos + fi + 3;
+            blocsVus.push({ id: 'b' + indexBloc, h: ent, fini: true });
+          } else {
+            dansBloc = true; debutBloc = pos; enteteBloc = ent;
+            blocsVus.push({ id: 'b' + indexBloc, h: ent, fini: false });
+          }
         } else if (dansBloc && l.indexOf('```') >= 0) {
           dansBloc = false;
           enteteBloc = '';
           finBloc = pos + l.indexOf('```') + 3;
+          if (blocsVus.length) blocsVus[blocsVus.length - 1].fini = true;
         }
         pos += l.length + 1;
       }
       blocOuvert = dansBloc;
-      if (panneau && typeof panneau.definirActivite === 'function') {
-        if (dansBloc) {
-          const h = enteteBloc;
-          if (/^athena-file\b/i.test(h)) {
-            const nom = h.replace(/^athena-file\s*/i, '').trim();
-            panneau.definirActivite(nom ? 'Écrit ' + nom + '…' : 'Écrit un fichier…', true);
-          } else if (/^athena-patch\b/i.test(h)) {
-            const nom = h.replace(/^athena-patch\s*/i, '').trim();
-            panneau.definirActivite(nom ? 'Modifie ' + nom + '…' : 'Modifie un fichier…', true);
-          } else if (/^athena-run\b/i.test(h)) {
-            const nom = h.replace(/^athena-run\s*/i, '').trim();
-            panneau.definirActivite(nom ? 'Exécute ' + nom + '…' : 'Exécute un fichier…', true);
-          } else if (/^athena-read\b/i.test(h)) {
-            const nom = h.replace(/^athena-read\s*/i, '').trim();
-            panneau.definirActivite(nom ? 'Lit ' + nom + '…' : 'Lit un fichier…', true);
-          } else if (/^athena-list\b/i.test(h)) {
-            panneau.definirActivite('Liste les fichiers…', true);
-          } else if (/^athena-grep\b/i.test(h)) {
-            panneau.definirActivite('Recherche dans le code…', true);
-          } else if (/^athena-exec\b/i.test(h)) {
-            panneau.definirActivite('Shell…', true);
-          } else if (/^athena-browser\b/i.test(h)) {
-            panneau.definirActivite('Navigateur…', true);
-          } else if (h) {
-            panneau.definirActivite('Code (' + h.split(/\s+/)[0] + ')…', false);
-          } else {
-            panneau.definirActivite('Code…', false);
+      if (panneau && typeof panneau.debutAction === 'function') {
+        const extraireCible = (h, pref) => {
+          const r = h.replace(pref, '').trim();
+          const m = /(?:chemin|fichier|path|file|motif)\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))/i.exec(r);
+          return (m && (m[1] || m[2] || m[3])) || r.replace(/^["']|["']$/g, '').slice(0, 80);
+        };
+        for (const b of blocsVus) {
+          const h = b.h;
+          let verbe = '', cible = '', icone = '';
+          if (/^athena-file\b/i.test(h)) { verbe = 'Écrit'; cible = extraireCible(h, /^athena-file\s*/i); icone = 'fileCode'; }
+          else if (/^athena-patch\b/i.test(h)) { verbe = 'Modifie'; cible = extraireCible(h, /^athena-patch\s*/i); icone = 'pencil'; }
+          else if (/^athena-run\b/i.test(h)) { verbe = 'Exécute'; cible = extraireCible(h, /^athena-run\s*/i); icone = 'play'; }
+          else if (/^athena-read\b/i.test(h)) { verbe = 'Lit'; cible = extraireCible(h, /^athena-read\s*/i); icone = 'file'; }
+          else if (/^athena-list\b/i.test(h)) { verbe = 'Liste'; cible = extraireCible(h, /^athena-list\s*/i) || '.'; icone = 'folder'; }
+          else if (/^athena-grep\b/i.test(h)) { verbe = 'Recherche'; cible = extraireCible(h, /^athena-grep\s*/i); icone = 'search'; }
+          else if (/^athena-exec\b/i.test(h)) { verbe = 'Shell'; cible = extraireCible(h, /^athena-exec\s*/i); icone = 'terminal'; }
+          else if (/^athena-browser\b/i.test(h)) { verbe = 'Navigateur'; cible = extraireCible(h, /^athena-browser\s*/i); icone = 'globe'; }
+          if (verbe) {
+            panneau.debutAction(b.id, verbe, cible, icone);
+            if (b.fini) panneau.finAction(b.id, true);
           }
-        } else if (reponse.trim()) {
-          panneau.definirActivite('Rédige la réponse…', false);
         }
       }
       const limite = dansBloc ? Math.max(0, debutBloc)
@@ -7565,13 +7705,13 @@ async function genererReponse(convo, opts) {
           bAssist = bulle('assistant', r.reponse, r.outil, { verification: r.verification, rag: r.rag });
           conteneurTour = bAssist;
         }
-        /* Conserve le panneau d’activité/réflexion (replié) en tête de la bulle finale. */
+        /* Conserve la ligne Réflexion et le Progress Tracker d’actions en tête de la bulle finale. */
+        const cibleTete = suiteBox || bAssist;
+        if (panneau && panneau.trackerEl && panneau.aActions && panneau.aActions()) {
+          if (!cibleTete.contains(panneau.trackerEl)) cibleTete.insertBefore(panneau.trackerEl, cibleTete.firstChild);
+        }
         if (panneau && panneau.el && (!panneau.aContenu || panneau.aContenu())) {
-          if (suiteBox) {
-            if (!suiteBox.contains(panneau.el)) suiteBox.insertBefore(panneau.el, suiteBox.firstChild);
-          } else {
-            bAssist.insertBefore(panneau.el, bAssist.firstChild);
-          }
+          if (!cibleTete.contains(panneau.el)) cibleTete.insertBefore(panneau.el, cibleTete.firstChild);
         }
         /* Mémorise le modèle réellement servi (utile en mode auto pour effort & contexte). */
         if (r && (r.model || r.modele)) {
