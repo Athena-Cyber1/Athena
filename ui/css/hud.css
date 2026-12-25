@@ -869,10 +869,6 @@
   background: transparent;
   color: #5e5e5e;
 }
-.md {
-  font-size: 0.96rem;
-  line-height: 1.55;
-}
 .composeur {
   padding: 10px 58px;
 }
@@ -1284,23 +1280,9 @@
 .row {
   max-width: var(--colonne);
 }
-.md {
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 1.2rem;
-  line-height: 1.68;
-}
 .row.user .bubble {
   font-size: 1rem;
   line-height: 1.55;
-}
-.md code {
-  /* v20261007 (dz) : fond SOMBRE et non plus rouge, texte #ea553c. */
-  border-color: var(--bord-code);
-  background: var(--fond-code-inline);
-  color: var(--texte-code-bloc);
-}
-.md pre a {
-  color: var(--lien-sombre);
 }
 .statut-ligne.ok .ico {
   color: #79d39b;
@@ -1789,12 +1771,6 @@
   scrollbar-width: thin;
   scrollbar-color: var(--bord-fort) transparent;
 }
-/* v20260926h : le bloc ```athena-exec n'est plus affiché (demande UI) —
-   l'exécution (auto) et le compte-rendu (trace) sont inchangés : le marqueur
-   reste dans le DOM pour autoExecBlocs. */
-.exec-bloc {
-  display: none;
-}
 /* v1.2 (audit UI) : mode manuel (executionAuto off, classe posée par
    appliquerPreferences) — le bloc reste visible pour le bouton Exécuter. */
 .exec-manuel .exec-bloc {
@@ -1951,66 +1927,6 @@ html[data-theme="light"] .nav-capture {
 .file-enregistrer:disabled {
   opacity: 0.55;
   cursor: default;
-}
-/* v20260926d (kimi) : tableaux pipe rendus en vrai <table>. */
-.md-table {
-  border-collapse: collapse;
-  margin: 8px 0;
-  font-size: 0.85rem;
-  max-width: 100%;
-}
-/* v20261007 (ew) : le defilement passe sur l'enveloppe. La regle
-   precedente faisait de la table un `display: block` — un hack qui casse le
-   calcul de colonnes et l'alignement `:`. */
-.md-table-outils {
-  display: flex;
-  gap: 6px;
-  margin: 0 0 6px;
-}
-.md-table-copier {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border: 1px solid var(--bord);
-  border-radius: var(--rayon-s);
-  background: transparent;
-  color: var(--texte-doux);
-  font-size: 0.68rem;
-  cursor: pointer;
-}
-.md-table-copier:hover {
-  border-color: var(--bord-fort);
-  color: var(--texte);
-}
-.md-table-copier .ico {
-  width: 12px;
-  height: 12px;
-}
-/* v20261007 (fd) : retour visuel de la copie, comme les autres boutons. */
-.md-table-copier.copie-ok {
-  color: var(--ok);
-}
-
-.md-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 8px 0;
-}
-.md-table th,
-.md-table td {
-  border: 1px solid var(--bord);
-  padding: clamp(5px, 0.6vw, 10px) clamp(6px, 0.8vw, 12px);
-  text-align: left;
-  white-space: normal;
-  word-break: break-word;
-}
-.md-table thead th {
-  background: var(--surface);
-  font-weight: 600;
-}
-.md-table tbody tr:nth-child(even) td {
-  background: #101010;
 }
 .setting-champ {
   width: 100%;
@@ -2178,11 +2094,6 @@ header.chat-tete {
   .hudf-poignee {
     display: none;
   }
-}
-/* ============ v20260926i (UI) : métriques demandées ============ */
-/* Inter dans TOUTE l'UI, y compris le markdown (fini le serif). */
-.md {
-  font-family: "Inter", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
 }
 @media (min-width: 721px) {
   /* v20260926j (cadrage) : colonne messages 768 px — 736 de contenu +
@@ -2424,20 +2335,6 @@ html[data-theme="light"] .btn-nouvelle:hover {
   color: #111111;
   border-color: transparent;
 }
-/* v20261007 (dz) : DEUX règles `html[data-theme="light"] .md pre`peaker redéfinissaient `color: #171717` — le texte sombre du bloc. Le fond, lui, venait d'être rendu sombre : il ne restait qu'un texte quasi noir SUR fond quasi noir, mesuré à 1.08:1. Invisible. */
-html[data-theme="light"] .code-lang,
-html[data-theme="light"] .row.bot .copier,
-html[data-theme="light"] .side-nav-item .ico {
-  color: var(--texte-doux);
-}
-html[data-theme="light"] .code-copier,
-html[data-theme="light"] .exec-sortie,
-html[data-theme="light"] .exec-sortie.err {
-  color: var(--texte);
-}
-html[data-theme="light"] .exec-sortie.err {
-  border-left-color: var(--texte-doux);
-}
 html[data-theme="light"] .btn-modele:hover,
 html[data-theme="light"] .bascule:hover,
 html[data-theme="light"] .btn-attacher:hover,
@@ -2467,9 +2364,6 @@ html[data-theme="light"] .side-utilitaires .compte-bouton:hover {
   color: #111111;
   border-color: transparent;
 }
-html[data-theme="light"] .code-copier {
-  color: #333333;
-}
 /* v20260926o : champ de recherche resté sombre en thème clair. */
 html[data-theme="light"] .recherche {
   background-color: #ffffff;
@@ -2484,9 +2378,6 @@ html[data-theme="light"] .btn-nouvelle > .ico {
 }
 html[data-theme="light"] .activity-group > summary .ico {
   color: var(--texte-doux);
-}
-html[data-theme="light"] .code-copier.copie-ok {
-  background: rgba(0, 0, 0, 0.08);
 }
 html[data-theme="light"] .side-bloc-titre,
 html[data-theme="light"] .activity-count,
@@ -2531,25 +2422,6 @@ html[data-theme="light"] .statut-ligne.ok .ico {
 html[data-theme="light"] .statut-ligne.doute .ico,
 html[data-theme="light"] .side-brand {
   color: var(--texte);
-}
-/* v20260926l : le code en BLOC garde son fond neutre + texte hérité (sinon
-   la règle inline ci-dessus, plus spécifique, le teintait en rouge). */
-html[data-theme="light"] .md pre code {
-  background: transparent;
-  border-color: transparent;
-  color: inherit;
-}
-html[data-theme="light"] .md code {
-  /* v20261007 (dz) : fond sombre conservé en thème clair — c'est un bloc de
-     code, pas un texte courant. Seul le texte change, pour rester lisible.
-     L'ancien fond #f6e9e4 avec #9c2b1e faisait un aplat rouge très clair dans
-     une bulle claire : l'inverse du but recherché. */
-  border-color: var(--bord-code);
-  background: var(--fond-code-inline);
-  color: var(--texte-code-bloc);
-}
-html[data-theme="light"] .md pre a {
-  color: var(--lien-clair);
 }
 html[data-theme="light"] .message-actions button:hover {
   background: #e2e2e2;
@@ -2603,16 +2475,6 @@ html[data-theme="light"] .hudf-editer {
   white-space: pre;
   overflow-wrap: normal;
 }
-html[data-theme="light"] .md-table thead th {
-  background: #ececec;
-}
-html[data-theme="light"] .md-table tbody tr:nth-child(even) td {
-  background: #f4f4f4;
-}
-html[data-theme="light"] .md-table th,
-html[data-theme="light"] .md-table td {
-  border-color: var(--bord-fort);
-}
 html[data-theme="light"] .hud-fichier {
   background: #ffffff;
 }
@@ -2654,9 +2516,6 @@ html[data-theme="light"] .file-statut,
 html[data-theme="light"] .file-taille,
 html[data-theme="light"] .hudf-taille {
   color: var(--texte-doux);
-}
-html[data-theme="light"] .code-lang {
-  color: #666666;
 }
 /* Choix du thème (onglet Apparence) : segmenté Sombre/Clair. */
 .theme-choix {

@@ -324,31 +324,10 @@
 .plan-liste li.fait::marker {
   color: var(--primaire);
 }
-/* bloc ```athena-plan rendu dans la conversation : état publié par le
-   modèle, jamais exécuté — traité comme une note, pas comme du code. */
-.md pre.plan-bloc {
-  border-left: 3px solid var(--primaire);
-  font-size: 0.8rem;
-  /* v20261007 (ea) : le texte du plan passe en blanc par jeton. Il héritait de
-     `.md pre`, donc de `--texte-code-bloc` (#ea553c) : le plan — un état
-     publié, pas du code — s'affichait en rouge. Un plan écrit par le modèle
-     mérite d'être lu, pas d'être coloration syntaxique. */
-  color: var(--texte-plan-bloc);
-  /* v20261007 (ew) : le plan est un etat publie, pas du code — il sort de la
-     police monospace. Et `.code-lang` ne prend plus `--primaire` : cette
-     variable est un ACCENT qui s inverse avec le theme, et la poser sur un fond
-     de code est un pari qui depend du fond. Le libelle prend la couleur du
-     texte du plan, attenuee. */
-  font-family: var(--police-ui);
-}
 /* v20261007 (ea) : le plan n'est plus une carte. Même règle que le composeur et
    l'en-tête : pas de fond, la bordure et le liseré gauche suffisent à le
    délimiter. */
 .hud-plan {
-}
-.md pre.plan-bloc .code-lang {
-  color: var(--texte-plan-bloc);
-  opacity: 0.7;
 }
 /* ============================================================================
    v20261007 (eg) — ZONE DE CONVERSATION : RÈGLE FINALE, EN DERNIER
@@ -1164,44 +1143,6 @@ html[data-theme="dark"] .composeur-modele {
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* La sortie est un `<pre>` à l'intérieur de `.md` : `.md pre` a une
-   SPÉCIFICITÉ plus grande (0,1,1) que `.action-sortie` (0,1,0), et sa couleur
-   — le corail réservé au modèle, posé en `ef` — écrasait `--texte`.
-   Mesure : sortie « Réussi » en `rgb(200,30,30)` en clair et `rgb(234,85,60)`
-   en sombre. Le sélecteur est donc qualifié `.md .action-sortie` (0,2,0).
-   Même raison pour le fond : `.md pre` porte aussi le fond du bloc de code. */
-.md .action-sortie {
-  color: var(--texte);
-  background: var(--fond-code-bloc);
-}
-.md .action.etat-echec .action-sortie,
-.md .action-sortie.est-err {
-  color: var(--danger-texte);
-  background: var(--fond-code-bloc);
-}
-html[data-theme="light"] .md .action-sortie,
-html[data-theme="dark"] .md .action-sortie {
-  color: var(--texte);
-}
-html[data-theme="light"] .md .action.etat-echec .action-sortie {
-  color: var(--danger-texte);
-}
-/* En thème SOMBRE, `--danger-texte` vaut `#f1f1f1` — IDENTIQUE à `--texte`
-   (17,21:1 sur le fond des blocs). L'erreur n'avait donc aucun signal : elle
-   s'affichait comme une sortie réussie.
-   Le fichier déclare DEUX blocs `:root` qui se disputent les mêmes jetons, et
-   le second écrase `--danger-texte`. Plutôt que de restructurer tout le
-   fichier pour ça, la valeur d'état est écrite ici, une fois, par thème. */
-html[data-theme="dark"] .md .action.etat-echec .action-sortie {
-  color: var(--lien-sombre);
-}
-
-/* L'erreur est signalée par le TEXTE, pas par un aplat : le fond reste celui de
-   la sortie normale, seule la couleur du texte change. */
-.action.etat-echec .action-sortie,
-.action-sortie.est-err {
-  color: var(--danger-texte);
-}
 /* Le marqueur de troncature reste discret : une ligne, pas un bandeau. */
 .action-tronquee {
   display: block;
@@ -1241,22 +1182,6 @@ html[data-theme="dark"] .chat-tete {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border-bottom: 0;
-}
-
-/* 4. BLOCS DE CODE ET FICHIERS : MÊME LANGAGE.
-   `.md pre` gardait `border-radius: 11px` et `font-size: 0.84rem` en dur, et
-   un padding haut de 32px écrit à la main pour la barre de langue.
-   Tout passe par les jetons : rayon, bordure, et un padding fluide borné par
-   la hauteur réelle de la barre (28 à 34px). */
-.md pre {
-  border-radius: var(--rayon-s);
-  border: 1px solid var(--bord-code);
-  padding: clamp(28px, 4.2vh, 34px) clamp(12px, 1.4vw, 16px) 13px;
-  font-family: var(--mono);
-}
-.md pre code {
-  font-size: clamp(0.8rem, 0.76rem + 0.2vw, 0.9rem);
-  font-family: var(--mono);
 }
 
 /* `.file-bloc` : même surface, même rayon et même bordure que les blocs de
