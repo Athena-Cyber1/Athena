@@ -2115,21 +2115,83 @@ function creerLigneChamp(cle, titre, description, placeholder) {
    Séparé de `preferences` pour une raison précise : `preferences` est
    ré-affichée telle quelle dans les réglages et exportée. Un secret rangé là
    finirait affiché en clair. Ici on ne montre que les 4 derniers caractères. */
-const CLE_CLES_API = 'cles-api';
+const CLE_CLES_API = 'athena_api_keys';
+const FOURNISSEURS_CLES = [
+  { id: 'nvidia', label: 'NVIDIA NIM', placeholder: 'nvapi-…' },
+  { id: 'openrouter', label: 'OpenRouter', placeholder: 'sk-or-v1-…' },
+  { id: 'groq', label: 'Groq', placeholder: 'gsk_…' },
+  { id: 'openai', label: 'OpenAI', placeholder: 'sk-…' },
+  { id: 'deepseek', label: 'DeepSeek', placeholder: 'sk-…' },
+  { id: 'mistral', label: 'Mistral', placeholder: '…' },
+  { id: 'together', label: 'Together', placeholder: '…' },
+  { id: 'gemini', label: 'Google Gemini', placeholder: 'AIza…' },
+  { id: 'zai', label: 'Z.AI (GLM)', placeholder: '…' },
+  { id: 'cerebras', label: 'Cerebras', placeholder: 'csk-…' },
+  { id: 'nebius', label: 'Nebius', placeholder: '…' },
+  { id: 'xai', label: 'xAI (Grok)', placeholder: 'xai-…' },
+];
+function normaliserFournisseurCle(nom, valeur) {
+  const v = String(valeur || '').trim();
+  const n = String(nom || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (FOURNISSEURS_CLES.some((f) => f.id === n)) return n;
+  if (n.includes('nvidia') || n.includes('nim') || /^nvapi-/i.test(v)) return 'nvidia';
+  if (n.includes('openrouter') || /^sk-or-/i.test(v)) return 'openrouter';
+  if (n.includes('groq') || /^gsk_/i.test(v)) return 'groq';
+  if (n.includes('gemini') || n.includes('google') || /^AIza/.test(v)) return 'gemini';
+  if (n.includes('xai') || n.includes('grok') || /^xai-/i.test(v)) return 'xai';
+  if (n.includes('cerebras') || /^csk-/i.test(v)) return 'cerebras';
+  if (n.includes('deepseek')) return 'deepseek';
+  if (n.includes('mistral')) return 'mistral';
+  if (n.includes('together')) return 'together';
+  if (n.includes('nebius')) return 'nebius';
+  if (n.includes('zai') || n.includes('glm') || n.includes('zhipu')) return 'zai';
+  if (n.includes('openai') || /^sk-/i.test(v)) return 'openai';
+  return n || 'nvidia';
+}
 function chargerClesApi() {
+  const map = {};
   try {
+    /* Migration douce depuis l’ancien magasin cles-api vers athena_api_keys */
+    const legacy = localStorage.getItem('cles-api');
+    if (legacy) {
+      const arr = JSON.parse(legacy);
+      if (Array.isArray(arr)) {
+        arr.forEach((c) => {
+          if (c && typeof c.cle === 'string' && c.cle.trim()) {
+            const prov = normaliserFournisseurCle(c.nom, c.cle);
+            map[prov] = c.cle.trim();
+          }
+        });
+      }
+      localStorage.removeItem('cles-api');
+    }
     const brut = localStorage.getItem(CLE_CLES_API);
-    const lu = brut ? JSON.parse(brut) : [];
-    if (!Array.isArray(lu)) return [];
-    return lu.filter((c) => c && typeof c.cle === 'string' && c.cle)
-      .map((c) => ({ nom: String(c.nom || 'sans nom'), cle: c.cle }));
-  } catch {
-    return [];
-  }
+    const obj = brut ? JSON.parse(brut) : {};
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === 'string' && v.trim()) map[k.toLowerCase()] = v.trim();
+      }
+    }
+    if (legacy && Object.keys(map).length) {
+      localStorage.setItem(CLE_CLES_API, JSON.stringify(map));
+    }
+  } catch {}
+  return Object.entries(map).map(([nom, cle]) => ({ nom, cle }));
 }
 function enregistrerClesApi(cles) {
-  try { localStorage.setItem(CLE_CLES_API, JSON.stringify(cles)); return true; }
-  catch { return false; }
+  try {
+    const obj = {};
+    (Array.isArray(cles) ? cles : []).forEach((c) => {
+      if (c && typeof c.cle === 'string' && c.cle.trim()) {
+        const prov = normaliserFournisseurCle(c.nom, c.cle);
+        obj[prov] = c.cle.trim();
+      }
+    });
+    localStorage.setItem(CLE_CLES_API, JSON.stringify(obj));
+    /* Efface les pauses fournisseur pour débloquer immédiatement les modèles */
+    try { localStorage.removeItem('athena_pauses_fournisseurs'); } catch {}
+    return true;
+  } catch { return false; }
 }
 
 function afficherParametres(ongletActif = 'Apparence') {
@@ -2233,70 +2295,108 @@ function afficherParametres(ongletActif = 'Apparence') {
          D'où le magasin séparé `cles-api`, en localStorage comme le reste.
          On ne montre JAMAIS la clé en clair : champ mot de passe, et seule la
          fin est lisible pour qu'on puisse distinguer deux saisies. */
-      description.textContent = 'Une clé par fournisseur. Elles restent sur cet appareil et ne sont jamais renvoyées ailleurs que vers le fournisseur concerné.';
-      const magasin = chargerClesApi();
-      const lister = () => {
-        const cles = chargerClesApi();
-        if (!cles.length) return 'Aucune clé enregistrée.';
-        return cles.map((c) => '• ' + c.nom + ' — ' + c.cle.slice(-4).padStart(4, '·')).join('\n');
-      };
-      const apercu = document.createElement('pre');
-      apercu.className = 'cles-apercu';
-      apercu.textContent = lister();
-      const nomChamp = document.createElement('input');
-      nomChamp.type = 'text';
-      nomChamp.className = 'setting-champ';
-      nomChamp.placeholder = 'Nom (OpenRouter, Ollama, NVIDIA…)';
-      nomChamp.setAttribute('aria-label', 'Nom du fournisseur');
+      description.textContent = 'Une clé par fournisseur (stockée localement dans athena_api_keys).';
+      const listeBox = document.createElement('div');
+      listeBox.className = 'bui-keys-list';
+      const selectProv = document.createElement('select');
+      selectProv.className = 'setting-champ';
+      selectProv.setAttribute('aria-label', 'Fournisseur API');
+      FOURNISSEURS_CLES.forEach((f) => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = f.label;
+        selectProv.appendChild(opt);
+      });
       const cleChamp = document.createElement('input');
-      /* type=password : une clé affichée en clair dans un panneau que l'on
-         ouvre devant quelqu'un est une fuite. */
       cleChamp.type = 'password';
       cleChamp.className = 'setting-champ';
-      cleChamp.placeholder = 'sk-…';
+      cleChamp.placeholder = FOURNISSEURS_CLES[0].placeholder;
       cleChamp.autocomplete = 'off';
       cleChamp.setAttribute('aria-label', 'Clé API');
       cleChamp.spellcheck = false;
+      selectProv.addEventListener('change', () => {
+        const f = FOURNISSEURS_CLES.find((x) => x.id === selectProv.value);
+        if (f) cleChamp.placeholder = f.placeholder;
+      });
+      cleChamp.addEventListener('input', () => {
+        const v = cleChamp.value.trim();
+        if (/^nvapi-/i.test(v)) selectProv.value = 'nvidia';
+        else if (/^sk-or-/i.test(v)) selectProv.value = 'openrouter';
+        else if (/^gsk_/i.test(v)) selectProv.value = 'groq';
+        else if (/^AIza/.test(v)) selectProv.value = 'gemini';
+        else if (/^xai-/i.test(v)) selectProv.value = 'xai';
+        else if (/^csk-/i.test(v)) selectProv.value = 'cerebras';
+      });
       const ajouter = document.createElement('button');
       ajouter.type = 'button';
-      ajouter.className = 'settings-tab';
-      ajouter.textContent = 'Ajouter cette clé';
+      ajouter.className = 'ui-button';
+      ajouter.dataset.variant = 'primary';
+      ajouter.dataset.size = 'sm';
+      ajouter.textContent = 'Enregistrer la clé';
       const message = document.createElement('p');
       message.className = 'cles-message';
+      const rendreListeCles = () => {
+        listeBox.replaceChildren();
+        const cles = chargerClesApi();
+        if (!cles.length) {
+          const vide = document.createElement('div');
+          vide.className = 'bui-key-item';
+          vide.textContent = 'Aucune clé enregistrée.';
+          listeBox.appendChild(vide);
+          return;
+        }
+        cles.forEach((c) => {
+          const item = document.createElement('div');
+          item.className = 'bui-key-item';
+          const meta = document.createElement('div');
+          meta.className = 'bui-key-meta';
+          const badge = document.createElement('span');
+          badge.className = 'bui-key-provider';
+          badge.textContent = c.nom;
+          const mask = document.createElement('span');
+          mask.className = 'bui-key-mask';
+          mask.textContent = '••••' + c.cle.slice(-4);
+          meta.append(badge, mask);
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'bui-key-del';
+          del.title = 'Supprimer la clé ' + c.nom;
+          del.setAttribute('aria-label', 'Supprimer la clé ' + c.nom);
+          del.appendChild(icoSvg('x'));
+          del.addEventListener('click', () => {
+            const reste = chargerClesApi().filter((x) => x.nom !== c.nom);
+            enregistrerClesApi(reste);
+            rendreListeCles();
+            message.textContent = 'Clé ' + c.nom + ' supprimée.';
+            if (typeof chargerModelesHud === 'function') chargerModelesHud(true);
+          });
+          item.append(meta, del);
+          listeBox.appendChild(item);
+        });
+      };
       ajouter.addEventListener('click', () => {
-        const nom = nomChamp.value.trim();
         const valeur = cleChamp.value.trim();
         if (!valeur) { message.textContent = 'La clé est vide.'; return; }
+        const prov = normaliserFournisseurCle(selectProv.value, valeur);
         const cles = chargerClesApi();
-        const deja = cles.findIndex((c) => (c.nom || '').toLowerCase() === nom.toLowerCase());
-        if (deja >= 0) cles[deja] = { nom: nom || 'sans nom', cle: valeur };
-        else cles.push({ nom: nom || 'sans nom', cle: valeur });
+        const deja = cles.findIndex((c) => c.nom === prov);
+        if (deja >= 0) cles[deja] = { nom: prov, cle: valeur };
+        else cles.push({ nom: prov, cle: valeur });
         enregistrerClesApi(cles);
-        apercu.textContent = lister();
-        nomChamp.value = '';
+        rendreListeCles();
         cleChamp.value = '';
-        message.textContent = deja >= 0 ? 'Clé mise à jour.' : 'Clé enregistrée.';
+        message.textContent = 'Clé ' + prov + ' active — modèles mis à jour.';
+        if (typeof chargerModelesHud === 'function') chargerModelesHud(true);
       });
+      rendreListeCles();
       contenu.append(
-        creerLigneOption('Fournisseur', 'Le nom sert seulement d\'étiquette.', nomChamp),
-        creerLigneOption('Clé API', 'Champ masqué : seule la fin est affichée dans la liste.', cleChamp),
+        creerLigneOption('Fournisseur', 'Détecté automatiquement selon le préfixe de la clé.', selectProv),
+        creerLigneOption('Clé API', 'Enregistrée localement pour débloquer les modèles du fournisseur.', cleChamp),
       );
       const actions = document.createElement('div');
       actions.className = 'cles-actions';
       actions.append(ajouter);
-      contenu.append(actions, apercu, message);
-      if (magasin.length) {
-        const toutEffacer = document.createElement('button');
-        toutEffacer.type = 'button';
-        toutEffacer.className = 'settings-tab';
-        toutEffacer.textContent = 'Effacer toutes les clés';
-        toutEffacer.addEventListener('click', () => {
-          enregistrerClesApi([]);
-          apercu.textContent = lister();
-          message.textContent = 'Toutes les clés ont été effacées.';
-        });
-        contenu.append(toutEffacer);
-      }
+      contenu.append(actions, message, listeBox);
     } else if (nom === 'Discussion') {
       description.textContent = 'Choisissez le comportement de vos échanges.';
       contenu.append(
@@ -3114,6 +3214,7 @@ function creerBlocCode(langage, code) {
   /* UI minimaliste 1-ligne (style screen) pour les blocs outils :
      label doux + 1re ligne monospace tronquée + statut + chevron ▸ ; clic déplie. */
   const langBas = (langage || '').toLowerCase();
+  const LANGS_SHELL = new Set(['bash', 'sh', 'shell', 'zsh', 'powershell', 'ps1', 'cmd', 'console', 'terminal']);
   const labelsOutils = {
     'athena-exec': 'Shell',
     'athena-read': 'Lecture',
@@ -3130,16 +3231,19 @@ function creerBlocCode(langage, code) {
     'athena-run': 'play',
     'athena-browser': 'globe',
   };
-  if (labelsOutils[langBas]) {
-    const estTerm = langBas === 'athena-exec' || langBas === 'athena-run';
+  const estShellCode = LANGS_SHELL.has(langBas);
+  if (labelsOutils[langBas] || estShellCode) {
+    const estTerm = langBas === 'athena-exec' || langBas === 'athena-run' || estShellCode;
     pre.classList.add('outil-ligne');
-    if (estTerm) pre.classList.add('sh-term');
+    if (estTerm) {
+      pre.classList.add('sh-term', 'deplie');
+    }
     const icoOutil = document.createElement('span');
     icoOutil.className = 'outil-ico';
     icoOutil.appendChild(icoSvg(icosOutils[langBas] || 'terminal'));
     if (estTerm) {
       etiquette.className = 'code-lang sh-term__verb';
-      etiquette.textContent = langBas === 'athena-run' ? 'Exécution' : 'Commande';
+      etiquette.textContent = langBas === 'athena-run' ? 'Exécution' : (estShellCode ? ('Terminal · ' + langBas) : 'Terminal');
     } else {
       etiquette.textContent = labelsOutils[langBas];
     }
@@ -6008,37 +6112,38 @@ function texteEtape(et) {
 /* v20260926g : construireListeEtapes/estEtapeDoute supprimées — la frise
    d'événements (console de logs) est remplacée par le composant agrégé. */
 function detailsRaisonnementDepuisEtapes(etapes) {
-  /* v20260926g-revue : agrégat vide = pas de composant (panneau
-     summary-seul = zone morte cliquable). */
-  const agg0 = agregerRaisonnement(etapes);
-  if (!agg0.texte && !agg0.transitions.length) return null;
+  const agg = agregerRaisonnement(etapes);
+  if (!agg.texte && !agg.transitions.length) return null;
   const det = document.createElement('details');
-  det.className = 'raisonnement';
+  det.className = 'activite-live sh-reasoning';
   const sum = document.createElement('summary');
+  sum.className = 'activite-tete ui-tl';
+  const doneIco = document.createElement('span');
+  doneIco.className = 'ui-tl__done-ico';
+  doneIco.appendChild(icoSvg('brain'));
   const titre = document.createElement('span');
-  titre.className = 'raisonnement-titre';
+  titre.className = 'activite-titre';
   titre.textContent = 'Réflexion';
   const chev = document.createElement('span');
-  chev.className = 'chev';
+  chev.className = 'sh-reasoning-chev';
   chev.appendChild(icoSvg('chevron'));
-  sum.appendChild(titre);
-  sum.appendChild(chev);
+  sum.append(doneIco, titre, chev);
   det.appendChild(sum);
-  /* v20260926g : restitue le composant agrégé (statut + texte continu),
-     y compris depuis les sauvegardes historiques en tranches. */
-  const agg = agregerRaisonnement(etapes);
+  const corps = document.createElement('div');
+  corps.className = 'activite-corps';
   if (agg.transitions.length) {
     const statut = document.createElement('div');
     statut.className = 'raisonnement-phases';
     statut.textContent = agg.transitions.join(' · ');
-    det.appendChild(statut);
+    corps.appendChild(statut);
   }
   if (agg.texte) {
-    const p = document.createElement('div');
-    p.className = 'raisonnement-texte';
-    p.textContent = agg.texte;
-    det.appendChild(p);
+    const pre = document.createElement('pre');
+    pre.className = 'pensee-vive';
+    pre.textContent = agg.texte;
+    corps.appendChild(pre);
   }
+  det.appendChild(corps);
   return det;
 }
 /* v20261007 (ev) : le panneau de raisonnement est le DERNIER nœud de son
@@ -6065,7 +6170,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   let chrono = null;
 
   const details = document.createElement('details');
-  details.className = 'activite-live en-cours';
+  details.className = 'activite-live sh-reasoning en-cours';
   details.open = false;
 
   const summary = document.createElement('summary');
@@ -7405,11 +7510,10 @@ function bulle(role, contenu, outil, meta, options) {
       rb.textContent = 'base de connaissances locale';
       b.appendChild(rb);
     }
-    /* v20261007 (ex) : le raisonnement n'est PLUS AFFICHE. Il occupait une
-       ligne par tour (« Raisonnement · N étapes · N s ») et sa seule fonction
-       remaining était de rappeler qu'un calcul avait eu lieu. Les etapes
-       restent COLLECTEES et EXPORTEES (l'export Markdown les contient
-       toujours) : ce qui disparait, c'est l'affichage. */
+    if (role === 'assistant' && meta.raisonnement) {
+      const detRefl = detailsRaisonnementDepuisEtapes(meta.raisonnement);
+      if (detRefl) b.insertBefore(detRefl, b.firstChild);
+    }
   }
   row.appendChild(b);
   if (!options || options.actions !== false) {
@@ -7773,14 +7877,7 @@ async function genererReponse(convo, opts) {
   } else {
     think = bulle('assistant', '', null, null, { actions: false });
   }
-  /* v20260926e (kimi) : indicateur animé « le modèle réfléchit » — visible
-     même panneau replié/désactivé ; retiré avec la rangée au rendu final. */
-  const indicateur = document.createElement('span');
-  indicateur.className = 'thinking';
-  indicateur.setAttribute('role', 'status');
-  indicateur.setAttribute('aria-label', 'Le modèle réfléchit');
-  indicateur.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
-  think.appendChild(indicateur);
+  /* AffectUI Thinking Loader (8-ray spinner) + shadcn Reasoning gère l’état d’attente */
   /* v7.1 : panneau « raisonnement en direct » (canal de progression NDJSON) */
   const panneau = preferences.raisonnementVisible !== false
     ? creerPanneauRaisonnement(think, vueOuverte) : null;
@@ -7965,7 +8062,7 @@ async function genererReponse(convo, opts) {
           bAssist = suiteDe;
           conteneurTour = suiteBox;
         } else {
-          bAssist = bulle('assistant', r.reponse, r.outil, { verification: r.verification, rag: r.rag });
+          bAssist = bulle('assistant', r.reponse, r.outil, { verification: r.verification, rag: r.rag, raisonnement: (!(panneau && panneau.aContenu && panneau.aContenu()) && etapesRaisonnement.length) ? etapesRaisonnement : null });
           conteneurTour = bAssist;
         }
         /* Conserve la ligne Réflexion et le Progress Tracker d’actions en tête de la bulle finale. */
@@ -9594,9 +9691,6 @@ function rendreHud(modeles, dispo) {
 
   const actions = document.createElement('div');
   actions.className = 'hud-actions';
-  const note = document.createElement('span');
-  note.className = 'hud-note';
-  note.textContent = 'Si le modèle choisi échoue : erreur honnête, sans relais.';
   const rafraichir = document.createElement('button');
   rafraichir.type = 'button';
   rafraichir.className = 'hud-rafraichir';
@@ -9609,7 +9703,7 @@ function rendreHud(modeles, dispo) {
     rafraichir.disabled = false;
     rafraichir.replaceChildren(icoSvg('refresh'), document.createTextNode(' Rafraîchir'));
   });
-  actions.append(note, rafraichir);
+  actions.append(rafraichir);
   panneau.appendChild(actions);
 }
 
@@ -10180,18 +10274,12 @@ function hnavMajOutilsWeb() {
   const suiv = document.getElementById('navigateur-suivant');
   const rech = document.getElementById('navigateur-recharger');
   const sess = document.getElementById('navigateur-session');
-  const btnChat = document.getElementById('navigateur-vers-chat');
   const btnExt = document.getElementById('navigateur-externe');
-  const mLect = document.getElementById('navigateur-mode-lecteur');
-  const mCadr = document.getElementById('navigateur-mode-cadre');
   if (prec) prec.disabled = actifAgent ? false : !(hnavWebIdx > 0);
   if (suiv) suiv.disabled = actifAgent ? false : !(hnavWebIdx >= 0 && hnavWebIdx < hnavWebHist.length - 1);
   if (rech) rech.disabled = actifAgent ? false : !hnavWebActif;
   if (sess) sess.disabled = !(actifAgent || hnavWebActif);
-  if (btnChat) btnChat.hidden = !(hnavWebActif && hnavWebTexte);
   if (btnExt) btnExt.hidden = !(hnavWebUrl && /^https?:/i.test(hnavWebUrl));
-  if (mLect) mLect.classList.toggle('actif', hnavWebMode === 'lecteur');
-  if (mCadr) mCadr.classList.toggle('actif', hnavWebMode === 'cadre');
 }
 
 function hnavRendreMarkdownLecteur(md, baseUrl) {
@@ -10264,8 +10352,8 @@ function hnavRendreAccueilWeb(panneau) {
   const desc = document.createElement('p');
   desc.className = 'hnav-accueil-desc';
   desc.textContent = hnavEtat === 'pret'
-    ? hnavNomMoteur() + ' connecté — saisis une URL ou clique un accès rapide.'
-    : 'Mode Web intégré actif (Lecteur + Cadre). Saisis une URL, une recherche ou prévisualise un fichier HTML.';
+    ? hnavNomMoteur() + ' connecté.'
+    : 'Connecte un serveur Firefox (KasmVNC / agent local) ou ouvre un aperçu HTML.';
   const grid = document.createElement('div');
   grid.className = 'hnav-raccourcis';
   const raccourcis = [
@@ -10332,7 +10420,7 @@ function ouvrirHtmlDansNavigateur(nom, contenu) {
   hnavWebIdx = hnavWebHist.length - 1;
   const champ = document.getElementById('navigateur-url');
   if (champ) champ.value = hnavWebUrl;
-  hnavInfo('Aperçu local : ' + hnavWebTitre, false);
+  hnavInfo('', false);
   hnavAfficherWebCourant();
 }
 
@@ -10351,15 +10439,16 @@ async function hnavAfficherWebCourant() {
     panneau.appendChild(iframe);
     return;
   }
-  if (hnavWebMode === 'cadre') {
+  const estStreamLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\b/i.test(hnavWebUrl);
+  if (estStreamLocal || hnavWebMode === 'cadre') {
     panneau.replaceChildren();
     const iframe = document.createElement('iframe');
     iframe.className = 'hnav-iframe';
-    iframe.title = hnavWebUrl || 'Page web';
-    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
+    iframe.title = hnavWebUrl || 'Navigateur';
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock');
     iframe.src = hnavWebUrl;
     panneau.appendChild(iframe);
-    hnavInfo('Mode Cadre — si le site bloque l’intégration, bascule sur Lecteur.', false);
+    hnavInfo('', false);
     return;
   }
   /* Mode Lecteur : extraction propre via r.jina.ai (fonctionne sur presque tous les sites) */
@@ -11383,9 +11472,6 @@ function ouvrirHudNavigateur(depuisSidebar) {
   const recharger = document.getElementById('navigateur-recharger');
   const session = document.getElementById('navigateur-session');
   const adresse = document.getElementById('navigateur-url');
-  const btnModeLecteur = document.getElementById('navigateur-mode-lecteur');
-  const btnModeCadre = document.getElementById('navigateur-mode-cadre');
-  const btnVersChat = document.getElementById('navigateur-vers-chat');
   const btnExterne = document.getElementById('navigateur-externe');
   if (!bouton || !panneau || !corps) return;
   majBadgeNavigateur();
@@ -11448,31 +11534,9 @@ function ouvrirHudNavigateur(depuisSidebar) {
     }
     hnavGeste('fermer');
   });
-  if (btnModeLecteur) btnModeLecteur.addEventListener('click', (e) => {
-    e.stopPropagation();
-    hnavWebMode = 'lecteur';
-    if (hnavWebHtml != null) hnavWebHtml = null;
-    hnavMajOutilsWeb();
-    if (hnavWebActif && hnavWebUrl) hnavAfficherWebCourant();
-  });
-  if (btnModeCadre) btnModeCadre.addEventListener('click', (e) => {
-    e.stopPropagation();
-    hnavWebMode = 'cadre';
-    hnavMajOutilsWeb();
-    if (hnavWebActif && hnavWebUrl) hnavAfficherWebCourant();
-  });
   if (btnExterne) btnExterne.addEventListener('click', (e) => {
     e.stopPropagation();
     if (hnavWebUrl && /^https?:/i.test(hnavWebUrl)) window.open(hnavWebUrl, '_blank', 'noopener,noreferrer');
-  });
-  if (btnVersChat) btnVersChat.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (!hnavWebTexte || !saisieEl) return;
-    const prefix = saisieEl.value ? saisieEl.value + '\n\n' : '';
-    saisieEl.value = prefix + 'Contenu de ' + hnavWebUrl + ' :\n' + hnavWebTexte.slice(0, 3000);
-    ajusterSaisie();
-    saisieEl.focus();
-    hnavInfo('Extrait ajouté dans la zone de saisie.', false);
   });
   if (adresse) {
     /* v1.5 : l'intention est NÉE de la saisie — le démarrage de Firefox se

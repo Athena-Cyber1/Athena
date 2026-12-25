@@ -3299,32 +3299,39 @@ dl.hud-contexte-lignes dd {
   overflow: hidden;
   transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
 }
-.md pre.sh-term.deplie,
-.md pre.sh-term.en-cours {
-  border-color: var(--bord-fort);
-  background: var(--fond-code-bloc);
+/* ---- 1. shadcn AI Elements Terminal (.sh-term) --------------------------- */
+.md pre.sh-term {
   margin: 10px 0;
+  border-radius: 10px;
+  border: 1px solid var(--bord-fort);
+  background: var(--fond-code-bloc);
+  overflow: hidden;
+  box-shadow: var(--ombre-douce);
+  transition: border-color 150ms var(--ease);
+}
+.md pre.sh-term.en-cours {
+  border-color: color-mix(in srgb, var(--texte) 28%, var(--bord-fort));
+}
+.md pre.sh-term.err {
+  border-color: color-mix(in srgb, var(--danger-texte) 40%, var(--bord-fort));
 }
 .md pre.sh-term > .code-tete {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 4px;
-  background: transparent;
-  border-bottom: none;
-  cursor: pointer;
-}
-.md pre.sh-term.deplie > .code-tete,
-.md pre.sh-term.en-cours > .code-tete {
   padding: 8px 12px;
   background: var(--carte);
   border-bottom: 1px solid var(--bord);
+  cursor: pointer;
+}
+.md pre.sh-term:not(.deplie):not(.en-cours) > .code-tete {
+  border-bottom: none;
 }
 .md pre.sh-term .sh-term__verb {
   font-family: var(--police);
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--texte-doux);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--texte);
   flex: 0 0 auto;
 }
 .md pre.sh-term.en-cours .sh-term__verb { color: var(--texte); }
@@ -3336,12 +3343,13 @@ dl.hud-contexte-lignes dd {
   padding: 2px 7px;
   border-radius: 6px;
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
   background: var(--carte-doux);
   color: var(--texte-doux);
   flex: 0 0 auto;
 }
+.md pre.sh-term .sh-term__badge:empty { display: none; }
 .md pre.sh-term .sh-term__badge.ok {
   background: color-mix(in srgb, var(--ok) 14%, transparent);
   color: var(--ok);
@@ -3349,6 +3357,13 @@ dl.hud-contexte-lignes dd {
 .md pre.sh-term .sh-term__badge.err {
   background: var(--danger-fond);
   color: var(--danger-texte);
+}
+.md pre.sh-term .sh-term__badge.en-cours .ico,
+.md pre.sh-term.en-cours .outil-ico .ico {
+  animation: athenaSpin 900ms linear infinite;
+}
+@keyframes athenaSpin {
+  to { transform: rotate(360deg); }
 }
 .md pre.sh-term .sh-term__badge .ico { width: 12px; height: 12px; }
 .md pre.sh-term:not(.deplie):not(.en-cours) > code,
@@ -3358,13 +3373,13 @@ dl.hud-contexte-lignes dd {
 .md pre.sh-term.deplie > code,
 .md pre.sh-term.en-cours > code {
   display: block;
-  padding: 10px 14px 6px;
+  padding: 11px 14px;
   margin: 0;
   font-family: var(--mono);
   font-size: 0.8rem;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--texte);
-  background: transparent;
+  background: var(--fond-code-bloc);
   overflow-x: auto;
 }
 .md pre.sh-term.deplie > code::before,
@@ -3375,9 +3390,9 @@ dl.hud-contexte-lignes dd {
 }
 .md pre.sh-term > .exec-sortie {
   margin: 0;
-  padding: 6px 14px 12px;
+  padding: 8px 14px 12px;
   border-top: 1px dashed var(--bord);
-  max-height: 280px;
+  max-height: 300px;
   overflow: auto;
   font-family: var(--mono);
   font-size: 0.78rem;
@@ -3385,9 +3400,13 @@ dl.hud-contexte-lignes dd {
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--texte-doux);
-  background: transparent;
+  background: var(--fond-code-bloc);
 }
 .md pre.sh-term > .exec-sortie.err { color: var(--danger-texte); }
+.md pre.sh-term > .code-tete .code-actions {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
 
 /* ---- 2. MagicUI File Tree (.mui-tree) ------------------------------------ */
 .mui-tree {
@@ -3548,8 +3567,20 @@ dl.hud-contexte-lignes dd {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px 8px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--bord) 75%, transparent);
+  padding: 4px 10px 9px 12px;
+  border-top: none;
+}
+.composeur-carte .btn-envoyer {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+.composeur-carte .btn-envoyer .ico {
+  width: 14px;
+  height: 14px;
 }
 .composeur-carte .composeur-barre-gauche {
   display: flex;
@@ -3696,42 +3727,17 @@ dl.hud-contexte-lignes dd {
 .hnav-barre-outils {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
-.hnav-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--carte);
-  border: 1px solid var(--bord);
-}
-.hnav-mode-btn {
-  height: 24px;
-  padding: 0 9px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--texte-muet);
-  font-size: 0.74rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.hnav-mode-btn:hover { color: var(--texte); }
-.hnav-mode-btn.actif {
-  background: var(--carte-survol);
-  color: var(--texte);
-}
 .hnav-url-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 7px;
   padding: 0 10px;
-  height: 34px;
-  border-radius: 9px;
+  height: 30px;
+  border-radius: 8px;
   border: 1px solid var(--bord-fort);
   background: var(--carte);
   color: var(--texte-muet);
@@ -4083,6 +4089,77 @@ dl.hud-contexte-lignes dd {
   margin: 0;
 }
 .bui-body .setting-row + .setting-row { margin-top: 0; }
+.bui-keys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bui-key-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  font-size: 0.82rem;
+}
+.bui-key-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.bui-key-provider {
+  font-weight: 600;
+  color: var(--texte);
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--carte-doux);
+}
+.bui-key-mask {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--texte-muet);
+}
+.bui-key-del {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texte-muet);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.bui-key-del:hover { background: var(--danger-fond); color: var(--danger-texte); }
+.bui-key-del .ico { width: 14px; height: 14px; }
+/* shadcn Reasoning — carte épurée persistante (live + historique) */
+.activite-live.sh-reasoning {
+  margin: 0 0 10px;
+}
+.activite-live.sh-reasoning > .activite-tete {
+  padding: 4px 8px 4px 2px;
+  border-radius: 7px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.activite-live.sh-reasoning > .activite-tete:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.activite-live.sh-reasoning > .activite-corps {
+  margin: 6px 0 6px 6px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--bord-fort);
+  background: color-mix(in srgb, var(--carte) 45%, transparent);
+  border-radius: 0 8px 8px 0;
+}
 @media (max-width: 680px) {
   .bui-settings-modal {
     flex-direction: column;

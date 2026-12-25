@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225w" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225w" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225x" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225x" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -112,7 +112,6 @@
                 <span class="avatar" aria-hidden="true">N</span>
                 <span class="compte-infos">
                   <span class="compte-nom">Neyzoxx</span>
-                  <small>Local</small>
                 </span>
               </button>
               <div id="menu-compte" class="menu-compte" hidden role="menu" aria-label="Menu du compte">
@@ -277,8 +276,8 @@
         <!-- Vue 1 : MagicUI File Tree -->
         <div id="panneau-fichiers" class="rside-vue rside-fichiers" role="tabpanel" aria-label="Arbre de fichiers"></div>
 
-        <!-- Vue 2 : Navigateur hybride intégré (Agent Playwright + Web Lecteur / Iframe / VFS HTML) -->
-        <div id="hud-navigateur" class="rside-vue navigateur-hud" hidden role="tabpanel" aria-label="Navigateur intégré">
+        <!-- Vue 2 : Navigateur (Firefox agent local / KasmVNC / aperçu HTML) -->
+        <div id="hud-navigateur" class="rside-vue navigateur-hud" hidden role="tabpanel" aria-label="Navigateur">
           <div class="navigateur-tete">
             <div class="hnav-barre-outils">
               <div class="navigateur-actions">
@@ -292,28 +291,21 @@
                   <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>
                 </button>
               </div>
-              <div class="hnav-mode-switch" role="group" aria-label="Mode d’affichage du navigateur">
-                <button id="navigateur-mode-lecteur" type="button" class="hnav-mode-btn actif" data-mode="lecteur" title="Mode Lecteur (fonctionne sur tous les sites)">Lecteur</button>
-                <button id="navigateur-mode-cadre" type="button" class="hnav-mode-btn" data-mode="cadre" title="Mode Page directe (iframe / aperçu HTML)">Cadre</button>
+              <div class="hnav-url-wrap">
+                <span class="hnav-url-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg></span>
+                <input id="navigateur-url" class="hnav-url" type="text" spellcheck="false" autocomplete="off"
+                       placeholder="https://… ou KasmVNC (localhost:6901)" aria-label="Adresse de la page" />
+                <span id="navigateur-nom" class="navigateur-nom" hidden>Navigateur</span>
               </div>
               <div class="navigateur-actions">
-                <button id="navigateur-vers-chat" class="btn-navigateur-fermer hnav-outil" type="button" title="Envoyer l’extrait de la page dans le chat" aria-label="Envoyer le contenu de la page au chat" hidden>
-                  <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                </button>
                 <button id="navigateur-externe" class="btn-navigateur-fermer hnav-outil" type="button" title="Ouvrir dans un nouvel onglet" aria-label="Ouvrir dans un nouvel onglet" hidden>
                   <svg class="ico" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
                 </button>
-                <button id="navigateur-session" class="btn-navigateur-fermer hnav-outil" type="button" title="Fermer la session du navigateur" aria-label="Fermer la session du navigateur">
+                <button id="navigateur-session" class="btn-navigateur-fermer hnav-outil" type="button" title="Fermer la session" aria-label="Fermer la session du navigateur">
                   <svg class="ico" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
                 </button>
                 <button id="navigateur-fermer" class="btn-navigateur-fermer" type="button" hidden aria-hidden="true" tabindex="-1"></button>
               </div>
-            </div>
-            <div class="hnav-url-wrap">
-              <span class="hnav-url-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg></span>
-              <input id="navigateur-url" class="hnav-url" type="text" spellcheck="false" autocomplete="off"
-                     placeholder="URL (ex. developer.mozilla.org) ou recherche…" aria-label="Adresse de la page" />
-              <span id="navigateur-nom" class="navigateur-nom" hidden>Navigateur</span>
             </div>
             <div id="navigateur-info" class="hnav-info" role="status" hidden></div>
           </div>
@@ -345,14 +337,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261225w"></script>
-    <script src="./completion-engine.js?v=20261225w"></script>
-    <script src="./sandbox-tools.js?v=20261225w"></script>
-    <script src="./api-shim.js?v=20261225w"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261225w"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225w"></script>
-    <script src="./chat-demo.js?v=20261225w"></script>
-    <script src="./ux-plus.js?v=20261225w"></script>
+    <script src="./keys.js?v=20261225x"></script>
+    <script src="./completion-engine.js?v=20261225x"></script>
+    <script src="./sandbox-tools.js?v=20261225x"></script>
+    <script src="./api-shim.js?v=20261225x"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261225x"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225x"></script>
+    <script src="./chat-demo.js?v=20261225x"></script>
+    <script src="./ux-plus.js?v=20261225x"></script>
   </div>
 </body>
 </html>
