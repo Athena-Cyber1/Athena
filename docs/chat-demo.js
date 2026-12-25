@@ -2005,7 +2005,7 @@ function appliquerPreferences() {
   /* v1.2 (audit UI) : en mode manuel (executionAuto off), les blocs exec
      redeviennent visibles et cliquables — masqués, aucune exécution manuelle
      n'est possible (dead-end depuis le masquage v20260926h). */
-  document.documentElement.classList.toggle('exec-manuel', preferences.executionAuto === false);
+  document.documentElement.classList.toggle('exec-manuel', preferences.executionAuto !== true);
   document.getElementById('app').classList.toggle('sidebar-fermee', preferences.sidebarVisible === false);
   /* v20260926l : thème clair/sombre sur toute la page (défaut : sombre). */
   try {
@@ -3424,7 +3424,7 @@ function basculerEditionHud() {
     }
     const statut = hud.querySelector('.file-statut');
     if (statut) statut.textContent = 'modifié';
-    if (preferences.executionAuto !== false && hud._carte) {
+    if (preferences.executionAuto === true && hud._carte) {
       delete hud._carte.dataset.fileAuto;
       enregistrerFichierLocal(hud.dataset.chemin || '', hud._texte, null, hud._carte, { auto: true });
     }

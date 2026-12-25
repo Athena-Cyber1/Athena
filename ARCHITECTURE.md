@@ -417,14 +417,15 @@ et coalesce les `/complete` identiques en vol.
 **Chemin Pages :** UI `lancerCommandeLocale` → shim `/api/exec` → `fetch http://127.0.0.1:3020/exec`
 (`targetAddressSpace: 'loopback'` — opt-in Chrome Local Network Access).
 
-**Exécution automatique (défaut) :** la préférence `executionAuto` (`chat-preferences`, ON par
-défaut, réglable dans Paramètres → Discussion) fait partir les blocs ```athena-exec d'une
-réponse **fraîche** directement en `confirme:true` : le modèle exécute sa commande sur le PC
-sans clic ni modale. Le déclenchement n'a lieu qu'au rendu neuf d'une réponse — rejeu,
-rechargement et réouverture de conversation ne ré-exécutent rien. Désactiver la préférence
-restaure le flux historique (probe `428` → modale → `confirme:true`). Les garde-fous
-local-agent (liste de refus, origine, bind 127.0.0.1, timeout, journal) sont identiques
-dans les deux cas.
+**Exécution manuelle (défaut) / automatique (opt-in) :** la préférence `executionAuto`
+(`chat-preferences`, **OFF par défaut** depuis v1.2, réglable dans Paramètres → Discussion)
+impose par défaut le flux avec confirmation (sonde `428` → modale affichant la commande
+entière → `confirme:true` + `nonce`). Si l'utilisateur l'active explicitement (opt-in), les
+blocs ```athena-exec d'une réponse **fraîche** partent via sonde silencieuse pour obtenir le
+nonce puis `confirme:true` sans modale. Le déclenchement n'a lieu qu'au rendu neuf d'une
+réponse — rejeu, rechargement et réouverture de conversation ne ré-exécutent rien. Les
+garde-fous local-agent (liste de refus, origine, bind 127.0.0.1, timeout, journal) sont
+identiques dans les deux cas.
 
 **Sortie en direct :** `POST /api/exec {…, flux:true}` renvoie du NDJSON
 (`{type:'sortie',canal,texte}*` puis `{type:'fin', …résultat complet}`) pipé

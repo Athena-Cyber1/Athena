@@ -1,5 +1,5 @@
 {
-  "version": "20261224e",
+  "version": "20261225a",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "e6783d73dac57edc",
@@ -7,6 +7,6 @@
     "./api-shim.js": "bfafd4fc6a5a945d",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
-    "./chat-demo.js": "f861829b21ad7ac9"
+    "./chat-demo.js": "d3f4c6fcee8df773"
   }
 }

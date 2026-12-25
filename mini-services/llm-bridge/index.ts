@@ -122,14 +122,21 @@ const POLLINATIONS_MODEL = 'openai-fast';
 const POLLINATIONS_TIMEOUT_MS = 12_000;
 const ZAI_TIMEOUT_MS = 45_000;
 
-// ---- v20261004 — provider NVIDIA (proxy Worker CF, OpenAI-compatible) --------
-// pollinations répond en 402/503 la plupart du temps : le sidecar (raisonner /
-// explication / sous-agent) tombait en CIRCUIT_OUVERT et les skills sortaient
-// une réponse DÉTERMINISTE sans contexte. Le Worker « athena…workers.dev/nvidia »
-// monte integrate.api.nvidia.com (aucun en-tête CORS à gérer côté serveur) et
-// google/diffusiongemma-26b-a4b-it répond en ~1,6 s mesuré.
+// ---- v20261004 — provider NVIDIA (OpenAI-compatible) ------------------------
+// Côté serveur (Bun), aucun proxy CORS n'est requis : on appelle par défaut
+// integrate.api.nvidia.com directement (évite le 403 origin_required du Worker
+// Cloudflare). Si ATHENA_NVIDIA_BASE pointe vers le Worker, définir aussi
+// ATHENA_PROXY_KEY pour transmettre l'en-tête x-athena-proxy-key.
 const NVIDIA_BASE = (Bun.env.ATHENA_NVIDIA_BASE
-  ?? 'https://athena.amineelbekkai8.workers.dev/nvidia/v1').replace(/\/+$/, '');
+  ?? 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, '');
+const PROXY_KEY = (Bun.env.ATHENA_PROXY_KEY || Bun.env.PROXY_KEY || '').trim();
+function headersNvidia(): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${NVIDIA_KEY}`,
+    ...(PROXY_KEY ? { 'x-athena-proxy-key': PROXY_KEY } : {}),
+  };
+}
 /* v20261004b (« il utilise tout le temps diffusiongemma ») : le Worker répond
    sur PLUSIEURS modèles (audit en direct 2026-10-04 : 0,9-4,7 s). On les fait
    TOURNER en cascade (auto) et le modèle choisi dans le HUD reste prioritaire
@@ -161,6 +168,28 @@ function cleNvidia(): string {
   return (Bun.env.ATHENA_NVIDIA_KEY || '').trim();
 }
 const NVIDIA_KEY = cleNvidia();
+
+// ---- Provider OpenRouter (clé serveur ATHENA_OPENROUTER_KEY) ----------------
+const OPENROUTER_BASE = (Bun.env.ATHENA_OPENROUTER_BASE
+  ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+const OPENROUTER_KEY = (Bun.env.ATHENA_OPENROUTER_KEY || '').trim();
+const OPENROUTER_TIMEOUT_MS = 60_000;
+const OPENROUTER_MODELES = [
+  'z-ai/glm-5.2:free',
+  'google/gemma-4-31b-it:free',
+  'qwen/qwen3.8-27b:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+];
+let openrouterTour = 0;
+function headersOpenRouter(): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${OPENROUTER_KEY}`,
+    'HTTP-Referer': 'https://athena-cyber1.github.io/Athena/',
+    'X-Title': 'Athena',
+  };
+}
 // v1.2 (anti-bâclage, item 14) : délai d'appel LOCAL configurable — les CPU
 // lents/quantifiés dépassent 55 s sans recompiler :
 // ATHENA_LOCAL_TIMEOUT_MS=120000. (Le streaming + délai d'inactivité reste
@@ -192,7 +221,7 @@ const MODELES_POLLINATIONS_MAX = 8;
 const locauxDetectes: Map<string, { base: string; ts: number }> = new Map();
 
 // ---- Registre providers (ordre = priorité de cascade) ----------------------
-type KindProvider = 'pollinations' | 'zai' | 'nvidia';
+type KindProvider = 'pollinations' | 'zai' | 'nvidia' | 'openrouter';
 type Provider = {
   id: string;
   kind: KindProvider;
@@ -201,12 +230,13 @@ type Provider = {
   timeout_ms: number;
 };
 const PROVIDERS: Provider[] = [
-  // v20261004 : nvidia D'ABORD (Worker CF, ~1,6 s mesuré) — pollinations est
-  // passé en 402/503 quasi permanent et ouvrait le circuit du côté sidecar.
+  // v20261004 : nvidia D'ABORD — pollinations est passé en 402/503 quasi
+  // permanent et ouvrait le circuit du côté sidecar.
   // v20261004b : pas de `model` fixe ici → appelNvidia fait TOURNER
   // NVIDIA_MODELES (auto) ; un modèle choisi dans le HUD passe par modeleDirect
   // et n'atteint jamais cette branche.
   ...(NVIDIA_KEY ? [{ id: 'nvidia-diffusion', kind: 'nvidia' as KindProvider, bucket: 'nvidia', timeout_ms: NVIDIA_TIMEOUT_MS }] : []),
+  ...(OPENROUTER_KEY ? [{ id: 'openrouter', kind: 'openrouter' as KindProvider, bucket: 'openrouter', timeout_ms: OPENROUTER_TIMEOUT_MS }] : []),
   { id: 'pollinations', kind: 'pollinations', model: POLLINATIONS_MODEL, bucket: 'pollinations', timeout_ms: POLLINATIONS_TIMEOUT_MS },
   { id: 'zai-principal', kind: 'zai', bucket: 'zai', timeout_ms: ZAI_TIMEOUT_MS },                       // modèle par défaut du token
   { id: 'zai-alternatif', kind: 'zai', model: 'glm-4.5-air', bucket: 'zai', timeout_ms: ZAI_TIMEOUT_MS }, // secours (autre chemin modèle)
@@ -338,6 +368,21 @@ function listeModeles(): ModeleInfo[] {
         id: `nvidia:${m}`,
         name: `${m.split('/').pop()} · nvidia`,
         provider: 'nvidia',
+        active: false,
+        local: false,
+        up,
+      });
+    }
+  }
+  // Cloud — openrouter (clé serveur ATHENA_OPENROUTER_KEY)
+  const por = PROVIDERS.find((p) => p.kind === 'openrouter');
+  if (por) {
+    const up = circuits.get(por.id)!.disponible();
+    for (const m of OPENROUTER_MODELES) {
+      sortie.push({
+        id: `openrouter:${m}`,
+        name: `${m.split('/').pop()} · openrouter`,
+        provider: 'openrouter',
         active: false,
         local: false,
         up,
@@ -681,6 +726,7 @@ function zaiDisponible(): boolean {
 function providerStructurel(p: Provider): boolean {
   if (p.kind === 'zai') return zaiDisponible();
   if (p.kind === 'nvidia') return Boolean(NVIDIA_KEY);
+  if (p.kind === 'openrouter') return Boolean(OPENROUTER_KEY);
   return true;
 }
 function unProviderActif(): boolean {
@@ -867,7 +913,7 @@ async function appelNvidia(
   try {
     const reponse = await fetch(`${NVIDIA_BASE}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${NVIDIA_KEY}` },
+      headers: headersNvidia(),
       body: JSON.stringify({
         model: modele,
         messages,
@@ -906,6 +952,69 @@ async function appelNvidia(
       return { ok: false, code: CODE.TIMEOUT, detail: `${provider.id}(${modele}) : timeout ${timeoutMs} ms` };
     }
     console.error(`[llm-bridge] nvidia(${modele}) erreur : ${brut.slice(0, 200)}`);
+    return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : ${brut.slice(0, 200)}` };
+  }
+}
+
+async function appelOpenRouter(
+  provider: Provider,
+  messages: Message[],
+  temperature: number,
+  max_tokens: number,
+  effort: string | null = null,
+  timeoutBorneMs?: number,
+): Promise<{ ok: true; texte: string; fin: string | null; model: string } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
+  if (!OPENROUTER_KEY) {
+    return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id} : clé OpenRouter absente` };
+  }
+  const modele = provider.model ?? OPENROUTER_MODELES[openrouterTour++ % OPENROUTER_MODELES.length];
+  const effortValide = effort && ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? effort : null;
+  const timeoutBase = effortValide && EFFORTS_LONGS.has(effortValide)
+    ? Math.max(provider.timeout_ms, TIMEOUT_EFFORT_LONG_MS)
+    : provider.timeout_ms;
+  const timeoutMs = timeoutBorneMs !== undefined ? Math.max(500, Math.min(timeoutBase, timeoutBorneMs)) : timeoutBase;
+  try {
+    const reponse = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+      method: 'POST',
+      headers: headersOpenRouter(),
+      body: JSON.stringify({
+        model: modele,
+        messages,
+        temperature,
+        max_tokens: Math.min(max_tokens, 32_768),
+        stream: false,
+        ...(effortValide ? { reasoning: { effort: effortValide === 'xhigh' ? 'high' : effortValide } } : {}),
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!reponse.ok) {
+      const code = reponse.status === 429 ? CODE.RATE_LIMITED
+        : reponse.status >= 500 || reponse.status === 524 ? CODE.TIMEOUT
+        : CODE.UPSTREAM_ERREUR;
+      console.error(`[llm-bridge] openrouter(${modele}) HTTP ${reponse.status} effort=${effortValide ?? '-'}`);
+      return {
+        ok: false,
+        code,
+        detail: `${provider.id}(${modele}) : HTTP ${reponse.status}`,
+        ...(reponse.status === 429 ? { retry_after_ms: retryAfterMs(reponse.headers) } : {}),
+      };
+    }
+    const data = (await reponse.json()) as {
+      model?: string;
+      choices?: Array<{ message?: { content?: string; reasoning?: string }; finish_reason?: string }>;
+    };
+    const msg = data?.choices?.[0]?.message;
+    const texte = (msg?.content && msg.content.trim().length > 0 ? msg.content : msg?.reasoning) ?? '';
+    const fin = data?.choices?.[0]?.finish_reason ?? null;
+    if (typeof texte !== 'string' || texte.trim().length === 0) {
+      return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : réponse vide` };
+    }
+    return { ok: true, texte, fin, model: data?.model || modele };
+  } catch (e: unknown) {
+    const brut = e instanceof Error ? e.message : String(e);
+    if (/abort|timeout/i.test(brut)) {
+      return { ok: false, code: CODE.TIMEOUT, detail: `${provider.id}(${modele}) : timeout ${timeoutMs} ms` };
+    }
     return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : ${brut.slice(0, 200)}` };
   }
 }
@@ -1068,6 +1177,16 @@ async function modeleDirect(
       return r.ok ? { ...r, provider: p.id } : r;
     });
   }
+  if (model.startsWith('openrouter:')) {
+    const p = PROVIDERS.find((x) => x.kind === 'openrouter');
+    if (!p) return { ok: false, code: CODE.CIRCUIT_OUVERT, detail: `${model} : provider openrouter absent (ATHENA_OPENROUTER_KEY ?)` };
+    const nom = model.slice('openrouter:'.length) || OPENROUTER_MODELES[0];
+    return avecCircuit(p.id, async () => {
+      const t = Math.min(TIMEOUT_EFFORT_LONG_MS, Math.max(500, restant()));
+      const r = await appelOpenRouter({ ...p, model: nom }, messages, temperature, max_tokens, effort, t);
+      return r.ok ? { ...r, provider: p.id } : r;
+    });
+  }
   if (model === 'zai-principal' || model === 'zai-alternatif') {
     const p = PROVIDERS.find((x) => x.id === model);
     if (!p) return { ok: false, code: CODE.AUCUN_PROVIDER, detail: `${model} inconnu` };
@@ -1168,7 +1287,9 @@ async function cascadeComplete(
             ? await appelPollinationsAvecModeles(messages, temperature, max_tokens, timeout)
             : provider.kind === 'nvidia'
               ? await appelNvidia(provider, messages, temperature, max_tokens, effort, timeout)
-              : await appelZai(provider, messages, temperature, max_tokens, timeout);
+              : provider.kind === 'openrouter'
+                ? await appelOpenRouter(provider, messages, temperature, max_tokens, effort, timeout)
+                : await appelZai(provider, messages, temperature, max_tokens, timeout);
         if (resultat.ok) {
           noterSucces(provider.id);
           // v20261004b : le modèle RÉELLEMENT servi (rotation nvidia) remonte
@@ -1337,7 +1458,7 @@ async function appelNvidiaStream(
   try {
     const reponse = await fetch(`${NVIDIA_BASE}/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${NVIDIA_KEY}` },
+      headers: headersNvidia(),
       body: JSON.stringify({
         model: modele,
         messages,
@@ -1345,6 +1466,51 @@ async function appelNvidiaStream(
         max_tokens: Math.min(max_tokens, 32_768),
         stream: true,
         ...(envoieEffort ? { reasoning_effort: effortValide } : {}),
+      }),
+      signal: signalAvecDelai(timeoutBase, signalExt),
+    });
+    if (!reponse.ok) {
+      const code = reponse.status === 429 ? CODE.RATE_LIMITED
+        : reponse.status >= 500 || reponse.status === 524 ? CODE.TIMEOUT
+        : CODE.UPSTREAM_ERREUR;
+      return { ok: false, code, detail: `${provider.id}(${modele}) : HTTP ${reponse.status}` };
+    }
+    const lu = await lireReponseOpenAI(reponse, onToken);
+    if (!lu.texte.trim()) return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : réponse vide` };
+    return { ok: true, texte: lu.texte, fin: lu.fin, model: modele, usage: lu.usage };
+  } catch (e: unknown) {
+    const brut = e instanceof Error ? e.message : String(e);
+    if (/abort|timeout/i.test(brut)) return { ok: false, code: CODE.TIMEOUT, detail: `${provider.id}(${modele}) : timeout` };
+    return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : ${brut.slice(0, 160)}` };
+  }
+}
+
+async function appelOpenRouterStream(
+  provider: Provider,
+  messages: Message[],
+  temperature: number,
+  max_tokens: number,
+  effort: string | null,
+  signalExt: AbortSignal | undefined,
+  onToken: (texte: string) => void,
+): Promise<{ ok: true; texte: string; fin: string | null; model: string; usage?: Record<string, unknown> } | { ok: false; code: string; detail: string }> {
+  if (!OPENROUTER_KEY) return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id} : clé OpenRouter absente` };
+  const modele = provider.model ?? OPENROUTER_MODELES[openrouterTour++ % OPENROUTER_MODELES.length];
+  const effortValide = effort && ["low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : null;
+  const timeoutBase = effortValide && EFFORTS_LONGS.has(effortValide)
+    ? Math.max(provider.timeout_ms, TIMEOUT_EFFORT_LONG_MS)
+    : provider.timeout_ms;
+  try {
+    const reponse = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+      method: "POST",
+      headers: headersOpenRouter(),
+      body: JSON.stringify({
+        model: modele,
+        messages,
+        temperature,
+        max_tokens: Math.min(max_tokens, 32_768),
+        stream: true,
+        ...(effortValide ? { reasoning: { effort: effortValide === "xhigh" ? "high" : effortValide } } : {}),
       }),
       signal: signalAvecDelai(timeoutBase, signalExt),
     });
@@ -1465,6 +1631,18 @@ function creerFluxCompletion(
               }
               noterEchec(p.id, r.code);
             }
+          } else if (modele.startsWith("openrouter:")) {
+            const p = PROVIDERS.find((x) => x.kind === "openrouter");
+            const nom = modele.slice("openrouter:".length) || OPENROUTER_MODELES[0];
+            if (p) {
+              const r = await appelOpenRouterStream({ ...p, model: nom }, params.msgs, params.temperature, params.max_tokens, params.effort, signalExt, onToken);
+              if (r.ok) {
+                noterSucces(p.id);
+                finaliser({ ok: true, texte: r.texte, fin: r.fin, provider: p.id, model: nom, repli: false, usage: r.usage }, nom);
+                return;
+              }
+              noterEchec(p.id, r.code);
+            }
           } else if (modele.startsWith("pollinations:")) {
             const nom = modele.slice("pollinations:".length);
             const r = await appelPollinationsStream(params.msgs, params.temperature, params.max_tokens, nom, signalExt, onToken);
@@ -1493,6 +1671,10 @@ function creerFluxCompletion(
           let res: ResultatFlux | null = null;
           if (provider.kind === "nvidia") {
             const r = await appelNvidiaStream(provider, params.msgs, params.temperature, params.max_tokens, params.effort, signalExt, onToken);
+            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: provider.id, model: r.model, repli: Boolean(modele && modele !== "auto") };
+            else res = { ok: false, code: r.code, detail: r.detail };
+          } else if (provider.kind === "openrouter") {
+            const r = await appelOpenRouterStream(provider, params.msgs, params.temperature, params.max_tokens, params.effort, signalExt, onToken);
             if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: provider.id, model: r.model, repli: Boolean(modele && modele !== "auto") };
             else res = { ok: false, code: r.code, detail: r.detail };
           } else if (provider.kind === "pollinations") {
@@ -1548,6 +1730,7 @@ function creerFluxCompletion(
 
 function capacitesProvider(id: string): Record<string, unknown> {
   if (id.startsWith("nvidia:")) return { stream: true, tools: true, json: true, vision: id.includes("vision") };
+  if (id.startsWith("openrouter:")) return { stream: true, tools: true, json: true, vision: false };
   if (id.startsWith("pollinations:")) return { stream: true, tools: false, json: true, vision: false };
   if (id.startsWith("zai-")) return { stream: false, tools: false, json: false, vision: false };
   if (id.startsWith("ollama:") || id.startsWith("lmstudio:") || id.startsWith("llamacpp:")) {
