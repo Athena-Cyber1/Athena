@@ -55,7 +55,7 @@ const $ = (id) => document.getElementById(id);
 const MODE_QA = new URLSearchParams(location.search).has('qa');
 function publierHooks(nom, obj) { if (MODE_QA) window[nom] = obj; }
 const msgsEl = $('msgs'), saisieEl = $('saisie'), btnEl = $('btn');
-const titreConversationEl = $('titre-conversation'), partagerEl = $('partager');
+const titreConversationEl = $('titre-conversation'), partagerEl = null;
 /* v20261001 : liste des fichiers de la conversation (bouton à gauche de
    « Partager ») + HUD interpréteur HTML à droite (la page se rétracte). */
 const listeFichiersEl = $('liste-fichiers'), panneauFichiersEl = $('panneau-fichiers');

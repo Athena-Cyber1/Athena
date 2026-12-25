@@ -644,10 +644,72 @@
     } catch (_) {}
   }
 
-  /* ---- 7. Pilule Ctrl+K visible + Bouton fermer mobile + Escape unifié --- */
+  /* ---- 7. Pilule Ctrl+K + Menu Outils + Hero Empty State + Escape -------- */
+  function brancherMenuOutils() {
+    var btn = document.getElementById('btn-outils-menu');
+    var pop = document.getElementById('menu-outils-pop');
+    if (!btn || !pop || btn.dataset.uxWired) return;
+    btn.dataset.uxWired = '1';
+    function fermerMenu() {
+      pop.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+    }
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var ouvre = pop.hidden;
+      pop.hidden = !ouvre;
+      btn.setAttribute('aria-expanded', ouvre ? 'true' : 'false');
+    });
+    document.addEventListener('click', function (e) {
+      if (!pop.hidden && !pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
+        fermerMenu();
+      }
+    });
+    var btnJournal = document.getElementById('btn-journal-outil');
+    if (btnJournal) {
+      btnJournal.addEventListener('click', function () {
+        fermerMenu();
+        ouvrirHudJournal();
+      });
+    }
+    var btnNav = document.getElementById('btn-navigateur');
+    if (btnNav) {
+      btnNav.addEventListener('click', function () { fermerMenu(); });
+    }
+  }
+
+  function brancherHeroAccueil() {
+    var shell = document.querySelector('.chat-shell');
+    var msgs = document.getElementById('msgs');
+    if (!shell || !msgs) return;
+    function majVide() {
+      var aMessages = Boolean(msgs.querySelector('.row, .workspace-view'));
+      shell.classList.toggle('est-vide', !aMessages);
+    }
+    majVide();
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(majVide).observe(msgs, { childList: true, subtree: false });
+    }
+    var cartes = document.querySelectorAll('.hero-carte[data-prompt]');
+    for (var i = 0; i < cartes.length; i++) {
+      (function (carte) {
+        if (carte.dataset.uxWired) return;
+        carte.dataset.uxWired = '1';
+        carte.addEventListener('click', function () {
+          var s = document.getElementById('saisie');
+          if (!s) return;
+          s.value = carte.getAttribute('data-prompt') || '';
+          s.dispatchEvent(new Event('input', { bubbles: true }));
+          s.focus();
+          try { s.setSelectionRange(s.value.length, s.value.length); } catch (_) {}
+        });
+      })(cartes[i]);
+    }
+  }
+
   function monterPilulePalette() {
-    var tete = document.getElementById('chat-tete') || document.querySelector('.chat-tete');
-    if (tete && !document.getElementById('btn-palette-pill')) {
+    var cibleTete = document.querySelector('.tete-droite') || document.getElementById('chat-tete') || document.querySelector('.chat-tete');
+    if (cibleTete && !document.getElementById('btn-palette-pill')) {
       var btn = el('button', 'btn-palette-pill');
       btn.id = 'btn-palette-pill';
       btn.type = 'button';
@@ -656,7 +718,7 @@
       btn.appendChild(el('span', 'palette-pill-txt', 'Commandes'));
       btn.appendChild(el('kbd', '', 'Ctrl+K'));
       btn.addEventListener('click', function () { ouvrirPalette(); });
-      tete.appendChild(btn);
+      cibleTete.appendChild(btn);
     }
     /* Bouton de fermeture dans la sidebar pour les écrans mobiles/tablettes */
     var brand = document.querySelector('#sidebar .side-brand');
@@ -679,6 +741,13 @@
 
   function fermerPanneauActif() {
     if (paletteEl && !paletteEl.hidden) { fermerPalette(); return true; }
+    var popOutils = document.getElementById('menu-outils-pop');
+    if (popOutils && !popOutils.hidden) {
+      popOutils.hidden = true;
+      var btnO = document.getElementById('btn-outils-menu');
+      if (btnO) btnO.setAttribute('aria-expanded', 'false');
+      return true;
+    }
     var menuCompte = document.getElementById('menu-compte');
     if (menuCompte && !menuCompte.hidden) {
       menuCompte.hidden = true;
@@ -737,6 +806,8 @@
     if (initFait) return;
     initFait = true;
     monterPilulePalette();
+    brancherMenuOutils();
+    brancherHeroAccueil();
     brancherComposeur();
     brancherFil();
     actualiserSanteStack(false);

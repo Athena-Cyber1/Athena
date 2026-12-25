@@ -49,7 +49,6 @@ const fichiers = (h) => {
  */
 const SOURCE = {
   'design/athena-demo.css': 'design/athena-demo.css',
-  'design/athena-clean.css': 'design/athena-clean.css',
   'design/logo.svg': 'design/logo.svg',
 };
 const cheminSource = (rel) => {
