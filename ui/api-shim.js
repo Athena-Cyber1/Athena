@@ -1772,6 +1772,39 @@
     }, signal);
   }
 
+  async function gererPatch(bodyStr, signal) {
+    var body = {};
+    try { body = JSON.parse(bodyStr || '{}'); } catch (e) { body = {}; }
+    var chemin = String(body.chemin || body.path || '').trim();
+    var recherche = typeof body.recherche === 'string' ? body.recherche : '';
+    var remplacement = typeof body.remplacement === 'string' ? body.remplacement : null;
+    if (!chemin || !recherche || remplacement == null) {
+      return json({ erreur: 'chemin, recherche et remplacement requis' }, 400);
+    }
+    var payload = JSON.stringify({
+      chemin: chemin,
+      recherche: recherche,
+      remplacement: remplacement,
+      tous: body.tous === true,
+      confirme: body.confirme === true,
+      nonce: typeof body.nonce === 'string' ? body.nonce : undefined,
+      dossier: typeof body.dossier === 'string' ? body.dossier : undefined,
+    });
+    try {
+      var rqP;
+      try {
+        rqP = new Request(LOCAL_AGENT + '/patch', initAgent({ method: 'POST', body: payload, signal: signal }));
+        if ('targetAddressSpace' in rqP) rqP.targetAddressSpace = 'loopback';
+        var rP = await appelBorne(realFetch(rqP), 30000);
+      } catch (eP0) {
+        rP = await appelBorne(realFetch(LOCAL_AGENT + '/patch', initAgent({ method: 'POST', body: payload, signal: signal })), 30000);
+      }
+      return json(await rP.json(), rP.status);
+    } catch (eP) {
+      return json({ erreur: 'agent local injoignable — démarrez : node mini-services/local-agent/index.js', port: 3020 }, 503);
+    }
+  }
+
   async function gererWrite(bodyStr, signal) {
     var body = {};
     try { body = JSON.parse(bodyStr || '{}'); } catch (e) { body = {}; }
@@ -3413,6 +3446,26 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     }
     if (path === '/api/write') {
       if (method === 'POST') return gererWrite(body, signal);
+      return json({ erreur: 'méthode' }, 405);
+    }
+    if (path === '/api/patch') {
+      if (method === 'POST') return gererPatch(body, signal);
+      return json({ erreur: 'méthode' }, 405);
+    }
+    if (path === '/api/health') {
+      if (method === 'GET') {
+        return json({
+          ok: true,
+          degraded: false,
+          mode: 'pages',
+          latence_ms: 0,
+          services: {
+            chat: { ok: true, mode: 'shim' },
+            bridge: { ok: true, mode: 'browser-direct' },
+            agent: { ok: false, mode: 'local-optionnel' },
+          },
+        });
+      }
       return json({ erreur: 'méthode' }, 405);
     }
     if (path === '/api/browser') {

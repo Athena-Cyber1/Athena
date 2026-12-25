@@ -48,6 +48,7 @@ jobs:
           node tests/agent-borne.test.cjs
           node tests/gras-code.test.cjs
           node tests/streaming-rendu.test.cjs
+          node tests/ux-plus-patch.test.cjs
       - name: Bench (jsdom)
         run: npm run test:bench
       - name: Shim (pauses + traces + effort + cot)

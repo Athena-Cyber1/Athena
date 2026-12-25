@@ -33,8 +33,14 @@ const crypto = require('crypto');
 
 const PORT = 3020;
 const HOST = '127.0.0.1';
-const VERSION = '1.3.8';
-const AUTO = process.argv.includes('--auto');
+const VERSION = '1.4.0';
+const MODE_ARG_IDX = process.argv.indexOf('--mode');
+const MODE_BRUT = MODE_ARG_IDX >= 0 ? String(process.argv[MODE_ARG_IDX + 1] || '').trim().toLowerCase() : '';
+const MODE_SESSION = ['read', 'confirm', 'auto'].includes(MODE_BRUT)
+  ? MODE_BRUT
+  : (process.argv.includes('--auto') ? 'auto' : 'confirm');
+const AUTO = MODE_SESSION === 'auto';
+const READ_ONLY = MODE_SESSION === 'read';
 const TIMEOUT_MS = 60000;
 const TIMEOUT_MIN_MS = 100;
 const MAX_OUT = 64 * 1024;
@@ -2010,6 +2016,7 @@ const serveur = http.createServer(async (req, res) => {
         ok: true,
         service: 'athena-local-agent',
         version: VERSION,
+        mode: MODE_SESSION,
         auto: AUTO,
         allow_dir: ALLOW_DIR,
         /* v1.2 : la garde planifiée (AthenaAgentGarde) lisait ce point toutes
@@ -2114,6 +2121,10 @@ const serveur = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && chemin === '/exec') {
+      if (READ_ONLY) {
+        json(res, 403, { erreur: 'agent en mode lecture seule (--mode read) : /exec interdit' }, origin, req);
+        return;
+      }
       let brut;
       try {
         /* v1.2 (anti-bâclage) : la limite par défaut de lireCorps (8000, corps
@@ -2314,6 +2325,10 @@ const serveur = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && chemin === '/write') {
+      if (READ_ONLY) {
+        json(res, 403, { erreur: 'agent en mode lecture seule (--mode read) : /write interdit' }, origin, req);
+        return;
+      }
       let brutw;
       try {
         brutw = await lireCorps(req, 3 * 1024 * 1024);
@@ -2476,6 +2491,135 @@ const serveur = http.createServer(async (req, res) => {
       journaliser(entreew);
       console.log(`[local-agent] WRITE ${octetsContenu}o ${existe ? '(écrasé)' : ''} :: ${entreew.ecriture}`);
       json(res, 200, { ok: true, chemin: abs, octets: octetsContenu, ecrase: existe }, origin, req);
+      return;
+    }
+
+    /* ==== v1.4.0 : /patch — édition atomique ciblée (recherche → remplacement) ==== */
+    if (req.method === 'POST' && chemin === '/patch') {
+      if (READ_ONLY) {
+        json(res, 403, { erreur: 'agent en mode lecture seule (--mode read) : /patch interdit' }, origin, req);
+        return;
+      }
+      let brutp;
+      try { brutp = await lireCorps(req, 3 * 1024 * 1024); }
+      catch (e) {
+        json(res, (e && e.code) || 400, { erreur: (e && e.message) || 'corps illisible' }, origin, req);
+        return;
+      }
+      let corpsp = {};
+      try { corpsp = JSON.parse(brutp || '{}'); } catch (_) {}
+      if (corpsp !== null && typeof corpsp !== 'object') {
+        json(res, 400, { erreur: 'corps JSON objet attendu' }, origin, req);
+        return;
+      }
+      const cheminDemande = String(corpsp.chemin || corpsp.path || '').trim();
+      const recherche = typeof corpsp.recherche === 'string' ? corpsp.recherche : null;
+      const remplacement = typeof corpsp.remplacement === 'string' ? corpsp.remplacement : null;
+      const tous = corpsp.tous === true;
+      if (!cheminDemande || cheminDemande.length > 500 || cheminDemande.includes('\0') || !recherche || remplacement == null) {
+        json(res, 400, { erreur: 'chemin (≤500 car.), recherche (non vide) et remplacement requis' }, origin, req);
+        return;
+      }
+      const dossierDemande = typeof corpsp.dossier === 'string' ? corpsp.dossier.trim() : '';
+      const baseRacine = ALLOW_DIR || process.cwd();
+      let base = baseRacine;
+      if (dossierDemande) {
+        const segments = dossierDemande.split(/[\\/]+/);
+        const dossierInvalide = dossierDemande.length > 500
+          || dossierDemande.includes('\0')
+          || path.isAbsolute(dossierDemande)
+          || /^[a-zA-Z]:/.test(dossierDemande)
+          || /^[\\/]/.test(dossierDemande)
+          || /^\\\\/.test(dossierDemande)
+          || /^\\\\\?\\/.test(dossierDemande)
+          || segments.some((s) => s === '..');
+        if (dossierInvalide) {
+          json(res, 403, { erreur: 'dossier refusé : sous-dossier RELATIF obligatoire', dossier: dossierDemande.slice(0, 120) }, origin, req);
+          return;
+        }
+        base = path.resolve(baseRacine, dossierDemande);
+        if (!estDans(base, baseRacine)) {
+          json(res, 403, { erreur: 'dossier hors de la zone de travail', dossier: dossierDemande.slice(0, 120) }, origin, req);
+          return;
+        }
+      }
+      const abs = path.resolve(base, cheminDemande);
+      if (!estDans(abs, base)) {
+        json(res, 403, { erreur: 'chemin hors du dossier de travail (../ interdit)', chemin: abs.slice(0, 300) }, origin, req);
+        return;
+      }
+      const baseReelle = cheminReel(base) || cheminReelApprox(base);
+      const absReel = cheminReel(abs);
+      if (!absReel || !estFichier(abs)) {
+        json(res, 404, { erreur: 'fichier introuvable pour /patch', chemin: abs }, origin, req);
+        return;
+      }
+      if (!estDans(absReel, baseReelle) || DENY_WRITE.some((re) => re.test(abs) || re.test(absReel))) {
+        json(res, 403, { erreur: 'patch bloqué : hors zone ou dossier système', chemin: abs }, origin, req);
+        return;
+      }
+      let avant = '';
+      try {
+        const st = fs.statSync(absReel);
+        if (st.size > MAX_WRITE) {
+          json(res, 413, { erreur: 'fichier trop volumineux pour /patch (limite 2 Mo)' }, origin, req);
+          return;
+        }
+        avant = fs.readFileSync(absReel, 'utf8');
+      } catch (_) {
+        json(res, 500, { erreur: 'lecture impossible avant patch' }, origin, req);
+        return;
+      }
+      const parts = avant.split(recherche);
+      const nbMatches = parts.length - 1;
+      if (nbMatches === 0) {
+        json(res, 409, { erreur: 'motif recherche introuvable dans le fichier', chemin: abs, occurrences: 0 }, origin, req);
+        return;
+      }
+      if (nbMatches > 1 && !tous) {
+        json(res, 409, { erreur: `motif ambigu (${nbMatches} occurrences) — précisez davantage ou passez tous:true`, chemin: abs, occurrences: nbMatches }, origin, req);
+        return;
+      }
+      const apres = tous ? parts.join(remplacement) : (avant.slice(0, avant.indexOf(recherche)) + remplacement + avant.slice(avant.indexOf(recherche) + recherche.length));
+      const octetsApres = Buffer.byteLength(apres, 'utf8');
+      if (octetsApres > MAX_WRITE) {
+        json(res, 413, { erreur: 'résultat trop volumineux (limite 2 Mo)' }, origin, req);
+        return;
+      }
+      const diffLignes = [
+        `--- a/${path.basename(abs)}`,
+        `+++ b/${path.basename(abs)}`,
+        ...recherche.split(/\r?\n/).slice(0, 60).map((l) => `- ${l}`),
+        ...remplacement.split(/\r?\n/).slice(0, 60).map((l) => `+ ${l}`),
+      ].join('\n');
+      const fpPatch = empreinteAction(['patch', absReel, crypto.createHash('sha256').update(apres, 'utf8').digest('hex')]);
+      const confirmeDemande = corpsp.confirme === true;
+      if (!AUTO) {
+        if (!confirmeDemande || !consommerNonce(corpsp.nonce, fpPatch)) {
+          const nonce = emettreNonce(fpPatch);
+          json(res, 428, {
+            erreur: confirmeDemande ? 'confirmation invalide ou expirée — renvoyez confirme:true avec ce nonce' : 'confirmation requise',
+            besoin_confirmation: true,
+            nonce,
+            chemin: abs,
+            occurrences: tous ? nbMatches : 1,
+            octets: octetsApres,
+            diff: diffLignes,
+          }, origin, req);
+          return;
+        }
+      }
+      try {
+        fs.writeFileSync(absReel, apres, 'utf8');
+      } catch (e) {
+        console.error(`[local-agent] patch impossible : ${String((e && e.message) || e).slice(0, 160)}`);
+        json(res, 500, { erreur: 'écriture patch impossible' }, origin, req);
+        return;
+      }
+      const entreep = { ts: Date.now(), patch: abs.slice(0, 300), occurrences: tous ? nbMatches : 1, octets: octetsApres };
+      journaliser(entreep);
+      console.log(`[local-agent] PATCH (${entreep.occurrences}x, ${octetsApres}o) :: ${entreep.patch}`);
+      json(res, 200, { ok: true, chemin: abs, remplacements: entreep.occurrences, octets: octetsApres, diff: diffLignes }, origin, req);
       return;
     }
 

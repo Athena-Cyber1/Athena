@@ -109,17 +109,17 @@
   padding: 6px 18px calc(12px + env(safe-area-inset-bottom));
 }
 .composeur-carte {
-  min-height: 30px;
-  height: 30px;
+  min-height: 44px;
+  height: auto;
   max-width: var(--colonne);
   margin: 0 auto;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   background: var(--carte);
   border: 1px solid var(--bord-fort);
   border-radius: 13px;
-  padding: 2px 8px;
+  padding: 6px 8px;
   position: relative;
   transition: border-color 0.15s, box-shadow 0.15s;
 }

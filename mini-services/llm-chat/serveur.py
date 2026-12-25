@@ -16,6 +16,7 @@ GET  /sante              → santé
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import re
 import sys
@@ -45,7 +46,22 @@ from athena.memory import store as memoire  # noqa: E402
 from athena.tools import files as tfiles  # noqa: E402
 from athena.tools import mcp as tmcp  # noqa: E402 — pont MCP (serveurs externes)
 
-app = FastAPI(title="Athéna", version=__version__, docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        yield
+    finally:
+        try:
+            tmcp.fermer_tout()
+        except Exception:
+            pass
+        try:
+            memoire.fermer_connexions()
+        except Exception:
+            pass
+
+
+app = FastAPI(title="Athéna", version=__version__, docs_url=None, redoc_url=None, lifespan=_lifespan)
 
 
 # ============================================================================
@@ -126,6 +142,7 @@ def _run_creer(run_id: str, fil_id: str | None, message_id: str | None,
         "seq": 0,
         "cond": threading.Condition(),
         "annuler": threading.Event(),
+        "approvals": {},
         "resultat": None,
         "erreur": None,
         "cree": maintenant,
@@ -264,17 +281,76 @@ def _run_sse(run_id: str, after_seq: int = 0):
             yield ": ping\n\n"
 
 
-@app.on_event("shutdown")
-def _arret_serveur() -> None:
-    """Shutdown FastAPI : ferme proprement les sous-processus MCP et la base."""
-    try:
-        tmcp.fermer_tout()
-    except Exception:
-        pass
-    try:
-        memoire.fermer_connexions()
-    except Exception:
-        pass
+def _run_demander_approbation(
+    run_id: str,
+    outil: str,
+    args: dict | None = None,
+    diff: str | None = None,
+    timeout: float = 120.0,
+) -> dict:
+    """Met un run en attente d'approbation humaine (HITL) et émet approval.required."""
+    rec = _run_get(run_id)
+    if rec is None or rec.get("persiste"):
+        return {"decision": "deny", "raison": "run_indisponible"}
+    approval_id = f"apr-{uuid.uuid4().hex[:10]}"
+    evt = threading.Event()
+    entree = {
+        "approval_id": approval_id,
+        "outil": outil,
+        "args": args or {},
+        "diff": diff,
+        "event": evt,
+        "decision": None,
+        "payload": None,
+        "cree": time.time(),
+    }
+    with rec["cond"]:
+        rec.setdefault("approvals", {})[approval_id] = entree
+        ancien_statut = rec["statut"]
+        rec["statut"] = "waiting_approval"
+        rec["maj"] = time.time()
+        rec["cond"].notify_all()
+    _run_emit(run_id, {
+        "type": "approval.required",
+        "approval_id": approval_id,
+        "outil": outil,
+        "args": args or {},
+        **({"diff": diff} if diff is not None else {}),
+    })
+    echeance = time.time() + max(0.1, float(timeout))
+    while not evt.is_set() and not rec["annuler"].is_set():
+        reste = echeance - time.time()
+        if reste <= 0:
+            break
+        evt.wait(timeout=min(0.25, reste))
+    with rec["cond"]:
+        rec.get("approvals", {}).pop(approval_id, None)
+        if rec["statut"] == "waiting_approval":
+            rec["statut"] = "cancelled" if rec["annuler"].is_set() else (ancien_statut or "running")
+            rec["maj"] = time.time()
+            rec["cond"].notify_all()
+    if rec["annuler"].is_set():
+        decision = "deny"
+        raison = "annule"
+    elif not evt.is_set():
+        decision = "deny"
+        raison = "timeout"
+    else:
+        decision = entree.get("decision") or "deny"
+        raison = "humain"
+    _run_emit(run_id, {
+        "type": "approval.resolved",
+        "approval_id": approval_id,
+        "decision": decision,
+        "raison": raison,
+    })
+    return {"approval_id": approval_id, "decision": decision, "raison": raison, "payload": entree.get("payload")}
+
+
+class RequeteApprobation(BaseModel):
+    approval_id: str = Field(min_length=1, max_length=80)
+    decision: str = Field(pattern="^(allow|deny|edit)$")
+    payload: dict | None = None
 
 
 class MessageHistorique(BaseModel):
@@ -580,6 +656,32 @@ def runs_lire(run_id: str):
         "cree": rec.get("cree"),
         "maj": rec.get("maj"),
         "nb_evenements": len(rec.get("events") or []),
+        "approvals_en_attente": [
+            {"approval_id": a["approval_id"], "outil": a["outil"], "args": a["args"], "diff": a.get("diff"), "cree": a["cree"]}
+            for a in (rec.get("approvals") or {}).values()
+        ],
+    }
+
+
+@app.post("/runs/{run_id}/approve")
+def runs_approuver(run_id: str, req: RequeteApprobation):
+    """Résout une demande d'approbation HITL sur un run en attente."""
+    rec = _run_get(run_id)
+    if rec is None or rec.get("persiste"):
+        raise HTTPException(404, "run introuvable ou déjà terminé")
+    with rec["cond"]:
+        entree = (rec.get("approvals") or {}).get(req.approval_id)
+        if entree is None:
+            raise HTTPException(404, "approbation introuvable ou expirée")
+        entree["decision"] = req.decision
+        entree["payload"] = req.payload
+        entree["event"].set()
+        rec["cond"].notify_all()
+    return {
+        "ok": True,
+        "run_id": run_id,
+        "approval_id": req.approval_id,
+        "decision": req.decision,
     }
 
 
@@ -589,7 +691,12 @@ def runs_annuler(run_id: str):
     if rec is None:
         raise HTTPException(404, "run introuvable")
     rec["annuler"].set()
-    if rec["statut"] in ("queued", "running"):
+    with rec["cond"]:
+        for entree in (rec.get("approvals") or {}).values():
+            entree["decision"] = "deny"
+            entree["event"].set()
+        rec["cond"].notify_all()
+    if rec["statut"] in ("queued", "running", "waiting_approval"):
         _run_emit(run_id, {"type": "progress", "etape": "annulation",
                            "message": "Annulation demandée par l'utilisateur"})
     return {

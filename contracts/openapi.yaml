@@ -119,6 +119,62 @@ paths:
             text/event-stream:
               schema: { type: string }
 
+  /runs/{run_id}/approve:
+    post:
+      summary: Résout une approbation HITL en attente sur un run
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approval_id, decision]
+              properties:
+                approval_id: { type: string }
+                decision: { type: string, enum: [allow, deny, edit] }
+                payload: { type: object }
+      responses:
+        '200':
+          description: Approbation résolue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  run_id: { type: string }
+                  approval_id: { type: string }
+                  decision: { type: string }
+        '404': { $ref: '#/components/responses/Erreur' }
+
+  /api/health:
+    get:
+      summary: Santé agrégée du stack local (passerelle Next :3000)
+      responses:
+        '200':
+          description: État et latences des services (chat, bridge, agent)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  degraded: { type: boolean }
+                  latence_ms: { type: integer }
+                  services: { type: object }
+
+  /metrics:
+    get:
+      summary: Métriques EWMA, cache et mode cassette (bridge :3015)
+      responses:
+        '200':
+          description: Télémétrie JSON du bridge
+          content:
+            application/json:
+              schema: { type: object }
+
   /runs/{run_id}/cancel:
     post:
       summary: Demande l'annulation coopérative d'un run

@@ -104,7 +104,10 @@ class MoteurLLM:
                  effort: str | None = None,
                  on_token: Any = None,
                  cancel_event: Any = None,
-                 timeout: float | None = None) -> dict[str, Any] | None:
+                 timeout: float | None = None,
+                 route: str | None = None,
+                 tools: list[dict[str, Any]] | None = None,
+                 tool_choice: Any = None) -> dict[str, Any] | None:
         """Complétion via le pont. En cas d'échec, retourne un dict codifié :
         {"erreur": LIBELLE_INDISPONIBLE, "code": <code pont>, "detail_interne": <brut>}.
         Le champ `detail_interne` ne doit JAMAIS être rendu à l'utilisateur.
@@ -137,6 +140,12 @@ class MoteurLLM:
                 corps_envoye["model"] = mid
         if effort in ("low", "medium", "high", "xhigh", "max"):
             corps_envoye["effort"] = effort
+        if route in ("fast", "reasoning", "code", "vision"):
+            corps_envoye["route"] = route
+        if tools:
+            corps_envoye["tools"] = tools[:32]
+            if tool_choice is not None:
+                corps_envoye["tool_choice"] = tool_choice
         corps = json.dumps(corps_envoye).encode()
         debut = time.time()
         dernier: dict[str, Any] | None = None

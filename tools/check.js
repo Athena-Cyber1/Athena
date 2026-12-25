@@ -218,6 +218,14 @@ try {
       }
     }
   }
+  const uxA = path.join(dir, 'ux-plus.js');
+  const uxB = path.join(uiDir, 'js', 'ux-plus.js');
+  if (fs.existsSync(uxA) && fs.existsSync(uxB)) {
+    const norm = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+    if (norm(uxA) !== norm(uxB)) {
+      signaler('ui/js/ux-plus.js diverge de docs/ux-plus.js (synchroniser pour eviter la derive)');
+    }
+  }
   console.log('ui/ modulaire verifie');
 })();
 

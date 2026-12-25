@@ -64,7 +64,7 @@
 // Aucun CORS (serveur-à-serveur). Aucun détail d'infrastructure ne franchit
 // la frontière HTTP : les messages d'erreur sont des phrases neutres.
 import ZAI from 'z-ai-web-dev-sdk';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
@@ -173,6 +173,66 @@ const NVIDIA_KEY = cleNvidia();
 const OPENROUTER_BASE = (Bun.env.ATHENA_OPENROUTER_BASE
   ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
 const OPENROUTER_KEY = (Bun.env.ATHENA_OPENROUTER_KEY || '').trim();
+// ---- Mode cassette Record/Replay (harness éval déterministe) ----------------
+const CASSETTE_MODE = (Bun.env.ATHENA_BRIDGE_CASSETTE_MODE || '').trim().toLowerCase(); // '' | 'record' | 'replay'
+const CASSETTE_FILE = (Bun.env.ATHENA_BRIDGE_CASSETTE_FILE || '').trim();
+type EntreeCassette = { texte: string; fin: string | null; provider: string; model: string | null; tool_calls?: unknown[] };
+const cassetteData: Map<string, EntreeCassette> = new Map();
+if (CASSETTE_FILE && (CASSETTE_MODE === 'record' || CASSETTE_MODE === 'replay')) {
+  try {
+    if (existsSync(CASSETTE_FILE)) {
+      const brut = JSON.parse(readFileSync(CASSETTE_FILE, 'utf8')) as Record<string, EntreeCassette>;
+      for (const [k, v] of Object.entries(brut || {})) cassetteData.set(k, v);
+    }
+  } catch (e) {
+    console.warn(`[llm-bridge] lecture cassette impossible : ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+function sauverCassette(cle: string, entree: EntreeCassette): void {
+  if (CASSETTE_MODE !== 'record' || !CASSETTE_FILE) return;
+  cassetteData.set(cle, entree);
+  try {
+    writeFileSync(CASSETTE_FILE, JSON.stringify(Object.fromEntries(cassetteData), null, 2), 'utf8');
+  } catch (e) {
+    console.warn(`[llm-bridge] écriture cassette impossible : ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+// ---- Télémétrie EWMA & routage dynamique par intention ----------------------
+type RouteIntention = 'fast' | 'reasoning' | 'code' | 'vision';
+const ROUTES_INTENTION = new Set<RouteIntention>(['fast', 'reasoning', 'code', 'vision']);
+const ewmaParProvider = new Map<string, { latence_ms: number; n: number; succes: number; echecs: number }>();
+function noterLatence(providerId: string, dureeMs: number, ok: boolean): void {
+  const prev = ewmaParProvider.get(providerId) ?? { latence_ms: dureeMs, n: 0, succes: 0, echecs: 0 };
+  const alpha = 0.25;
+  prev.latence_ms = prev.n === 0 ? dureeMs : Math.round(alpha * dureeMs + (1 - alpha) * prev.latence_ms);
+  prev.n += 1;
+  if (ok) prev.succes += 1;
+  else prev.echecs += 1;
+  ewmaParProvider.set(providerId, prev);
+}
+function resoudreModeleParIntention(route: RouteIntention | null): string {
+  if (!route) return '';
+  if (route === 'vision') {
+    return NVIDIA_KEY ? 'nvidia:meta/llama-3.2-11b-vision-instruct' : '';
+  }
+  if (route === 'reasoning') {
+    if (OPENROUTER_KEY) return 'openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
+    if (NVIDIA_KEY) return 'nvidia:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+    return '';
+  }
+  if (route === 'code') {
+    if (OPENROUTER_KEY) return 'openrouter:qwen/qwen3.8-27b:free';
+    if (NVIDIA_KEY) return 'nvidia:nvidia/nemotron-3-super-120b-a12b';
+    return '';
+  }
+  if (route === 'fast') {
+    if (NVIDIA_KEY) return 'nvidia:google/diffusiongemma-26b-a4b-it';
+    if (OPENROUTER_KEY) return 'openrouter:z-ai/glm-5.2:free';
+    return `pollinations:${POLLINATIONS_MODEL}`;
+  }
+  return '';
+}
 const OPENROUTER_TIMEOUT_MS = 60_000;
 const OPENROUTER_MODELES = [
   'z-ai/glm-5.2:free',
@@ -890,7 +950,9 @@ async function appelNvidia(
   max_tokens: number,
   effort: string | null = null,
   timeoutBorneMs?: number,
-): Promise<{ ok: true; texte: string; fin: string | null; model: string } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
+  tools?: unknown[],
+  tool_choice?: unknown,
+): Promise<{ ok: true; texte: string; fin: string | null; model: string; tool_calls?: unknown[] } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
   if (!NVIDIA_KEY) {
     return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id} : clé NVIDIA absente` };
   }
@@ -921,6 +983,8 @@ async function appelNvidia(
         max_tokens: Math.min(max_tokens, 32_768),
         stream: false,
         ...(envoieEffort ? { reasoning_effort: effortValide } : {}),
+        ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
+        ...(tool_choice !== undefined ? { tool_choice } : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -937,14 +1001,16 @@ async function appelNvidia(
       };
     }
     const data = (await reponse.json()) as {
-      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+      choices?: Array<{ message?: { content?: string; tool_calls?: unknown[] }; finish_reason?: string }>;
     };
-    const texte = data?.choices?.[0]?.message?.content ?? '';
+    const msg = data?.choices?.[0]?.message;
+    const texte = msg?.content ?? '';
+    const tool_calls = Array.isArray(msg?.tool_calls) && msg.tool_calls.length > 0 ? msg.tool_calls : undefined;
     const fin = data?.choices?.[0]?.finish_reason ?? null;
-    if (typeof texte !== 'string' || texte.trim().length === 0) {
+    if ((typeof texte !== 'string' || texte.trim().length === 0) && !tool_calls) {
       return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : réponse vide` };
     }
-    return { ok: true, texte, fin, model: modele };
+    return { ok: true, texte: typeof texte === 'string' ? texte : '', fin, model: modele, ...(tool_calls ? { tool_calls } : {}) };
   } catch (e: unknown) {
     const brut = e instanceof Error ? e.message : String(e);
     if (/abort|timeout/i.test(brut)) {
@@ -963,7 +1029,9 @@ async function appelOpenRouter(
   max_tokens: number,
   effort: string | null = null,
   timeoutBorneMs?: number,
-): Promise<{ ok: true; texte: string; fin: string | null; model: string } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
+  tools?: unknown[],
+  tool_choice?: unknown,
+): Promise<{ ok: true; texte: string; fin: string | null; model: string; tool_calls?: unknown[] } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
   if (!OPENROUTER_KEY) {
     return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id} : clé OpenRouter absente` };
   }
@@ -984,6 +1052,8 @@ async function appelOpenRouter(
         max_tokens: Math.min(max_tokens, 32_768),
         stream: false,
         ...(effortValide ? { reasoning: { effort: effortValide === 'xhigh' ? 'high' : effortValide } } : {}),
+        ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
+        ...(tool_choice !== undefined ? { tool_choice } : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -1001,15 +1071,16 @@ async function appelOpenRouter(
     }
     const data = (await reponse.json()) as {
       model?: string;
-      choices?: Array<{ message?: { content?: string; reasoning?: string }; finish_reason?: string }>;
+      choices?: Array<{ message?: { content?: string; reasoning?: string; tool_calls?: unknown[] }; finish_reason?: string }>;
     };
     const msg = data?.choices?.[0]?.message;
     const texte = (msg?.content && msg.content.trim().length > 0 ? msg.content : msg?.reasoning) ?? '';
+    const tool_calls = Array.isArray(msg?.tool_calls) && msg.tool_calls.length > 0 ? msg.tool_calls : undefined;
     const fin = data?.choices?.[0]?.finish_reason ?? null;
-    if (typeof texte !== 'string' || texte.trim().length === 0) {
+    if ((typeof texte !== 'string' || texte.trim().length === 0) && !tool_calls) {
       return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : réponse vide` };
     }
-    return { ok: true, texte, fin, model: data?.model || modele };
+    return { ok: true, texte: typeof texte === 'string' ? texte : '', fin, model: data?.model || modele, ...(tool_calls ? { tool_calls } : {}) };
   } catch (e: unknown) {
     const brut = e instanceof Error ? e.message : String(e);
     if (/abort|timeout/i.test(brut)) {
@@ -1103,7 +1174,7 @@ async function appelLocal(
 // Retourne ok+provider, ou ok:false → l'appelant retombe sur la cascade avec
 // le drapeau repli (AUCUNE erreur visible côté utilisateur, N4).
 type ResultatDirect =
-  | { ok: true; texte: string; provider: string; fin: string | null }
+  | { ok: true; texte: string; provider: string; fin: string | null; tool_calls?: unknown[] }
   | { ok: false; code: string; detail: string; retry_after_ms?: number };
 
 async function modeleDirect(
@@ -1113,6 +1184,8 @@ async function modeleDirect(
   max_tokens: number,
   effort: string | null,
   echeance: number,
+  tools?: unknown[],
+  tool_choice?: unknown,
 ): Promise<ResultatDirect> {
   const restant = () => echeance - Date.now();
   if (restant() <= 0) return { ok: false, code: CODE.TIMEOUT, detail: 'budget global dépassé avant modèle direct' };
@@ -1173,7 +1246,7 @@ async function modeleDirect(
     }
     return avecCircuit(p.id, async () => {
       const t = Math.min(TIMEOUT_EFFORT_LONG_MS, Math.max(500, restant()));
-      const r = await appelNvidia({ ...p, model: nom }, messages, temperature, max_tokens, effort, t);
+      const r = await appelNvidia({ ...p, model: nom }, messages, temperature, max_tokens, effort, t, tools, tool_choice);
       return r.ok ? { ...r, provider: p.id } : r;
     });
   }
@@ -1183,7 +1256,7 @@ async function modeleDirect(
     const nom = model.slice('openrouter:'.length) || OPENROUTER_MODELES[0];
     return avecCircuit(p.id, async () => {
       const t = Math.min(TIMEOUT_EFFORT_LONG_MS, Math.max(500, restant()));
-      const r = await appelOpenRouter({ ...p, model: nom }, messages, temperature, max_tokens, effort, t);
+      const r = await appelOpenRouter({ ...p, model: nom }, messages, temperature, max_tokens, effort, t, tools, tool_choice);
       return r.ok ? { ...r, provider: p.id } : r;
     });
   }
@@ -1211,7 +1284,7 @@ async function modeleDirect(
 }
 
 // ---- Cascade multi-provider avec retries ------------------------------------------
-type Resultat = { ok: true; texte: string; provider: string; duree_ms: number; fin: string | null; model: string | null } | { ok: false; code: string; detail: string };
+type Resultat = { ok: true; texte: string; provider: string; duree_ms: number; fin: string | null; model: string | null; tool_calls?: unknown[] } | { ok: false; code: string; detail: string };
 
 async function cascadeComplete(
   messages: Message[],
@@ -1219,6 +1292,8 @@ async function cascadeComplete(
   max_tokens: number,
   effort: string | null = null,
   echeanceParam?: number,
+  tools?: unknown[],
+  tool_choice?: unknown,
 ): Promise<Resultat> {
   const debut = Date.now();
   const budgetTotal = effort && EFFORTS_LONGS.has(effort)
@@ -1282,20 +1357,23 @@ async function cascadeComplete(
           return { ok: false, code: CODE.TIMEOUT, detail: `budget global dépassé avant appel (tour ${tour})` };
         }
         const timeout = Math.max(500, Math.min(provider.timeout_ms, reste));
+        const tAppel = performance.now();
         const resultat =
           provider.kind === 'pollinations'
             ? await appelPollinationsAvecModeles(messages, temperature, max_tokens, timeout)
             : provider.kind === 'nvidia'
-              ? await appelNvidia(provider, messages, temperature, max_tokens, effort, timeout)
+              ? await appelNvidia(provider, messages, temperature, max_tokens, effort, timeout, tools, tool_choice)
               : provider.kind === 'openrouter'
-                ? await appelOpenRouter(provider, messages, temperature, max_tokens, effort, timeout)
+                ? await appelOpenRouter(provider, messages, temperature, max_tokens, effort, timeout, tools, tool_choice)
                 : await appelZai(provider, messages, temperature, max_tokens, timeout);
+        noterLatence(provider.id, Math.round(performance.now() - tAppel), resultat.ok);
         if (resultat.ok) {
           noterSucces(provider.id);
           // v20261004b : le modèle RÉELLEMENT servi (rotation nvidia) remonte
           // dans la réponse → le badge « via … » dit la vérité.
           const modeleReel = (resultat as { model?: string }).model ?? provider.model ?? null;
-          return { ok: true, texte: resultat.texte, provider: provider.id, duree_ms: Date.now() - debut, fin: resultat.fin, model: modeleReel };
+          const tool_calls = (resultat as { tool_calls?: unknown[] }).tool_calls;
+          return { ok: true, texte: resultat.texte, provider: provider.id, duree_ms: Date.now() - debut, fin: resultat.fin, model: modeleReel, ...(tool_calls ? { tool_calls } : {}) };
         }
         dernierCode = resultat.code;
         dernierDetail = resultat.detail;
@@ -1367,6 +1445,9 @@ type ParamsCompletion = {
   modeleChoisi: string;
   effort: string | null;
   noCache: boolean;
+  route?: RouteIntention | null;
+  tools?: unknown[];
+  tool_choice?: unknown;
 };
 
 type ResultatFlux =
@@ -1740,25 +1821,30 @@ function capacitesProvider(id: string): Record<string, unknown> {
 }
 
 async function executerCompletion(params: ParamsCompletion): Promise<
-  | { ok: true; texte: string; provider: string; model: string | null; fin: string | null; repli: boolean; duree_ms: number; usage?: Record<string, unknown> }
+  | { ok: true; texte: string; provider: string; model: string | null; fin: string | null; repli: boolean; duree_ms: number; usage?: Record<string, unknown>; tool_calls?: unknown[] }
   | { ok: false; code: string; detail: string }
 > {
   const echeance = Date.now() + (params.effort && EFFORTS_LONGS.has(params.effort)
     ? Math.max(BUDGET_TOTAL_MS, BUDGET_EFFORT_LONG_MS)
     : BUDGET_TOTAL_MS);
   const depart = Date.now();
-  if (params.modeleChoisi && params.modeleChoisi !== "auto") {
-    const direct = await modeleDirect(params.modeleChoisi, params.msgs, params.temperature, params.max_tokens, params.effort, echeance);
+  const modeleEffectif = (params.modeleChoisi && params.modeleChoisi !== "auto")
+    ? params.modeleChoisi
+    : resoudreModeleParIntention(params.route ?? null);
+  if (modeleEffectif && modeleEffectif !== "auto") {
+    const t0 = performance.now();
+    const direct = await modeleDirect(modeleEffectif, params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
     if (direct.ok) {
-      return { ok: true, texte: direct.texte, provider: direct.provider, model: params.modeleChoisi, fin: direct.fin, repli: false, duree_ms: Date.now() - depart };
+      noterLatence(direct.provider, Math.round(performance.now() - t0), true);
+      return { ok: true, texte: direct.texte, provider: direct.provider, model: modeleEffectif, fin: direct.fin, repli: false, duree_ms: Date.now() - depart, ...(direct.tool_calls ? { tool_calls: direct.tool_calls } : {}) };
     }
     console.error(`[llm-bridge] /complete modèle choisi indisponible → cascade (${direct.code})`);
-    const r = await cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance);
-    if (r.ok) return { ok: true, texte: r.texte, provider: r.provider, model: r.model, fin: r.fin, repli: true, duree_ms: r.duree_ms };
+    const r = await cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
+    if (r.ok) return { ok: true, texte: r.texte, provider: r.provider, model: r.model, fin: r.fin, repli: true, duree_ms: r.duree_ms, ...(r.tool_calls ? { tool_calls: r.tool_calls } : {}) };
     return { ok: false, code: r.code, detail: r.detail };
   }
-  const r = await cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance);
-  if (r.ok) return { ok: true, texte: r.texte, provider: r.provider, model: r.model, fin: r.fin, repli: false, duree_ms: r.duree_ms };
+  const r = await cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
+  if (r.ok) return { ok: true, texte: r.texte, provider: r.provider, model: r.model, fin: r.fin, repli: false, duree_ms: r.duree_ms, ...(r.tool_calls ? { tool_calls: r.tool_calls } : {}) };
   return { ok: false, code: r.code, detail: r.detail };
 }
 
@@ -1863,6 +1949,30 @@ const serveur = Bun.serve({
         }, statut);
       }
 
+      // ---------- GET /metrics (observabilité EWMA / cache / cassette) ----------
+      if (requete.method === 'GET' && chemin === '/metrics') {
+        statut = 200;
+        const totalRequetes = compteurs.complete_ok + compteurs.complete_cache_servi;
+        const cacheHitRatio = totalRequetes > 0 ? Number((compteurs.complete_cache_servi / totalRequetes).toFixed(4)) : 0;
+        return json({
+          service: 'llm-bridge',
+          version: VERSION,
+          cassette: { mode: CASSETTE_MODE || 'off', entrees: cassetteData.size },
+          cache: { entrees: cache.size, taille_max: CACHE_TAILLE, hit_ratio: cacheHitRatio },
+          ewma: Object.fromEntries(
+            Array.from(ewmaParProvider.entries()).map(([id, m]) => [
+              id,
+              {
+                latence_ms: m.latence_ms,
+                appels: m.n,
+                taux_succes: m.n > 0 ? Number((m.succes / m.n).toFixed(4)) : 1,
+              },
+            ]),
+          ),
+          compteurs,
+        }, statut);
+      }
+
       // ---------- GET /modeles + POST /modeles (v2.2.0 HUD) ----------
       if (chemin === '/modeles' && (requete.method === 'GET' || requete.method === 'POST')) {
         const rafraichir = requete.method === 'POST';
@@ -1920,14 +2030,38 @@ const serveur = Bun.serve({
             ? corps.effort
             : null;
         const noCache = corps.no_cache === true;
+        const route: RouteIntention | null =
+          typeof corps.route === 'string' && ROUTES_INTENTION.has(corps.route as RouteIntention)
+            ? (corps.route as RouteIntention)
+            : null;
+        const tools = Array.isArray(corps.tools) ? corps.tools.slice(0, 32) : undefined;
+        const tool_choice = corps.tool_choice;
         compteurs.dernier_effort = effort && effort.length ? effort : compteurs.dernier_effort;
         compteurs.dernier_effort_appel = effort ?? '';
         const msgs = corps.messages as Message[];
-        const params: ParamsCompletion = { msgs, temperature, max_tokens, modeleChoisi, effort, noCache };
+        const params: ParamsCompletion = { msgs, temperature, max_tokens, modeleChoisi, effort, noCache, route, tools, tool_choice };
 
-        const cleModele = modeleChoisi && modeleChoisi !== 'auto' ? modeleChoisi : 'auto';
+        const cleModele = modeleChoisi && modeleChoisi !== 'auto' ? modeleChoisi : (route ? `route:${route}` : 'auto');
         const cle = cleCache(cleModele, msgs, temperature, max_tokens, effort ?? '');
-        if (!noCache) {
+        if (CASSETTE_MODE === 'replay') {
+          const hit = cassetteData.get(cle);
+          if (hit) {
+            statut = 200;
+            return json({
+              texte: hit.texte,
+              duree_ms: 0,
+              provider: hit.provider,
+              model: hit.model,
+              repli: false,
+              fin: hit.fin,
+              cassette: 'replay',
+              ...(hit.tool_calls ? { tool_calls: hit.tool_calls } : {}),
+            }, statut);
+          }
+          statut = 404;
+          return reponseErreur(CODE.AUCUN_PROVIDER, statut, `cassette replay absente (${cle})`, chemin);
+        }
+        if (!noCache && !tools) {
           const enCache = cacheGet(cle);
           if (enCache !== null) {
             compteurs.complete_cache_servi += 1;
@@ -1961,7 +2095,8 @@ const serveur = Bun.serve({
           compteurs.complete_ok += 1;
           compteurs.dernier_succes_ts = Date.now();
           compteurs.dernier_provider_succes = resultat.provider;
-          if (!noCache) cachePut(cle, resultat.texte, resultat.fin, resultat.provider, resultat.model);
+          if (!noCache && !tools) cachePut(cle, resultat.texte, resultat.fin, resultat.provider, resultat.model);
+          sauverCassette(cle, { texte: resultat.texte, fin: resultat.fin, provider: resultat.provider, model: resultat.model, ...(resultat.tool_calls ? { tool_calls: resultat.tool_calls } : {}) });
           statut = 200;
           return json({
             texte: resultat.texte,
@@ -1971,6 +2106,7 @@ const serveur = Bun.serve({
             repli: resultat.repli,
             fin: resultat.fin,
             ...(resultat.usage ? { usage: resultat.usage } : {}),
+            ...(resultat.tool_calls ? { tool_calls: resultat.tool_calls } : {}),
           }, statut);
         }
 
@@ -2020,13 +2156,19 @@ const serveur = Bun.serve({
           statut = 400;
           return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'model invalide', chemin);
         }
+        const routeStream: RouteIntention | null =
+          typeof corps.route === 'string' && ROUTES_INTENTION.has(corps.route as RouteIntention)
+            ? (corps.route as RouteIntention)
+            : null;
+        const modeleBrut = typeof corps.model === 'string' ? corps.model.trim() : '';
         const params: ParamsCompletion = {
           msgs: corps.messages as Message[],
           temperature: typeof corps.temperature === 'number' ? corps.temperature : 0.6,
           max_tokens: typeof corps.max_tokens === 'number' ? corps.max_tokens : 1200,
-          modeleChoisi: typeof corps.model === 'string' ? corps.model.trim() : '',
+          modeleChoisi: modeleBrut && modeleBrut !== 'auto' ? modeleBrut : resoudreModeleParIntention(routeStream),
           effort: typeof corps.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(corps.effort) ? corps.effort : null,
           noCache: corps.no_cache === true,
+          route: routeStream,
         };
         compteurs.complete_ok += 1;
         compteurs.dernier_succes_ts = Date.now();
@@ -2066,7 +2208,9 @@ const serveur = Bun.serve({
         const maxBrut = typeof corps.max_tokens === 'number' ? corps.max_tokens : (typeof corps.max_completion_tokens === 'number' ? corps.max_completion_tokens : 1200);
         const max_tokens = Math.min(8192, Math.max(1, Math.floor(Number.isFinite(maxBrut) ? maxBrut : 1200)));
         const effort = typeof corps.reasoning_effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(corps.reasoning_effort) ? corps.reasoning_effort : null;
-        const params: ParamsCompletion = { msgs: msgsOpenAI, temperature, max_tokens, modeleChoisi, effort, noCache: true };
+        const toolsOpenAI = Array.isArray(corps.tools) ? corps.tools.slice(0, 32) : undefined;
+        const toolChoiceOpenAI = corps.tool_choice;
+        const params: ParamsCompletion = { msgs: msgsOpenAI, temperature, max_tokens, modeleChoisi, effort, noCache: true, tools: toolsOpenAI, tool_choice: toolChoiceOpenAI };
         if (corps.stream === true) {
           statut = 200;
           return creerFluxCompletion(params, requete, 'openai');
@@ -2082,7 +2226,15 @@ const serveur = Bun.serve({
           object: 'chat.completion',
           created: Math.floor(Date.now() / 1000),
           model: res.model || modeleChoisi || 'athena',
-          choices: [{ index: 0, message: { role: 'assistant', content: res.texte }, finish_reason: res.fin }],
+          choices: [{
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: res.texte,
+              ...(res.tool_calls ? { tool_calls: res.tool_calls } : {}),
+            },
+            finish_reason: res.fin,
+          }],
           usage: res.usage || null,
         }, statut);
       }
