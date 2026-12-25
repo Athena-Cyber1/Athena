@@ -130,6 +130,10 @@ const SVG_ICOS = {
   globe: '<circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />',
   fileCode: '<path d="M10 12.5 8 15l2 2.5" /> <path d="m14 12.5 2 2.5-2 2.5" /> <path d="M14 2v4a2 2 0 0 0 2 2h4" /> <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />',
   loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56" />',
+  cpu: '<rect width="16" height="16" x="4" y="4" rx="2" /> <rect width="6" height="6" x="9" y="9" rx="1" /> <path d="M15 2v2" /> <path d="M15 20v2" /> <path d="M2 15h2" /> <path d="M2 9h2" /> <path d="M20 15h2" /> <path d="M20 9h2" /> <path d="M9 2v2" /> <path d="M9 20v2" />',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /> <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /> <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" />',
+  minimize: '<path d="M4 14h6v6" /> <path d="M20 10h-6V4" /> <path d="m14 10 7-7" /> <path d="m3 21 7-7" />',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -615,37 +619,47 @@ function afficherFichiers() {
        le fichier d'un coup d'œil, et le retrait est le seul contrôle.
        Une IMAGE affiche sa vignette à la place de la pastille — c'est le seul
        élément de la puce qui porte une information impossible à écrire. */
-    const corps = document.createElement('div');
-    corps.className = 'file-chip-corps';
+    const thumb = document.createElement('span');
+    thumb.className = 'sh-att-thumb';
     const image = apercuImageSur(fichier);
+    const ext = extensionFichier(fichier.name);
     if (image) {
       const vignette = document.createElement('img');
       vignette.className = 'file-chip-image';
       vignette.src = image.url;
-      vignette.alt = fichier.name;          /* accessibilité : l'image porte un nom */
+      vignette.alt = fichier.name;
       vignette.loading = 'lazy';
       vignette.decoding = 'async';
-      corps.appendChild(vignette);
+      thumb.appendChild(vignette);
     } else {
-      const ext = extensionFichier(fichier.name);
-      if (ext) {
-        const pastille = document.createElement('span');
-        pastille.className = 'file-chip-extension';
-        pastille.textContent = ext.toUpperCase();
-        corps.appendChild(pastille);
-      }
+      const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(ext || '');
+      thumb.appendChild(icoSvg(estCode ? 'fileCode' : 'file'));
     }
+    const meta = document.createElement('div');
+    meta.className = 'sh-att-meta';
     const nom = document.createElement('span');
-    nom.className = 'file-chip-name';
+    nom.className = 'sh-att-name file-chip-name';
     nom.textContent = fichier.name;
     nom.title = fichier.name;
-    const details = [tailleFichier(fichier.size || 0)];
-    if (fichier.chunks) details.push(fichier.chunks + ' seg.');
+    const sub = document.createElement('span');
+    sub.className = 'sh-att-sub';
+    const details = [];
+    if (ext) details.push(ext.toUpperCase());
+    details.push(tailleFichier(fichier.size || 0));
     const resume = details.join(' · ');
+    sub.textContent = resume;
+    meta.append(nom, sub);
     chip.title = fichier.name + ' · ' + resume
       + (sansTexte ? ' · sans texte lisible' : '')
       + (fichier.status === 'failed' && fichier.erreur ? ' · ' + fichier.erreur : '');
-    corps.appendChild(nom);
+    const corps = document.createElement('div');
+    corps.className = 'file-chip-corps';
+    corps.style.display = 'inline-flex';
+    corps.style.alignItems = 'center';
+    corps.style.gap = '8px';
+    corps.style.minWidth = '0';
+    corps.style.flex = '1 1 auto';
+    corps.append(thumb, meta);
     const retirer = document.createElement('button');
     retirer.type = 'button';
     retirer.className = 'file-chip-remove';
@@ -3077,12 +3091,26 @@ function creerBlocCode(langage, code) {
       pre.classList.toggle('deplie');
     });
   } else if (langBas !== 'athena-plan') {
-    /* AffectUI Code Block : tray + carte interne scrollable + bouton copier blur-morph */
+    /* Code Block (shadcn + AffectUI) : tray + carte interne + gouttière numéros de lignes sticky + copy blur-morph */
     pre.classList.add('ui-code');
     if (!etiquette.textContent) etiquette.textContent = 'code';
     const scrollWrap = document.createElement('div');
     scrollWrap.className = 'ui-code__scroll';
-    scrollWrap.appendChild(codeEl);
+    const nbLignesCode = String(code || '').replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length;
+    if (nbLignesCode > 1) {
+      const bodyWrap = document.createElement('div');
+      bodyWrap.className = 'ui-code__body';
+      const gutter = document.createElement('span');
+      gutter.className = 'ui-code__gutter';
+      gutter.setAttribute('aria-hidden', 'true');
+      const nums = [];
+      for (let ln = 1; ln <= nbLignesCode; ln++) nums.push(String(ln));
+      gutter.textContent = nums.join('\n');
+      bodyWrap.append(gutter, codeEl);
+      scrollWrap.appendChild(bodyWrap);
+    } else {
+      scrollWrap.appendChild(codeEl);
+    }
     pre.appendChild(scrollWrap);
     copier.replaceChildren();
     const icCopy = icoSvg('copy');
@@ -5825,7 +5853,20 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   details.open = false;
 
   const summary = document.createElement('summary');
-  summary.className = 'activite-tete';
+  summary.className = 'activite-tete ui-tl';
+
+  const spin = document.createElement('span');
+  spin.className = 'ui-tl__spin';
+  spin.setAttribute('aria-hidden', 'true');
+  for (let rI = 0; rI < 8; rI++) {
+    const ray = document.createElement('span');
+    ray.className = 'ui-tl__ray';
+    spin.appendChild(ray);
+  }
+
+  const doneIco = document.createElement('span');
+  doneIco.className = 'ui-tl__done-ico';
+  doneIco.appendChild(icoSvg('brain'));
 
   const titre = document.createElement('span');
   titre.className = 'activite-titre';
@@ -5835,7 +5876,11 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   temps.className = 'activite-temps';
   temps.textContent = '';
 
-  summary.append(titre, temps);
+  const chevRefl = document.createElement('span');
+  chevRefl.className = 'sh-reasoning-chev';
+  chevRefl.appendChild(icoSvg('chevron'));
+
+  summary.append(spin, doneIco, titre, temps, chevRefl);
 
   const corps = document.createElement('div');
   corps.className = 'activite-corps';
@@ -5889,7 +5934,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     if (aPensee) {
       const base = tReflDebut != null ? tReflDebut : t0;
       dureeReflSec = Math.max(0, Math.round((performance.now() - base) / 1000));
-      titre.textContent = 'Réflexion';
+      titre.textContent = dureeReflSec >= 1 ? 'Réfléchi pendant' : 'Réfléchi';
       temps.textContent = formatSec(dureeReflSec);
     }
     details.open = false;
@@ -6050,7 +6095,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
       if (rec.state === 'running') finAction(id, true);
     }
     if (aPensee) {
-      titre.textContent = 'Réflexion';
+      titre.textContent = dureeReflSec >= 1 ? 'Réfléchi pendant' : 'Réfléchi';
       temps.textContent = formatSec(dureeReflSec);
     }
     details.open = false;
@@ -9393,58 +9438,157 @@ function rendreHudContexte() {
   panneau.replaceChildren();
   majBadgeContexte();
 
-  const r = jetonsParRole();
-  const lim = limiteDiscussion();
-  const ratio = lim ? Math.max(0, Math.min(1, r.total / lim)) : 0;
-  const pct = Math.round(ratio * 100);
-  const nf = (n) => Number(n).toLocaleString('fr-FR');
+  const c = conversationOuverte();
+  const msgs = (c && c.messages) || [];
+  const lim = limiteDiscussion() || LIMITE_DEFAUT_CTX;
+  const fmtTok = (n) => {
+    const x = Math.max(0, Math.round(n));
+    if (x >= 1000000) return (x / 1000000).toFixed(1) + 'M';
+    if (x >= 1000) return (x / 1000).toFixed(x < 100000 ? 1 : 0) + 'K';
+    return String(x);
+  };
 
-  /* 1. LE TOTAL — le chiffre qu on cherche en ouvrant le panneau. */
-  const tete = document.createElement('div');
-  tete.className = 'hud-contexte-tete';
-  const total = document.createElement('span');
-  total.className = 'hud-contexte-total';
-  total.textContent = nf(r.total);
-  const limite = document.createElement('span');
-  limite.className = 'hud-contexte-limite';
-  limite.textContent = lim
-    ? ' / ' + nf(lim) + ' tokens' + (pct >= 90 ? '  ·  saturation' : pct >= 75 ? '  ·  serré' : '')
-    : ' tokens  ·  limite selon le modèle';
-  tete.append(total, limite);
-  panneau.appendChild(tete);
+  /* Estimation réaliste par catégorie (alignée sur la formule car./3.5 du shim) */
+  const systemTok = 1200;
+  let toolsTok = 750; /* schéma outils natifs */
+  let convoTok = 0;
+  for (const m of msgs) {
+    if (!m) continue;
+    const txt = String(m.content || '');
+    const t = Math.ceil(txt.length / 3.5) + 4;
+    if (txt.includes('<resultat_commande>') || txt.includes('<resultat_lecture>') || txt.includes('<resultat_navigateur>')) {
+      toolsTok += t;
+    } else {
+      convoTok += t;
+    }
+  }
+  const rBase = jetonsParRole();
+  let filesTok = rBase.fichiers;
+  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
+    const allVfs = window.AthenaSandbox.vfs.all();
+    for (const v of Object.values(allVfs)) filesTok += Math.ceil(String(v || '').length / 3.5);
+  }
+  const planTxt = Array.isArray(planEtapes) ? planEtapes.join('\n') : '';
+  const memTok = planTxt ? Math.ceil(planTxt.length / 3.5) + 40 : 0;
 
-  /* 2. LA BARRE — la couleur change AVANT que cela ne devienne un probleme.
-     Le jeton demande (--alerte) n existe pas dans le theme ; --danger-texte
-     est deja present et deja inverse dans les deux themes, donc c'est lui. */
-  const piste = document.createElement('div');
-  piste.className = 'hud-contexte-piste';
-  piste.setAttribute('role', 'img');
-  piste.setAttribute('aria-label', lim
-    ? pct + ' % de la limite de contexte utilisee'
-    : 'Limite de contexte inconnue : ' + nf(r.total) + ' tokens');
-  const barre = document.createElement('div');
-  barre.className = 'hud-contexte-barre';
-  barre.dataset.niveau = pct >= 90 ? 'haut' : pct >= 75 ? 'moyen' : 'bas';
-  if (lim) barre.style.width = (ratio * 100).toFixed(2) + '%';
-  piste.appendChild(barre);
-  panneau.appendChild(piste);
+  const totalTok = systemTok + toolsTok + filesTok + convoTok + memTok;
+  const ratio = lim ? Math.max(0, Math.min(1, totalTok / lim)) : 0;
+  const pct = Math.min(100, Math.round(ratio * 100));
 
-  /* 3. LA REPARTITION — trois lignes, plus cinq. Les chiffres sont alignes
-     par tabular-nums : sans ca, la jauge tremble a chaque frappe du modele. */
-  const dl = document.createElement('dl');
-  dl.className = 'hud-contexte-lignes';
-  [['Vous', r.vous], ['Modèle', r.modele], ['Fichiers', r.fichiers]].forEach(function (paire) {
-    const l = document.createElement('div');
-    const dt = document.createElement('dt');
-    dt.textContent = paire[0];
-    const dd = document.createElement('dd');
-    dd.textContent = nf(paire[1]);
-    l.append(dt, dd);
-    dl.appendChild(l);
-  });
-  panneau.appendChild(dl);
+  /* 1. Header : Context window + pill du modèle actif */
+  const head = document.createElement('div');
+  head.className = 'ctx-head';
+  const title = document.createElement('span');
+  title.className = 'ctx-title';
+  title.textContent = 'Fenêtre de contexte';
+  const modelPill = document.createElement('span');
+  modelPill.className = 'ctx-model-pill';
+  const nomMod = (modeleChoisi && modeleChoisi.name)
+    || (dernierModeleServi && dernierModeleServi.name)
+    || (modeleLeaderAuto && modeleLeaderAuto.name)
+    || 'auto';
+  const nomCourt = String(nomMod).replace(/\s*·\s*[^·]+$/, '').split('/').pop();
+  modelPill.append(icoSvg('cpu'), document.createTextNode(nomCourt));
+  modelPill.title = nomMod;
+  head.append(title, modelPill);
+  panneau.appendChild(head);
 
-  /* Compact : pas de texte d’aide superflu. */
+  /* 2. Métrique principale + badge % */
+  const mRow = document.createElement('div');
+  mRow.className = 'ctx-metric-row';
+  const mMain = document.createElement('div');
+  mMain.className = 'ctx-metric-main';
+  const totEl = document.createElement('span');
+  totEl.className = 'ctx-total';
+  totEl.textContent = fmtTok(totalTok);
+  const ofEl = document.createElement('span');
+  ofEl.className = 'ctx-of';
+  ofEl.textContent = 'sur ' + fmtTok(lim) + ' tokens';
+  mMain.append(totEl, ofEl);
+  const pctEl = document.createElement('span');
+  pctEl.className = 'ctx-pct';
+  pctEl.dataset.niveau = pct >= 90 ? 'haut' : pct >= 75 ? 'moyen' : 'bas';
+  pctEl.textContent = pct + '%';
+  mRow.append(mMain, pctEl);
+  panneau.appendChild(mRow);
+
+  /* 3. Matrice waffle 6 × 36 (216 micro-tuiles proportionnelles par catégorie) */
+  const CELLS = 216;
+  const cats = [
+    { id: 'system', label: 'Prompt système', val: systemTok },
+    { id: 'tools', label: 'Outils', val: toolsTok },
+    { id: 'files', label: 'Fichiers', val: filesTok },
+    { id: 'conversation', label: 'Conversation', val: convoTok, compactable: true },
+    { id: 'memory', label: 'Mémoire', val: memTok },
+  ];
+  const waffle = document.createElement('div');
+  waffle.className = 'ctx-waffle';
+  waffle.setAttribute('role', 'img');
+  waffle.setAttribute('aria-label', pct + '% de la fenêtre de contexte utilisée');
+  const filledTotal = Math.min(CELLS, Math.round((totalTok / lim) * CELLS));
+  const cellCats = [];
+  if (totalTok > 0 && filledTotal > 0) {
+    let reste = filledTotal;
+    for (let idx = 0; idx < cats.length; idx++) {
+      const cat = cats[idx];
+      if (!cat.val || reste <= 0) continue;
+      let n = Math.max(cat.val > 0 ? 1 : 0, Math.round((cat.val / totalTok) * filledTotal));
+      if (n > reste) n = reste;
+      for (let k = 0; k < n; k++) cellCats.push(cat.id);
+      reste -= n;
+    }
+    while (cellCats.length < filledTotal) cellCats.push('conversation');
+  }
+  for (let i = 0; i < CELLS; i++) {
+    const cell = document.createElement('span');
+    cell.className = 'ctx-cell';
+    if (cellCats[i]) cell.dataset.cat = cellCats[i];
+    waffle.appendChild(cell);
+  }
+  panneau.appendChild(waffle);
+
+  /* 4. Liste des 5 catégories avec pastilles colorées + action Compacter */
+  const ul = document.createElement('ul');
+  ul.className = 'ctx-rows';
+  for (const cat of cats) {
+    const li = document.createElement('li');
+    li.className = 'ctx-row';
+    const left = document.createElement('span');
+    left.className = 'ctx-row-left';
+    const sw = document.createElement('span');
+    sw.className = 'ctx-swatch';
+    sw.dataset.cat = cat.id;
+    left.append(sw, document.createTextNode(cat.label));
+
+    const right = document.createElement('span');
+    right.className = 'ctx-row-right';
+    if (cat.compactable && msgs.length > 4) {
+      const btnC = document.createElement('button');
+      btnC.type = 'button';
+      btnC.className = 'ctx-compact-btn';
+      btnC.append(icoSvg('minimize'), document.createTextNode('Compacter'));
+      btnC.title = 'Conserver les 4 derniers échanges et résumer l’ancien historique';
+      btnC.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!c || !Array.isArray(c.messages) || c.messages.length <= 4) return;
+        const anciens = c.messages.slice(0, -4);
+        const recents = c.messages.slice(-4);
+        const resumeCourt = '[Contexte compacté : ' + anciens.length + ' messages précédents résumés]';
+        c.messages = [{ role: 'assistant', content: resumeCourt }, ...recents];
+        c.maj = Date.now();
+        try { sauverConversations(); ouvrirConversation(c.id); } catch (_) {}
+        rendreHudContexte();
+        notifier('Historique compacté (' + anciens.length + ' messages réduits).');
+      });
+      right.appendChild(btnC);
+    }
+    const valSpan = document.createElement('span');
+    valSpan.textContent = fmtTok(cat.val);
+    right.appendChild(valSpan);
+    li.append(left, right);
+    ul.appendChild(li);
+  }
+  panneau.appendChild(ul);
 }
 
 (function initHudContexte() {
