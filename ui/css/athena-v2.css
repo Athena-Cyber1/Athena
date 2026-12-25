@@ -2993,6 +2993,54 @@ dl.hud-contexte-lignes dd {
 .ctx-compact-btn:hover { background: var(--carte-doux); color: var(--texte); }
 .ctx-compact-btn .ico { width: 12px; height: 12px; }
 
+/* ---- Context Panel : sous-liste dépliable Fichiers ⌄ --------------------- */
+.ctx-files-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ctx-files-toggle .ico {
+  width: 12px;
+  height: 12px;
+  color: var(--texte-muet);
+  transition: transform 150ms var(--ease);
+}
+.ctx-files-toggle[aria-expanded="true"] .ico { transform: rotate(90deg); }
+.ctx-files-list {
+  list-style: none;
+  margin: 4px 0 2px 18px;
+  padding: 4px 0 4px 10px;
+  border-left: 1px solid var(--bord);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ctx-files-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--texte-doux);
+}
+.ctx-files-item span:first-child {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-files-item span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+  flex-shrink: 0;
+}
+
 /* ---- AffectUI Thinking Loader (.ui-tl) & shadcn Reasoning (.sh-reasoning) - */
 .ui-tl {
   display: inline-flex;
@@ -3000,6 +3048,19 @@ dl.hud-contexte-lignes dd {
   gap: 8px;
   font-size: 0.85rem;
   color: var(--texte-muet);
+}
+.ui-tl__phase-in {
+  display: inline-block;
+  animation: uiTlPhaseIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes uiTlPhaseIn {
+  from { opacity: 0; transform: translateY(6px); filter: blur(2px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.activite-live.en-cours .pensee-vive {
+  max-height: 150px;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 14%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 14%, #000 88%, transparent 100%);
 }
 .ui-tl__spin {
   position: relative;
@@ -3077,12 +3138,33 @@ dl.hud-contexte-lignes dd {
   color: var(--texte-muet);
   user-select: none;
 }
+.md pre.outil-ligne > .exec-sortie.en-cours::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 4px;
+  vertical-align: -2px;
+  background: var(--texte-doux);
+  animation: athenaBlink 1s steps(2, start) infinite;
+}
+@keyframes athenaBlink {
+  to { opacity: 0; }
+}
 
 /* ---- shadcn Code Block numéros de lignes (.ui-code__body + gutter) ------- */
 .md pre.ui-code .ui-code__body {
   display: flex;
   align-items: stretch;
   min-width: max-content;
+}
+.md pre.ui-code.wrap .ui-code__body {
+  min-width: 0;
+  width: 100%;
+}
+.md pre.ui-code.wrap .ui-code__body > code {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .md pre.ui-code .ui-code__gutter {
   position: sticky;
@@ -3092,7 +3174,7 @@ dl.hud-contexte-lignes dd {
   padding: 12px 10px 12px 12px;
   text-align: right;
   font-family: var(--mono);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
   color: var(--texte-muet);
@@ -3110,10 +3192,46 @@ dl.hud-contexte-lignes dd {
   line-height: 1.55;
   tab-size: 2;
 }
+.md pre.ui-code .ui-code__wrap {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--texte-muet);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.md pre.ui-code .ui-code__wrap:hover,
+.md pre.ui-code.wrap .ui-code__wrap {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.md pre.ui-code .ui-code__wrap .ico { width: 14px; height: 14px; }
 
-/* ---- shadcn Attachment (.file-chip & .fichier-joint) --------------------- */
-.file-chip,
+/* ---- shadcn Attachment (.file-chip & .fichier-joint-item) ---------------- */
 .fichier-joint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.fichier-joint-liste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.file-chip,
+.fichier-joint-item {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -3127,7 +3245,7 @@ dl.hud-contexte-lignes dd {
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .file-chip:hover,
-.fichier-joint:hover {
+.fichier-joint-item:hover {
   border-color: color-mix(in srgb, var(--texte) 24%, var(--bord-fort));
   background: var(--carte-doux);
 }

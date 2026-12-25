@@ -134,6 +134,7 @@ const SVG_ICOS = {
   brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /> <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /> <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" />',
   minimize: '<path d="M4 14h6v6" /> <path d="M20 10h-6V4" /> <path d="m14 10 7-7" /> <path d="m3 21 7-7" />',
   image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
+  wrapText: '<line x1="3" x2="21" y1="6" y2="6" /> <path d="M3 12h15a3 3 0 1 1 0 6h-4" /> <polyline points="16 16 14 18 16 20" /> <line x1="3" x2="10" y1="18" y2="18" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -2960,7 +2961,7 @@ function creerBlocCode(langage, code) {
     pre.classList.add('exec-bloc');
     const executer = document.createElement('button');
     executer.type = 'button';
-    executer.className = 'code-exec';
+    executer.className = 'code-exec ui-button'; executer.dataset.variant = 'secondary'; executer.dataset.size = 'sm';
     executer.title = 'Exécuter via l’agent local (127.0.0.1:3020)';
     executer.setAttribute('aria-label', 'Exécuter la commande');
     executer.textContent = 'Exécuter';
@@ -2990,7 +2991,7 @@ function creerBlocCode(langage, code) {
     pre.dataset.lecture = (langage || '').toLowerCase();
     const lire = document.createElement('button');
     lire.type = 'button';
-    lire.className = 'code-exec code-lire';
+    lire.className = 'code-exec code-lire ui-button'; lire.dataset.variant = 'secondary'; lire.dataset.size = 'sm';
     lire.title = 'Lecture via l’agent local (127.0.0.1:3020) — sûre, sans shell';
     lire.setAttribute('aria-label', 'Lire');
     lire.textContent = 'Lire';
@@ -3012,7 +3013,7 @@ function creerBlocCode(langage, code) {
     pre.classList.add('nav-bloc');
     const lancer = document.createElement('button');
     lancer.type = 'button';
-    lancer.className = 'code-exec code-nav';
+    lancer.className = 'code-exec code-nav ui-button'; lancer.dataset.variant = 'secondary'; lancer.dataset.size = 'sm';
     lancer.title = 'Piloter Firefox via l’agent local (127.0.0.1:3020)';
     lancer.setAttribute('aria-label', 'Lancer l’action navigateur');
     lancer.textContent = 'Lancer';
@@ -3032,7 +3033,7 @@ function creerBlocCode(langage, code) {
     pre.classList.add('run-bloc');
     const runBtn = document.createElement('button');
     runBtn.type = 'button';
-    runBtn.className = 'code-exec code-run';
+    runBtn.className = 'code-exec code-run ui-button'; runBtn.dataset.variant = 'secondary'; runBtn.dataset.size = 'sm';
     runBtn.title = 'Exécuter / tester ce fichier (agent local ou sandbox navigateur)';
     runBtn.setAttribute('aria-label', 'Exécuter le fichier');
     runBtn.textContent = 'Exécuter';
@@ -3112,6 +3113,18 @@ function creerBlocCode(langage, code) {
       scrollWrap.appendChild(codeEl);
     }
     pre.appendChild(scrollWrap);
+    const btnWrap = document.createElement('button');
+    btnWrap.type = 'button';
+    btnWrap.className = 'ui-code__wrap';
+    btnWrap.title = 'Retour à la ligne';
+    btnWrap.setAttribute('aria-label', 'Activer ou désactiver le retour à la ligne');
+    btnWrap.setAttribute('aria-pressed', 'false');
+    btnWrap.appendChild(icoSvg('wrapText'));
+    btnWrap.addEventListener('click', () => {
+      const actif = pre.classList.toggle('wrap');
+      btnWrap.setAttribute('aria-pressed', actif ? 'true' : 'false');
+    });
+    actionsBloc.insertBefore(btnWrap, copier);
     copier.replaceChildren();
     const icCopy = icoSvg('copy');
     icCopy.classList.add('ui-code__copy-icon');
@@ -3128,7 +3141,7 @@ function creerBlocCode(langage, code) {
   if (/^(html?|xhtml|svg)$/i.test((langage || '').trim())) {
     const interp = document.createElement('button');
     interp.type = 'button';
-    interp.className = 'code-interpreter';
+    interp.className = 'code-interpreter ui-button'; interp.dataset.variant = 'secondary'; interp.dataset.size = 'sm';
     interp.title = 'Interpréter ce code dans le HUD à droite';
     interp.textContent = 'Interpréter';
     interp.addEventListener('click', () => {
@@ -4348,8 +4361,17 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
     if (pre) pre.appendChild(dZ);
     return dZ;
   })();
+  const trActifL = typeof window !== 'undefined' ? window.__athenaTrackerActif : null;
+  const trIdL = 'read:' + type + ':' + Date.now();
+  const cibleL = (lireParamsBloc(brut).fichier || lireParamsBloc(brut).chemin || lireParamsBloc(brut).motif || '').slice(0, 60);
+  if (trActifL && typeof trActifL.debutAction === 'function') {
+    const vMap = { read: 'Lit', list: 'Liste', grep: 'Recherche' };
+    const iMap = { read: 'file', list: 'folder', grep: 'search' };
+    trActifL.debutAction(trIdL, vMap[type] || 'Lit', cibleL, iMap[type] || 'file');
+  }
   const debut = Date.now();
   const finir = (d) => {
+    if (trActifL && typeof trActifL.finAction === 'function') trActifL.finAction(trIdL, Boolean(d.ok));
     /* v20261007 : coupe tête+queue — un `slice(0, 4000)` cachait la FIN d'une
      lecture (c'est là que sont les dernières lignes significatives, et pour
      un grep les occurrences trouvées plus bas), alors que le modèle, lui,
@@ -4572,12 +4594,19 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
   if (statutEl) { statutEl.replaceChildren(icoSvg('loader')); statutEl.className = 'outil-statut en-cours'; }
   const zone = pre ? (pre.querySelector('.exec-sortie') || (() => {
     const dZ = document.createElement('div');
-    dZ.className = 'exec-sortie';
+    dZ.className = 'exec-sortie en-cours';
     pre.appendChild(dZ);
     return dZ;
   })()) : null;
+  if (zone) zone.classList.add('en-cours');
+  const trActif = typeof window !== 'undefined' ? window.__athenaTrackerActif : null;
+  const trId = 'run:' + chemin + ':' + Date.now();
+  if (trActif && typeof trActif.debutAction === 'function') {
+    trActif.debutAction(trId, modeTest ? 'Teste' : 'Exécute', chemin, 'play');
+  }
   const debut = Date.now();
   const finir = (d) => {
+    if (trActif && typeof trActif.finAction === 'function') trActif.finAction(trId, Boolean(d.ok));
     if (zone) {
       const txt = [d.stdout, d.stderr].filter(Boolean).join('\n') || (d.ok ? '(sortie vide — code 0)' : '(échec)');
       zone.textContent = couperTeteQueue(txt, 4000);
@@ -5913,14 +5942,24 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     }, 500);
   };
 
+  function animerTitre(txt) {
+    if (titre.textContent === txt) return;
+    titre.textContent = txt;
+    titre.classList.remove('ui-tl__phase-in');
+    void titre.offsetWidth;
+    titre.classList.add('ui-tl__phase-in');
+  }
+
   function marquerReflexion() {
     if (termine || reflexionClose) return;
     aPensee = true;
     if (!enReflexion) {
       enReflexion = true;
       tReflDebut = performance.now();
-      titre.textContent = 'Réflexion';
+      animerTitre('Réflexion');
       details.classList.add('en-cours');
+      /* shadcn Reasoning : s’ouvre automatiquement pendant le flux de pensée, puis se replie dès la fin */
+      details.open = true;
       demarrerChrono();
     }
   }
@@ -5934,7 +5973,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     if (aPensee) {
       const base = tReflDebut != null ? tReflDebut : t0;
       dureeReflSec = Math.max(0, Math.round((performance.now() - base) / 1000));
-      titre.textContent = dureeReflSec >= 1 ? 'Réfléchi pendant' : 'Réfléchi';
+      animerTitre(dureeReflSec >= 1 ? 'Réfléchi pendant' : 'Réfléchi');
       temps.textContent = formatSec(dureeReflSec);
     }
     details.open = false;
@@ -6311,6 +6350,7 @@ zone.className = 'diffusion';
           if (cibleP.startsWith(affichePensee)) penseeEl.append(document.createTextNode(cibleP.slice(affichePensee.length)));
           else penseeEl.textContent = cibleP;
           affichePensee = cibleP;
+          penseeEl.scrollTop = penseeEl.scrollHeight;
         }
       }
       defilerSiBas();
@@ -7117,16 +7157,6 @@ function bulle(role, contenu, outil, meta, options) {
   if (meta && meta.attachments && meta.attachments.length) {
     const carte = document.createElement('div');
     carte.className = 'fichier-joint';
-    const entete = document.createElement('div');
-    entete.className = 'fichier-joint-tete';
-    entete.appendChild(icoSvg('file'));
-    const titre = document.createElement('span');
-    titre.className = 'fichier-joint-titre';
-    titre.textContent = 'Fichier' + (meta.attachments.length > 1 ? 's analysés' : ' analysé');
-    const compteur = document.createElement('span');
-    compteur.className = 'fichier-joint-compte';
-    compteur.textContent = String(meta.attachments.length);
-    entete.append(titre, compteur);
     const liste = document.createElement('ul');
     liste.className = 'fichier-joint-liste';
     meta.attachments.forEach((piece) => {
@@ -7136,30 +7166,30 @@ function bulle(role, contenu, outil, meta, options) {
       const item = document.createElement('li');
       item.className = 'fichier-joint-item';
       const extension = extensionFichier(nomComplet);
-      if (extension) {
-        const pastille = document.createElement('span');
-        pastille.className = 'fichier-joint-extension';
-        pastille.textContent = extension;
-        item.appendChild(pastille);
-      }
+      const thumb = document.createElement('span');
+      thumb.className = 'sh-att-thumb';
+      const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(extension || '');
+      thumb.appendChild(icoSvg(estCode ? 'fileCode' : 'file'));
+      const metaBox = document.createElement('div');
+      metaBox.className = 'sh-att-meta';
       const nom = document.createElement('span');
-      nom.className = 'fichier-joint-nom';
+      nom.className = 'sh-att-name fichier-joint-nom';
       nom.textContent = nomComplet;
       nom.title = nomComplet;
-      item.appendChild(nom);
+      metaBox.appendChild(nom);
       const details = [];
+      if (extension) details.push(extension.toUpperCase());
       if (piece && Number.isFinite(piece.size)) details.push(tailleFichier(piece.size));
-      if (piece && Number.isFinite(piece.chunks)) details.push(piece.chunks + ' seg.');
-      if (piece && piece.status === 'indexed') details.push('indexé');
       if (details.length) {
         const metaFichier = document.createElement('span');
-        metaFichier.className = 'fichier-joint-meta';
+        metaFichier.className = 'sh-att-sub fichier-joint-meta';
         metaFichier.textContent = details.join(' · ');
-        item.appendChild(metaFichier);
+        metaBox.appendChild(metaFichier);
       }
+      item.append(thumb, metaBox);
       liste.appendChild(item);
     });
-    carte.append(entete, liste);
+    carte.appendChild(liste);
     b.appendChild(carte);
   }
   if (outil && outil.nom) {
@@ -7567,6 +7597,7 @@ async function genererReponse(convo, opts) {
   /* v7.1 : panneau « raisonnement en direct » (canal de progression NDJSON) */
   const panneau = preferences.raisonnementVisible !== false
     ? creerPanneauRaisonnement(think, vueOuverte) : null;
+  try { window.__athenaTrackerActif = panneau; } catch (_) {}
   /* v20261007 (ex) : plus de panneau a replier en tete de suite. */
   if (!panneau) think.replaceChildren();
   /* v20260926b (direct) : la frappe et la réflexion s'affichent EN DIRECT. */
@@ -7779,7 +7810,7 @@ async function genererReponse(convo, opts) {
           badge.className = 'coupe-badge';
           const btnCont = document.createElement('button');
           btnCont.type = 'button';
-          btnCont.className = 'coupe-continue';
+          btnCont.className = 'coupe-continue ui-button'; btnCont.dataset.variant = 'secondary'; btnCont.dataset.size = 'sm';
           btnCont.textContent = 'Continuer';
           btnCont.title = 'Renvoyer « continue » — la suite s\'écrit dans la même bulle.';
 btnCont.addEventListener('click', () => {
@@ -9464,9 +9495,22 @@ function rendreHudContexte() {
   }
   const rBase = jetonsParRole();
   let filesTok = rBase.fichiers;
+  const fichiersDetails = [];
+  for (const m of msgs) {
+    if (!m || !Array.isArray(m.attachments)) continue;
+    for (const a of m.attachments) {
+      if (!a || !a.name) continue;
+      const t = String(a.texte || a.contenu || a.text || '');
+      fichiersDetails.push({ nom: a.name, tok: t ? Math.ceil(t.length / 3.5) : 24 });
+    }
+  }
   if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
     const allVfs = window.AthenaSandbox.vfs.all();
-    for (const v of Object.values(allVfs)) filesTok += Math.ceil(String(v || '').length / 3.5);
+    for (const [k, v] of Object.entries(allVfs)) {
+      const tk = Math.ceil(String(v || '').length / 3.5);
+      filesTok += tk;
+      fichiersDetails.push({ nom: k, tok: tk });
+    }
   }
   const planTxt = Array.isArray(planEtapes) ? planEtapes.join('\n') : '';
   const memTok = planTxt ? Math.ceil(planTxt.length / 3.5) + 40 : 0;
@@ -9558,7 +9602,37 @@ function rendreHudContexte() {
     const sw = document.createElement('span');
     sw.className = 'ctx-swatch';
     sw.dataset.cat = cat.id;
-    left.append(sw, document.createTextNode(cat.label));
+    let subList = null;
+    if (cat.id === 'files' && fichiersDetails.length) {
+      const btnF = document.createElement('button');
+      btnF.type = 'button';
+      btnF.className = 'ctx-files-toggle';
+      btnF.setAttribute('aria-expanded', 'false');
+      btnF.append(document.createTextNode(cat.label), icoSvg('chevron'));
+      subList = document.createElement('ul');
+      subList.className = 'ctx-files-list';
+      subList.hidden = true;
+      for (const fd of fichiersDetails.slice(0, 10)) {
+        const fi = document.createElement('li');
+        fi.className = 'ctx-files-item';
+        const fn = document.createElement('span');
+        fn.textContent = fd.nom;
+        fn.title = fd.nom;
+        const ft = document.createElement('span');
+        ft.textContent = fmtTok(fd.tok);
+        fi.append(fn, ft);
+        subList.appendChild(fi);
+      }
+      btnF.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const open = subList.hidden;
+        subList.hidden = !open;
+        btnF.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      left.append(sw, btnF);
+    } else {
+      left.append(sw, document.createTextNode(cat.label));
+    }
 
     const right = document.createElement('span');
     right.className = 'ctx-row-right';
@@ -9587,6 +9661,7 @@ function rendreHudContexte() {
     right.appendChild(valSpan);
     li.append(left, right);
     ul.appendChild(li);
+    if (subList) ul.appendChild(subList);
   }
   panneau.appendChild(ul);
 }
