@@ -4302,12 +4302,13 @@ const rV = await appelAgent('/api/read?chemin=' + encodeURIComponent(String(chem
    l'agent local, dans l'ordre, sans modale. Appelé UNIQUEMENT après un
    rendu neuf (genererReponse) : recharger ou rouvrir une conversation
    ne ré-exécute JAMAIS rien. */
-function autoExecBlocs(bulleEl) {
+function autoExecBlocs(bulleEl, opts) {
   /* v1.3 : les blocs navigateur suivent EXACTEMENT la même chaîne que les
      commandes (même budget, même fenêtre, même restitution au modèle). */
   /* §8.7-2 : les blocs de lecture suivent la même chaîne (résultat rendu
      au modèle, même fenêtre, même arrêt). Lecture seule = sûr. */
-  const blocs = bulleEl ? [...bulleEl.querySelectorAll('.exec-bloc, .nav-bloc, .read-bloc')] : [];
+  const sel = opts && opts.lectureSeule ? '.read-bloc' : '.exec-bloc, .nav-bloc, .read-bloc';
+  const blocs = bulleEl ? [...bulleEl.querySelectorAll(sel)] : [];
   if (!blocs.length) return Promise.resolve([]);
   /* v1.2 : budget d'exécution épuisé → on ne lance plus rien (une commande
      exécutée sans personne pour la lire ferait avancer le modèle à l'aveugle). */
@@ -5422,22 +5423,145 @@ function detailsRaisonnementDepuisEtapes(etapes) {
    `appendChild` d'un enfant DÉJÀ attaché le déplace — d'où l'idiome. */
 /* v20261007 (ex) : raisonnementEnFin() n a plus d appelant — le panneau n est plus cree. */
 function creerPanneauRaisonnement(conteneur, gardeVue = null) {
-  /* v20261007 (ex) : plus de panneau. On renvoie quand meme un objet de la
-     meme forme — `el: null`, etapes toujours collectees — pour que les
-     appelants (genererReponse, finaliser, l'export) n'aient pas a changer et
-     que les etapes continuent d'etre enregistrees pour l'export Markdown.
-     Construire un `<details>` vide puis le cacher coute du DOM pour rien. */
+  /* Panneau d’activité & réflexion en direct (style Claude) :
+     visible pendant la génération (point animé + action courante + chrono + pensée live),
+     puis conservé replié en tête de la bulle finale pour inspection. */
   const etapes = [];
   const t0 = performance.now();
+  let termine = false;
+  let aPensee = false;
+  let dernierStatut = 'Réflexion en cours…';
+
+  const details = document.createElement('details');
+  details.className = 'activite-live';
+  details.open = true;
+
+  const summary = document.createElement('summary');
+  summary.className = 'activite-tete';
+
+  const dot = document.createElement('span');
+  dot.className = 'activite-dot';
+  dot.setAttribute('aria-hidden', 'true');
+
+  const titre = document.createElement('span');
+  titre.className = 'activite-titre';
+  titre.textContent = dernierStatut;
+
+  const temps = document.createElement('span');
+  temps.className = 'activite-temps';
+  temps.textContent = '0s';
+
+  summary.append(dot, titre, temps);
+
+  const corps = document.createElement('div');
+  corps.className = 'activite-corps';
+
+  const liste = document.createElement('ul');
+  liste.className = 'activite-etapes';
+  liste.hidden = true;
+  corps.appendChild(liste);
+
+  details.append(summary, corps);
+  if (conteneur && typeof conteneur.appendChild === 'function') {
+    conteneur.appendChild(details);
+  }
+
+  const formatDuree = () => {
+    const s = Math.max(0, Math.round((performance.now() - t0) / 1000));
+    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  };
+  const chrono = typeof setInterval === 'function' ? setInterval(() => {
+    if (termine) return;
+    temps.textContent = formatDuree();
+  }, 1000) : null;
+
+  function definirActivite(texte, enregistrer = false) {
+    if (!texte || termine) return;
+    if (gardeVue && !gardeVue()) return;
+    const msg = String(texte).trim();
+    if (!msg) return;
+    dernierStatut = msg;
+    titre.textContent = msg;
+    temps.textContent = formatDuree();
+    if (enregistrer) {
+      const dernier = etapes[etapes.length - 1];
+      if (!dernier || dernier.message !== msg) {
+        etapes.push({ etape: 'action', message: msg });
+        if (etapes.length > 24) etapes.splice(1, etapes.length - 24);
+        const li = document.createElement('li');
+        li.className = 'activite-etape';
+        const spMsg = document.createElement('span');
+        spMsg.textContent = msg;
+        const spTs = document.createElement('span');
+        spTs.className = 'activite-etape-ts';
+        spTs.textContent = formatDuree();
+        li.append(spMsg, spTs);
+        liste.appendChild(li);
+        liste.hidden = false;
+      }
+    }
+  }
+
+  function marquerReflexion() {
+    aPensee = true;
+    if (!termine && dernierStatut === 'Réflexion en cours…') {
+      titre.textContent = 'Réflexion en cours…';
+    }
+  }
+
   function ajouter(ev) {
     if (!ev || !ev.etape) return;
-    if (ev.etape === 'reasoning') return;
+    if (ev.etape === 'reasoning') {
+      marquerReflexion();
+      return;
+    }
     if (gardeVue && !gardeVue()) return;
-    etapes.push({ etape: ev.etape, message: ev.message });
+    const msg = String(ev.message || ev.etape || '').trim();
+    if (!msg) return;
+    const dernier = etapes[etapes.length - 1];
+    if (dernier && dernier.message === msg) return;
+    etapes.push({ etape: ev.etape, message: msg });
     if (etapes.length > 24) etapes.splice(1, etapes.length - 24);
+    titre.textContent = msg;
+    dernierStatut = msg;
+    temps.textContent = formatDuree();
+    const li = document.createElement('li');
+    li.className = 'activite-etape';
+    const spMsg = document.createElement('span');
+    spMsg.textContent = msg;
+    const spTs = document.createElement('span');
+    spTs.className = 'activite-etape-ts';
+    spTs.textContent = formatDuree();
+    li.append(spMsg, spTs);
+    liste.appendChild(li);
+    liste.hidden = false;
   }
-  function finaliser() { /* plus rien a replier : rien n'a ete cree */ }
-  return { el: null, ajouter, finaliser, etapes };
+
+  function finaliser() {
+    if (termine) return;
+    termine = true;
+    if (chrono) clearInterval(chrono);
+    dot.classList.add('fait');
+    const duree = formatDuree();
+    temps.textContent = duree;
+    const nb = etapes.length;
+    if (aPensee && nb > 0) {
+      titre.textContent = 'Réflexion et ' + nb + ' étape' + (nb > 1 ? 's' : '');
+    } else if (aPensee) {
+      titre.textContent = 'Réflexion terminée';
+    } else if (nb > 0) {
+      titre.textContent = nb + ' étape' + (nb > 1 ? 's' : '') + ' effectuée' + (nb > 1 ? 's' : '');
+    } else {
+      titre.textContent = 'Terminé';
+    }
+    details.open = false;
+  }
+
+  function aContenu() {
+    return aPensee || etapes.length > 0;
+  }
+
+  return { el: details, corps, ajouter, definirActivite, marquerReflexion, finaliser, aContenu, etapes };
 }
 
 /* v20260926b (direct) : compteur de diffusion (frappe + sorties live),
@@ -5482,7 +5606,7 @@ zone.className = 'diffusion';
   const afficherProgressif = () => {
     try {
       const lignes = reponse.split('\n');
-      let dansBloc = false, pos = 0, finBloc = -1, debutBloc = -1;
+      let dansBloc = false, pos = 0, finBloc = -1, debutBloc = -1, enteteBloc = '';
       /* v1.2 (fence collé) : ```code…``` sur UNE seule ligne — l'ancien test
          (fermeture seule sur sa ligne) laissait le bloc « ouvert » à jamais :
          la queue restait masquée et la commande n'apparaissait jamais. On
@@ -5492,14 +5616,41 @@ zone.className = 'diffusion';
           const oi = l.indexOf('```');
           const fi = l.indexOf('```', oi + 3);
           if (fi >= 0) finBloc = pos + fi + 3;
-          else { dansBloc = true; debutBloc = pos; }
+          else { dansBloc = true; debutBloc = pos; enteteBloc = l.slice(oi + 3).trim(); }
         } else if (dansBloc && l.indexOf('```') >= 0) {
           dansBloc = false;
+          enteteBloc = '';
           finBloc = pos + l.indexOf('```') + 3;
         }
         pos += l.length + 1;
       }
       blocOuvert = dansBloc;
+      if (panneau && typeof panneau.definirActivite === 'function') {
+        if (dansBloc) {
+          const h = enteteBloc;
+          if (/^athena-file\b/i.test(h)) {
+            const nom = h.replace(/^athena-file\s*/i, '').trim();
+            panneau.definirActivite(nom ? 'Écrit le fichier ' + nom + '…' : 'Écrit un fichier…', true);
+          } else if (/^athena-read\b/i.test(h)) {
+            const nom = h.replace(/^athena-read\s*/i, '').trim();
+            panneau.definirActivite(nom ? 'Lit ' + nom + '…' : 'Lit un fichier…', true);
+          } else if (/^athena-list\b/i.test(h)) {
+            panneau.definirActivite('Liste les fichiers du projet…', true);
+          } else if (/^athena-grep\b/i.test(h)) {
+            panneau.definirActivite('Recherche dans le code…', true);
+          } else if (/^athena-exec\b/i.test(h)) {
+            panneau.definirActivite('Prépare une commande…', true);
+          } else if (/^athena-browser\b/i.test(h)) {
+            panneau.definirActivite('Prépare une action navigateur…', true);
+          } else if (h) {
+            panneau.definirActivite('Écrit du code (' + h.split(/\s+/)[0] + ')…', false);
+          } else {
+            panneau.definirActivite('Écrit un bloc de code…', false);
+          }
+        } else if (reponse.trim()) {
+          panneau.definirActivite('Rédige la réponse…', false);
+        }
+      }
       const limite = dansBloc ? Math.max(0, debutBloc)
         : (finBloc < 0 ? 0 : Math.min(finBloc, reponse.length));
       if (limite > renduJusqua) {
@@ -5521,11 +5672,11 @@ zone.className = 'diffusion';
     return blocOuvert;
   };
   let penseeEl = null;
-  if (panneau && panneau.el) {
-    penseeEl = document.createElement('div');
+  if (panneau && (panneau.corps || panneau.el)) {
+    penseeEl = document.createElement('pre');
     penseeEl.className = 'pensee-vive';
     penseeEl.hidden = true;
-    panneau.el.appendChild(penseeEl);
+    (panneau.corps || panneau.el).appendChild(penseeEl);
   }
   let reponse = '';
   let pensee = '';
@@ -5626,6 +5777,7 @@ zone.className = 'diffusion';
     fluxStats.jetons += 1;
     if (ev.canal === 'raisonnement') {
       pensee += ev.texte;
+      if (panneau && typeof panneau.marquerReflexion === 'function') panneau.marquerReflexion();
       if (penseeEl) { penseeEl.hidden = false; planifierFlush(); }
     } else {
       /* v1.2 : la réponse affichée est nettoyée AU FIL DE L'EAU — un modèle
@@ -5644,6 +5796,7 @@ zone.className = 'diffusion';
         nbCoT = blocsCoT.length;
         if (neufs.length) {
           pensee += (pensee ? '\n\n' : '') + neufs.join('\n\n');
+          if (panneau && typeof panneau.marquerReflexion === 'function') panneau.marquerReflexion();
           if (penseeEl) { penseeEl.hidden = false; planifierFlush(); }
         }
       }
@@ -6972,7 +7125,7 @@ async function genererReponse(convo, opts) {
   if (!etapesRaisonnement.length && r && typeof r.raisonnement === 'string' && r.raisonnement.trim()) {
     etapesRaisonnement = [{ etape: 'texte', message: r.raisonnement.slice(0, 8000) }];
   }
-  if (!etapesRaisonnement.length && Array.isArray(r && r.raisononnement)) {
+  if (!etapesRaisonnement.length && Array.isArray(r && r.raisonnement)) {
     etapesRaisonnement = r.raisonnement.slice();
   }
   /* v20260926g : le texte CONTINU (jetons) est persisté tel quel sous
@@ -7038,9 +7191,20 @@ async function genererReponse(convo, opts) {
           bAssist = bulle('assistant', r.reponse, r.outil, { verification: r.verification, rag: r.rag });
           conteneurTour = bAssist;
         }
-        /* v7.1 : le panneau de raisonnement s'affichait au-dessus de la reponse.
-           v20261007 (ex) : il ne s'affiche plus. Les etapes restent
-           enregistrees pour l'export Markdown. */
+        /* Conserve le panneau d’activité/réflexion (replié) en tête de la bulle finale. */
+        if (panneau && panneau.el && (!panneau.aContenu || panneau.aContenu())) {
+          if (suiteBox) {
+            if (!suiteBox.contains(panneau.el)) suiteBox.insertBefore(panneau.el, suiteBox.firstChild);
+          } else {
+            bAssist.insertBefore(panneau.el, bAssist.firstChild);
+          }
+        }
+        /* Mémorise le modèle réellement servi (utile en mode auto pour effort & contexte). */
+        if (r && (r.model || r.modele)) {
+          const idServi = String(r.model || r.modele);
+          dernierModeleServi = { id: idServi, name: idServi };
+          try { majBadgeContexte(); majBadgeEffort(); } catch (_) {}
+        }
         if (r.correction) {
           const versEntrainement = document.createElement('button');
           versEntrainement.type = 'button';
@@ -7161,10 +7325,31 @@ if (dernierTracer) { try { dernierTracer = null; } catch (_) {} }
                encore ». */
             .finally(() => { chaineOutilsEnCours = false; });
         } else {
-          /* v20261007 : en mode MANUEL rien ne s'exécute en arrière-plan :
-             la garde anti-promesse / anti-tour-en-rond peut donc tourner
-             immédiatement sans risque de course avec une chaîne d'outils. */
-          relancerSiPromesse(convo, conteneurTour);
+          /* Mode manuel : les blocs de lecture seule (.read-bloc : read/list/grep)
+             sont sûrs et exécutés automatiquement pour que le modèle ne s’arrête
+             jamais après avoir demandé à lire un fichier. Les commandes shell
+             (.exec-bloc) restent sur clic utilisateur. */
+          const aLectures = conteneurTour && conteneurTour.querySelector && conteneurTour.querySelector('.read-bloc');
+          if (aLectures) {
+            poserVerrouChaine();
+            chaineOutilsEnCours = true;
+            autoExecBlocs(conteneurTour, { lectureSeule: true })
+              .then((resLect) => {
+                if (resLect && resLect.length) {
+                  enchainerApresExec(convo, resLect, bAssist);
+                } else {
+                  deverrouillerChaine();
+                }
+                relancerSiPromesse(convo, conteneurTour);
+              })
+              .catch((eLect) => {
+                if (window.console && console.warn) console.warn('lecture auto interrompue', eLect);
+                deverrouillerChaine();
+              })
+              .finally(() => { chaineOutilsEnCours = false; });
+          } else {
+            relancerSiPromesse(convo, conteneurTour);
+          }
         }
       } else {
         notifier('Réponse prête dans « ' + convo.titre + ' »', { label: 'Ouvrir', action: () => ouvrirConversation(convo.id) });
@@ -8124,6 +8309,10 @@ const CLE_MODELE = 'athena_selected_model';
    rendu du HUD) — pour griser le sélecteur d'effort quand il est sans effet.
    false tant que le catalogue n'a jamais chargé (on ne grise pas à l'aveugle). */
 let effortsConnus = {};
+let effortsDefautConnus = {};
+let contextesConnus = {};
+let modeleLeaderAuto = null;
+let dernierModeleServi = null;
 let catalogueEffortsCharge = false;
 /* v1.2 (anti-bâclage) : EFFORTS lus par majBadgeEffort() dès l'init
    (initHudModele) — déclarés ici, AVANT tout usage (même piège TDZ que
@@ -8171,32 +8360,54 @@ const EFFORT_MODELES = {
 /* Persistance par modèle : le choix manuel de l'utilisateur prime sur la
    recommandation et survit aux allers-retours auto ↔ modèle. */
 const CLE_EFFORT_MODELE = 'athena_effort_modele';
+function idModeleEffectif() {
+  if (modeleChoisi && modeleChoisi.id) return modeleChoisi.id;
+  if (dernierModeleServi && dernierModeleServi.id && (contextesConnus[dernierModeleServi.id] || effortsConnus[dernierModeleServi.id])) {
+    return dernierModeleServi.id;
+  }
+  return modeleLeaderAuto ? modeleLeaderAuto.id : null;
+}
+function effortsModeleActif() {
+  const id = idModeleEffectif();
+  if (!id) return EFFORTS.map((e) => e.v);
+  if (modeleChoisi && modeleChoisi.local) return [];
+  if (catalogueEffortsCharge && Object.prototype.hasOwnProperty.call(effortsConnus, id)) {
+    return Array.isArray(effortsConnus[id]) ? effortsConnus[id] : [];
+  }
+  if (!catalogueEffortsCharge) return EFFORTS.map((e) => e.v);
+  return [];
+}
 function effortPourModele(id) {
   if (!id) return null;
+  const autorises = Array.isArray(effortsConnus[id]) ? effortsConnus[id] : null;
+  const valide = (x) => typeof x === 'string' && EFFORTS.some((e) => e.v === x) && (!autorises || autorises.includes(x));
   try {
     const v = localStorage.getItem(CLE_EFFORT_MODELE + ':' + id);
-    if (typeof v === 'string' && EFFORTS.some((e) => e.v === v)) return v;
+    if (valide(v)) return v;
   } catch { /* stockage optionnel */ }
-  return EFFORT_MODELES[id] || null;
+  if (effortsDefautConnus[id] && valide(effortsDefautConnus[id])) return effortsDefautConnus[id];
+  if (EFFORT_MODELES[id] && valide(EFFORT_MODELES[id])) return EFFORT_MODELES[id];
+  if (autorises && autorises.length) {
+    if (autorises.includes(EFFORT_DEFAUT)) return EFFORT_DEFAUT;
+    return autorises[Math.floor(autorises.length / 2)];
+  }
+  return null;
 }
-/* Appliqué au changement de modèle (itemModeleHud) et à l'init. */
+/* Appliqué au changement de modèle (itemModeleHud), au chargement catalogue et à l'init. */
 function appliquerEffortModele() {
-  const v = modeleChoisi && !modeleChoisi.local ? effortPourModele(modeleChoisi.id) : null;
+  const id = idModeleEffectif();
+  const v = id && !(modeleChoisi && modeleChoisi.local) ? effortPourModele(id) : null;
   if (v && v !== effortChoisi) {
     effortChoisi = v;
-    majBadgeEffort();
-    try { rendreHudEffort(); } catch { /* panneau fermé */ }
-  } else if (!modeleChoisi) {
-    /* retour en auto : le défaut global reprend la main. */
+  } else if (!modeleChoisi && !v) {
     try {
       const g = localStorage.getItem(CLE_EFFORT);
-      if (typeof g === 'string' && EFFORTS.some((e) => e.v === g) && g !== effortChoisi) {
-        effortChoisi = g;
-        majBadgeEffort();
-        try { rendreHudEffort(); } catch {}
-      }
+      if (typeof g === 'string' && EFFORTS.some((e) => e.v === g)) effortChoisi = g;
     } catch { /* stockage optionnel */ }
   }
+  majBadgeEffort();
+  try { rendreHudEffort(); } catch { /* panneau fermé */ }
+  try { majBadgeContexte(); } catch { /* contexte best-effort */ }
 }
 
 try {
@@ -8394,11 +8605,21 @@ function rendreHud(modeles, dispo) {
   /* v1.2 (anti-bâclage, item 11) : mémorise les efforts par modèle pour
      le grisage du sélecteur d'effort. */
   effortsConnus = {};
+  effortsDefautConnus = {};
+  contextesConnus = {};
+  modeleLeaderAuto = null;
   (Array.isArray(modeles) ? modeles : []).forEach((m) => {
-    if (m && typeof m.id === 'string') effortsConnus[m.id] = Array.isArray(m.efforts) ? m.efforts : null;
+    if (!m || typeof m.id !== 'string') return;
+    effortsConnus[m.id] = Array.isArray(m.efforts) && m.efforts.length ? m.efforts.slice() : null;
+    if (typeof m.effortDefaut === 'string' && m.effortDefaut) effortsDefautConnus[m.id] = m.effortDefaut;
+    if (typeof m.contextWindow === 'number' && m.contextWindow > 0) contextesConnus[m.id] = m.contextWindow;
+    if (!modeleLeaderAuto && m.up && !m.local && m.chat !== false) {
+      modeleLeaderAuto = { id: m.id, name: m.name || m.id };
+    }
   });
   catalogueEffortsCharge = true;
-  majBadgeEffort();
+  try { appliquerEffortModele(); } catch { majBadgeEffort(); }
+  try { majBadgeContexte(); } catch {}
   const selectionCourante = modeleChoisi ? modeleChoisi.id : 'auto';
 
   const corpsActif = sectionPliable(panneau, 'actif', 'Auto');
@@ -8512,31 +8733,31 @@ async function chargerModelesHud(rafraichir = false) {
 /* EFFORTS et effortChoisi déclarés près de CLE_MODELE (anti-TDZ, voir ci-dessus). */
 
 function majBadgeEffort() {
+    const autorises = effortsModeleActif();
+    const sansEffet = catalogueEffortsCharge && autorises.length === 0;
+    if (autorises.length > 0 && !autorises.includes(effortChoisi)) {
+      const id = idModeleEffectif();
+      const rec = id ? effortPourModele(id) : null;
+      effortChoisi = (rec && autorises.includes(rec)) ? rec : autorises[0];
+    }
     const el = document.getElementById('effort-actif-nom');
-    if (el) el.textContent = effortChoisi;
-    /* v20261007 (dh) : plus de bouton « effort » séparé. L'information
-       « sans effet sur ce modèle » ne peut plus se traduire par `disabled`
-       (ça désactiverait aussi le choix du modèle et de la température) :
-       on atténue la partie effort du bouton unique, et le panneau explique. */
+    if (el) el.textContent = sansEffet ? '—' : effortChoisi;
     const courant = EFFORTS.find((e) => e.v === effortChoisi);
-    const eff = modeleChoisi ? effortsConnus[modeleChoisi.id] : undefined;
-    const sansEffet = Boolean(modeleChoisi) && catalogueEffortsCharge
-      && !String(modeleChoisi.id).startsWith('nvidia:')
-      && !(Array.isArray(eff) && eff.length);
     const partie = document.querySelector('.reglage-partie-effort');
-    const reco = modeleChoisi && !modeleChoisi.local ? EFFORT_MODELES[modeleChoisi.id] : null;
+    const sep = document.querySelector('#btn-reglages .reglage-sep');
+    const idEff = idModeleEffectif();
+    const reco = idEff ? (effortsDefautConnus[idEff] || EFFORT_MODELES[idEff] || null) : null;
     if (partie) {
+      partie.hidden = sansEffet;
       partie.classList.toggle('sans-effet', sansEffet);
       partie.title = sansEffet
-        ? 'Sans effet sur ce modèle : il n annonce aucun niveau de raisonnement.'
+        ? 'Ce modèle ne supporte pas le réglage d’effort.'
         : `Effort de raisonnement : ${effortChoisi} — ${courant ? courant.aide : ''}`
-          + (reco ? ` — recommandé pour ${modeleChoisi.name} : ${reco}` : '');
+          + (reco ? ` — recommandé : ${reco}` : '');
     }
+    if (sep) sep.hidden = sansEffet;
   }
 
-/* v20261007 (dh) : effort et température vivent dans le panneau COMMUN.
-   Choisir une valeur ne le referme donc plus : on peut régler le modèle, puis
-   l'effort et la température, sans rouvrir le panneau à chaque fois. */
 function fermerHudEffort() { /* panneau commun : la sélection ne le ferme plus */ }
 
 function itemEffortHud(e) {
@@ -8550,8 +8771,9 @@ function itemEffortHud(e) {
     ev.stopPropagation();
     effortChoisi = e.v;
     try { localStorage.setItem(CLE_EFFORT, e.v); } catch { /* stockage optionnel */ }
-    if (modeleChoisi && !modeleChoisi.local) {
-      try { localStorage.setItem(CLE_EFFORT_MODELE + ':' + modeleChoisi.id, e.v); } catch { /* stockage optionnel */ }
+    const idEff = idModeleEffectif();
+    if (idEff && !(modeleChoisi && modeleChoisi.local)) {
+      try { localStorage.setItem(CLE_EFFORT_MODELE + ':' + idEff, e.v); } catch { /* stockage optionnel */ }
     }
     majBadgeEffort();
     rendreHudEffort();
@@ -8563,15 +8785,24 @@ function rendreHudEffort() {
   const panneau = document.getElementById('hud-efforts');
   if (!panneau) return;
   panneau.replaceChildren();
+  const autorises = effortsModeleActif();
   const titre = document.createElement('div');
   titre.className = 'hud-section-titre hud-section-statique';
   titre.textContent = 'Raisonnement';
   panneau.appendChild(titre);
+  if (catalogueEffortsCharge && autorises.length === 0) {
+    const note = document.createElement('div');
+    note.className = 'hud-note';
+    note.textContent = 'Ce modèle ne propose pas de réglage d’effort de raisonnement.';
+    panneau.appendChild(note);
+    return;
+  }
+  const liste = EFFORTS.filter((e) => autorises.includes(e.v));
   const grille = document.createElement('div');
   grille.className = 'hud-efforts-grille';
   grille.setAttribute('role', 'group');
   grille.setAttribute('aria-label', 'Effort de raisonnement');
-  for (const e of EFFORTS) grille.appendChild(itemEffortHud(e));
+  for (const e of (liste.length ? liste : EFFORTS)) grille.appendChild(itemEffortHud(e));
   panneau.appendChild(grille);
   const actif = EFFORTS.find((e) => e.v === effortChoisi);
   if (actif) {
@@ -8594,15 +8825,15 @@ function jetonsDiscussion() {
   return n;
 }
 function limiteDiscussion() {
-  if (!modeleChoisi) return null;
-  if (LIMITES_CTX[modeleChoisi.id] !== undefined) return LIMITES_CTX[modeleChoisi.id];
-  if (String(modeleChoisi.id).startsWith('nvidia:')) return 131072;
-  /* v1.2 (anti-bâclage, item 15) : modèles locaux → num_ctx RÉEL réglé par
-     l'utilisateur (Ollama stock = 4096, pas 32768 — la jauge mentait). */
-  if (modeleChoisi.local) {
+  if (modeleChoisi && modeleChoisi.local) {
     const n = parseInt(preferences.contexteLocal, 10);
     return Number.isFinite(n) && n > 0 ? Math.min(n, 1000000) : LIMITE_DEFAUT_CTX;
   }
+  const id = idModeleEffectif();
+  if (!id) return null;
+  if (contextesConnus[id] !== undefined) return contextesConnus[id];
+  if (LIMITES_CTX[id] !== undefined) return LIMITES_CTX[id];
+  if (String(id).startsWith('nvidia:')) return 131072;
   return LIMITE_DEFAUT_CTX;
 }
 function formatK(n) {

@@ -11,6 +11,7 @@ def test_detecteur_completude_observer():
     assert observer._est_reponse_incomplete("Début coupé", "length") == (True, "length")
     assert observer._est_reponse_incomplete("```py\ndef f():\n    return 1", "stop") == (True, "bloc_code_ouvert")
     assert observer._est_reponse_incomplete("<html><body><p>ok", "stop") == (True, "html_inacheve")
+    assert observer._est_reponse_incomplete("```py\ndef f():\n    # ... reste du code\n```", "stop") == (True, "code_abrege")
 
 
 def test_fusion_sans_couture_observer():

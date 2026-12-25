@@ -33,7 +33,17 @@ async function run() {
     CE.analyserCompletude('J ai analysé le premier module avec succès et vérifié les types. Je vais maintenant écrire la suite complète :', 'stop').raison,
     'promesse_inachevee'
   );
-  console.log('  OK  analyserCompletude (détections + zéro faux positif)');
+  assert.strictEqual(
+    CE.analyserCompletude('```js\nfunction app() {\n  // ... reste du code inchangé\n}\n```', 'stop').raison,
+    'code_abrege',
+    'détecte un bloc de code abrégé/stub'
+  );
+  assert.strictEqual(
+    CE.analyserCompletude('```js\nfunction ok(x) {\n  return x * 2;\n}\n```', 'stop').incomplete,
+    false,
+    'aucun faux positif sur un bloc complet'
+  );
+  console.log('  OK  analyserCompletude (détections + anti-stub + zéro faux positif)');
 
   // 2. Couture sans doublon
   const f1 = CE.fusionnerSansCouture('function add(a, b) {\n  return a + ', 'return a + b;\n}');

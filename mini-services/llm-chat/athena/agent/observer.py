@@ -152,6 +152,13 @@ def _fence_ouvert(texte: str) -> bool:
     return ouvert
 
 
+_RE_STUB_CODE = re.compile(
+    r"(?://|#|/\*|<!--)\s*(?:\.{3}|…)\s*(?:reste|le reste|code inchang|inchang|"
+    r"à compléter|a completer|suite omise|existing code|rest of|unchanged|omitted)",
+    re.IGNORECASE,
+)
+
+
 def _est_reponse_incomplete(texte: str, fin: str | None) -> tuple[bool, str | None]:
     s = texte or ""
     if fin in ("length", "max_tokens"):
@@ -166,6 +173,9 @@ def _est_reponse_incomplete(texte: str, fin: str | None) -> tuple[bool, str | No
         return True, "html_inacheve"
     if lower.rfind("<style") >= 0 and lower.rfind("</style>") < lower.rfind("<style"):
         return True, "html_inacheve"
+    for m in re.finditer(r"```[^\n]*\n([\s\S]*?)```", s):
+        if _RE_STUB_CODE.search(m.group(1)):
+            return True, "code_abrege"
     trim = s.rstrip()
     if fin != "stop" and len(trim) >= 120 and trim[-1:] not in ".!?…»\"')]} >`:;":
         return True, "phrase_coupee"

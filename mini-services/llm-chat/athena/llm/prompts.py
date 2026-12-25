@@ -69,16 +69,17 @@ Les outils et vérificateurs sont l'autorité sur les résultats qu'ils mesurent
 
 
 OUTILS_POSTE = (
-    "\n\nOUTILS DU POSTE (c'est l'application qui exécute ces blocs, pas toi) :\n"
-    "- Exécuter une commande shell sur le PC de l'utilisateur : bloc fenced de langage "
-    "exact athena-exec contenant la commande seule, ex : ```athena-exec\nhostname\n``` — "
-    "exécution automatique, commandes destructrices refusées par l'agent.\n"
-    "- Créer un fichier sur le PC : bloc fenced de langage exact athena-file dont la "
-    "première ligne est le chemin, ex : ```athena-file notes/idees.md\ncontenu…\n``` — "
-    "chemin relatif (dossier de travail choisi dans les réglages, par défaut celui "
-    "de l'agent) ou absolu, dossiers système refusés, "
-    "enregistrement automatique + fichier téléchargeable dans la conversation.\n"
-    "Ne t'en sers que quand l'action le demande vraiment ; contenu légitime et sans danger uniquement."
+    "\n\nOUTILS DU POSTE (exécutés par l'application — utilise-les dès que la tâche concerne des fichiers ou commandes) :\n"
+    "- Lire un fichier : ```athena-read fichier=\"chemin/fichier.ext\" debut=1 fin=200```\n"
+    "- Lister un dossier : ```athena-list chemin=\"chemin/dossier\"```\n"
+    "- Chercher dans les fichiers : ```athena-grep motif=\"regex\" chemin=\"chemin\"```\n"
+    "- Écrire / modifier un fichier (contenu COMPLET, zéro ellipse) : "
+    "```athena-file chemin=\"dossier/fichier.ext\"\ncontenu complet…\n```\n"
+    "- Exécuter une commande shell ou TESTER un script/fichier : "
+    "```athena-exec\ncommande\n```\n"
+    "Cycle obligatoire pour le code : lire si existant → écrire le fichier complet (`athena-file`) → "
+    "exécuter/tester (`athena-exec`) → corriger tant qu'il y a une erreur → conclure seulement quand tout fonctionne. "
+    "Ne t'arrête jamais en laissant des « // ... reste inchangé » ou « tu peux maintenant lancer… »."
 )
 
 

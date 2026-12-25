@@ -97,7 +97,19 @@
     return true;
   }
 
-  var RE_PROMESSE_FIN = /(?:je vais maintenant|je poursuis avec|dans la suite|la suite ci-dessous|laisse-moi maintenant|passons maintenant à|voici la suite\s*:|continuons avec)[^.!?\n]{0,120}:?\s*$/i;
+  var RE_STUB_CODE = /(?:\/\/|#|\/\*|<!--)\s*(?:\.{3}|…)\s*(?:reste|le reste|code inchang|inchang|à compléter|a completer|suite omise|existing code|rest of|unchanged|omitted|more code|etc\.?)/i;
+
+  function detecterCodeAbrege(texte) {
+    var s = String(texte || '');
+    var re = /```[^\n]*\n([\s\S]*?)```/g;
+    var m;
+    while ((m = re.exec(s)) !== null) {
+      if (RE_STUB_CODE.test(m[1])) return true;
+    }
+    return false;
+  }
+
+  var RE_PROMESSE_FIN = /(?:je vais maintenant|je poursuis avec|dans la suite|la suite ci-dessous|laisse-moi maintenant|passons maintenant à|voici la suite\s*:|continuons avec|il reste à faire|tu peux maintenant lancer)[^.!?\n]{0,120}:?\s*$/i;
 
   function detecterCoupureNette(texte, fin) {
     var trim = String(texte || '').replace(/\s+$/, '');
@@ -149,6 +161,9 @@
     }
     if (detecterHtmlInacheve(s)) {
       return { incomplete: true, raison: 'html_inacheve', fence: fence };
+    }
+    if (detecterCodeAbrege(s)) {
+      return { incomplete: true, raison: 'code_abrege', fence: fence };
     }
     if (s.trim().length > 0 && aPlanInacheveSansQuestion(s)) {
       return { incomplete: true, raison: 'plan_inacheve', fence: fence };
@@ -251,7 +266,10 @@
 
     var derniereQueue = deja.slice(-140).replace(/\r?\n/g, '\\n');
     var consigne;
-    if (raison === 'plan_inacheve' || raison === 'promesse_inachevee') {
+    if (raison === 'code_abrege') {
+      consigne = 'Tu as laissé des raccourcis/ellipses (« // ... reste du code », « etc. », « à compléter ») dans ton code. '
+        + 'INTERDIT : écris immédiatement le code 100 % complet et fonctionnel pour les parties omises, sans aucune ellipse ni placeholder.';
+    } else if (raison === 'plan_inacheve' || raison === 'promesse_inachevee') {
       consigne = 'Ne t\'arrête pas : exécute et livre immédiatement la suite complète de toutes les étapes restantes jusqu\'au résultat final complet. '
         + 'N\'écris aucun préambule, ne répète rien de ce qui est déjà écrit, n\'abrège rien (aucun « ... », aucun « reste inchangé »).';
     } else {
