@@ -135,6 +135,7 @@ const SVG_ICOS = {
   minimize: '<path d="M4 14h6v6" /> <path d="M20 10h-6V4" /> <path d="m14 10 7-7" /> <path d="m3 21 7-7" />',
   image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
   wrapText: '<line x1="3" x2="21" y1="6" y2="6" /> <path d="M3 12h15a3 3 0 1 1 0 6h-4" /> <polyline points="16 16 14 18 16 20" /> <line x1="3" x2="10" y1="18" y2="18" />',
+  folderOpen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -601,6 +602,7 @@ function majBouton() {
 }
 function afficherFichiers() {
   apercuFichiersEl.replaceChildren();
+  try { if (typeof majLayoutComposeur === 'function') majLayoutComposeur(); } catch (_) {}
   fichiersJoints.forEach((fichier) => {
     const chip = document.createElement('div');
     chip.className = 'file-chip';
@@ -3068,18 +3070,25 @@ function creerBlocCode(langage, code) {
     'athena-browser': 'globe',
   };
   if (labelsOutils[langBas]) {
+    const estTerm = langBas === 'athena-exec' || langBas === 'athena-run';
     pre.classList.add('outil-ligne');
+    if (estTerm) pre.classList.add('sh-term');
     const icoOutil = document.createElement('span');
     icoOutil.className = 'outil-ico';
     icoOutil.appendChild(icoSvg(icosOutils[langBas] || 'terminal'));
-    etiquette.textContent = labelsOutils[langBas];
+    if (estTerm) {
+      etiquette.className = 'code-lang sh-term__verb';
+      etiquette.textContent = langBas === 'athena-run' ? 'Exécution' : 'Commande';
+    } else {
+      etiquette.textContent = labelsOutils[langBas];
+    }
     const apercu = document.createElement('span');
     apercu.className = 'outil-apercu';
     const premLigne = String(code || '').trim().split(/\r?\n/)[0] || '';
     apercu.textContent = premLigne.slice(0, 140);
     apercu.title = premLigne;
     const statutSpan = document.createElement('span');
-    statutSpan.className = 'outil-statut';
+    statutSpan.className = estTerm ? 'outil-statut sh-term__badge' : 'outil-statut';
     const chev = document.createElement('span');
     chev.className = 'outil-chev';
     chev.setAttribute('aria-hidden', 'true');
@@ -4120,6 +4129,37 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
   const brut = String(commande || '').trim();
   if (!brut) return null;
   const convoId = idConversation;
+  const preTerm = codeEl && codeEl.closest ? codeEl.closest('pre') : null;
+  const majTermEtat = (etat, codeRet, dureeMs) => {
+    if (!preTerm) return;
+    const verb = preTerm.querySelector('.sh-term__verb');
+    const ico = preTerm.querySelector('.outil-ico');
+    const badge = preTerm.querySelector('.sh-term__badge');
+    if (etat === 'running') {
+      preTerm.classList.add('en-cours', 'deplie');
+      preTerm.classList.remove('err');
+      if (verb) verb.textContent = 'Exécution de';
+      if (ico) ico.replaceChildren(icoSvg('loader'));
+      if (badge) { badge.replaceChildren(icoSvg('loader')); badge.className = 'outil-statut sh-term__badge en-cours'; }
+    } else {
+      const ok = etat === 'ok';
+      preTerm.classList.remove('en-cours');
+      preTerm.classList.toggle('err', !ok);
+      if (verb) verb.textContent = ok ? 'Exécuté' : 'Échec';
+      if (ico) ico.replaceChildren(icoSvg('terminal'));
+      if (badge) {
+        const ms = dureeMs != null ? ' · ' + (dureeMs < 1000 ? dureeMs + ' ms' : (dureeMs / 1000).toFixed(1) + ' s') : '';
+        badge.replaceChildren(icoSvg(ok ? 'check' : 'x'), document.createTextNode(' ' + (codeRet != null ? 'code ' + codeRet : (ok ? '0' : 'err')) + ms));
+        badge.className = 'outil-statut sh-term__badge ' + (ok ? 'ok' : 'err');
+      }
+    }
+  };
+  majTermEtat('running');
+  const trActifS = typeof window !== 'undefined' ? window.__athenaTrackerActif : null;
+  const trIdS = 'exec:' + Date.now();
+  if (trActifS && typeof trActifS.debutAction === 'function') {
+    trActifS.debutAction(trIdS, 'Shell', brut.split(/\r?\n/)[0].slice(0, 60), 'terminal');
+  }
   bouton.disabled = true;
   bouton.textContent = '…';
   const zone = () => codeEl.closest('pre')?.querySelector('.exec-sortie')
@@ -4138,6 +4178,8 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
      pouvait jamais corriger sa propre commande. */
   const echec = (raison, code) => {
     const d = { commande: brut, ok: false, stderr: raison, code: (code === undefined ? null : code), duree_ms: null };
+    majTermEtat('err', d.code, null);
+    if (trActifS && typeof trActifS.finAction === 'function') trActifS.finAction(trIdS, false);
     try {
       zone().textContent = raison;
       zone().className = 'exec-sortie err';
@@ -4254,6 +4296,8 @@ const probe = await appelAgent('/api/exec', {
         if (terminal && terminal.el) terminal.el.remove();
         if (dFin && !dFin.interrompu) {
           if (dFin.motif) return echec('Bloqué : ' + dFin.motif);
+          majTermEtat(dFin.ok !== false && (dFin.code == null || dFin.code === 0) ? 'ok' : 'err', dFin.code, dFin.duree_ms);
+          if (trActifS && typeof trActifS.finAction === 'function') trActifS.finAction(trIdS, dFin.ok !== false);
           return conclureExec(codeEl, brut, dFin, auto, convoId);
         }
         return conclureExec(codeEl, brut, {
@@ -4274,6 +4318,8 @@ const probe = await appelAgent('/api/exec', {
            403 = liste de refus) : sans lui il ne sait pas quoi corriger. */
         return echec((d && (d.erreur + (d.aide ? ' — ' + d.aide : ''))) || ('HTTP ' + rf.status), rf.status);
       }
+      majTermEtat(d && d.ok !== false && (d.code == null || d.code === 0) ? 'ok' : 'err', d && d.code, d && d.duree_ms);
+      if (trActifS && typeof trActifS.finAction === 'function') trActifS.finAction(trIdS, Boolean(d && d.ok !== false));
       return conclureExec(codeEl, brut, d, auto, convoId);
     } catch (e) {
       if (terminal && terminal.el) terminal.el.remove();
@@ -8278,50 +8324,118 @@ function fichiersDeLaConversation() {
   });
   return fichiers;
 }
+/* MagicUI File Tree : arborescence hiérarchique dossiers/fichiers avec lignes guides */
+function construireFileTree(fichiers, onSelect) {
+  const root = { dirs: new Map(), files: [] };
+  for (const f of fichiers) {
+    const norm = String(f.chemin || f.nom || '').replace(/\\/g, '/').replace(/^\.\/+/, '');
+    const parts = norm.split('/').filter(Boolean);
+    let cur = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      if (!cur.dirs.has(seg)) cur.dirs.set(seg, { name: seg, dirs: new Map(), files: [] });
+      cur = cur.dirs.get(seg);
+    }
+    cur.files.push(f);
+  }
+  const tree = document.createElement('div');
+  tree.className = 'mui-tree';
+  tree.setAttribute('role', 'tree');
+
+  const renderNode = (node, parentEl) => {
+    const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const d of dirs) {
+      const wrap = document.createElement('div');
+      wrap.className = 'mui-tree__folder';
+      wrap.setAttribute('role', 'treeitem');
+      wrap.setAttribute('aria-expanded', 'true');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mui-tree__folder-btn';
+      const ico = icoSvg('folderOpen');
+      const nm = document.createElement('span');
+      nm.className = 'mui-tree__name';
+      nm.textContent = d.name;
+      btn.append(ico, nm);
+      const children = document.createElement('div');
+      children.className = 'mui-tree__children';
+      children.setAttribute('role', 'group');
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const open = children.hidden;
+        children.hidden = !open;
+        wrap.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const nextIco = icoSvg(open ? 'folderOpen' : 'folder');
+        btn.replaceChild(nextIco, btn.firstChild);
+      });
+      renderNode(d, children);
+      wrap.append(btn, children);
+      parentEl.appendChild(wrap);
+    }
+    const files = node.files.slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
+    for (const f of files) {
+      const ext = (String(f.nom || '').split('.').pop() || '').toLowerCase();
+      const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(ext);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mui-tree__file';
+      btn.setAttribute('role', 'treeitem');
+      btn.title = f.chemin || f.nom;
+      const nm = document.createElement('span');
+      nm.className = 'mui-tree__name';
+      nm.textContent = f.nom;
+      const meta = document.createElement('span');
+      meta.className = 'mui-tree__meta';
+      if (f.contenu != null) {
+        try { meta.textContent = tailleFichier(new Blob([f.contenu]).size); } catch (_) { meta.textContent = f.contenu.length + ' o'; }
+      } else if (f.meta) {
+        meta.textContent = f.meta;
+      }
+      btn.append(icoSvg(estCode ? 'fileCode' : 'file'), nm, meta);
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        tree.querySelectorAll('.mui-tree__file.actif').forEach((el) => el.classList.remove('actif'));
+        btn.classList.add('actif');
+        onSelect(f);
+      });
+      parentEl.appendChild(btn);
+    }
+  };
+  renderNode(root, tree);
+  return tree;
+}
+
 function rendrePanneauFichiers() {
   if (!panneauFichiersEl) return;
   panneauFichiersEl.textContent = '';
-  const fichiers = fichiersDeLaConversation();
+  const fichiers = fichiersDeLaConversation().slice();
+  /* Fusionne aussi les fichiers présents dans le VFS de session sans doublon */
+  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
+    const deja = new Set(fichiers.map((f) => String(f.chemin || f.nom || '').replace(/\\/g, '/')));
+    for (const [chemin, contenu] of Object.entries(window.AthenaSandbox.vfs.all())) {
+      if (deja.has(chemin)) continue;
+      fichiers.push({ chemin, nom: nomBaseFichier(chemin), contenu });
+    }
+  }
   const tete = document.createElement('div');
   tete.className = 'panneau-fichiers-tete';
   const titre = document.createElement('span');
-  titre.textContent = 'Fichiers de la conversation';
+  titre.textContent = 'Fichiers';
   const nb = document.createElement('span');
-  nb.textContent = fichiers.length ? fichiers.length + ' fichier' + (fichiers.length > 1 ? 's' : '') : '';
+  nb.textContent = fichiers.length ? String(fichiers.length) : '';
   tete.append(titre, nb);
   panneauFichiersEl.appendChild(tete);
   if (!fichiers.length) {
     const vide = document.createElement('p');
     vide.className = 'panneau-fichiers-vide';
-    vide.textContent = 'Aucun fichier dans cette conversation pour l’instant.';
+    vide.textContent = 'Aucun fichier pour l’instant.';
     panneauFichiersEl.appendChild(vide);
     return;
   }
-  fichiers.forEach((f) => {
-    const ext = (f.nom.split('.').pop() || '').toLowerCase();
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'panneau-fichier';
-    btn.setAttribute('role', 'menuitem');
-    btn.title = f.contenu != null ? f.chemin : f.chemin + ' — pièce jointe analysée';
-    btn.appendChild(icoSvg('file'));
-    const nom = document.createElement('span');
-    nom.className = 'panneau-fichier-nom';
-    nom.textContent = f.nom;
-    const badge = document.createElement('span');
-    badge.className = 'panneau-fichier-badge' + (/^html?$/.test(ext) || ext === 'svg' ? ' html' : '');
-    badge.textContent = ext && ext.length <= 6 ? ext : 'txt';
-    const meta = document.createElement('span');
-    meta.className = 'panneau-fichier-meta';
-    if (f.contenu != null) {
-      try { meta.textContent = tailleFichier(new Blob([f.contenu]).size); } catch (e) { meta.textContent = f.contenu.length + ' car.'; }
-    } else {
-      meta.textContent = f.meta;
-    }
-    btn.append(nom, badge, meta);
-    btn.addEventListener('click', () => { basculerPanneauFichiers(false); ouvrirDepuisListeFichiers(f); });
-    panneauFichiersEl.appendChild(btn);
-  });
+  panneauFichiersEl.appendChild(construireFileTree(fichiers, (f) => {
+    basculerPanneauFichiers(false);
+    ouvrirDepuisListeFichiers(f);
+  }));
 }
 function ouvrirDepuisListeFichiers(f) {
   if (f.contenu != null && /\.(html?|xhtml|svg)$/i.test(f.nom)) {
@@ -9056,6 +9170,12 @@ function majBadgeModele() {
       panneau.hidden = true;
       if (bouton) bouton.setAttribute('aria-expanded', 'false');
     }
+    const pEff = document.getElementById('hud-efforts');
+    const bEff = document.getElementById('btn-effort-menu');
+    if (pEff && !pEff.hidden) {
+      pEff.hidden = true;
+      if (bEff) bEff.setAttribute('aria-expanded', 'false');
+    }
     fermerHudContexte();
     /* Le navigateur est un HUD DOCKÉ (comme le rendu) : il ne ferme pas au clic
        extérieur, sinon on ne pourrait plus cliquer la conversation en naviguant.
@@ -9088,10 +9208,10 @@ function itemModeleHud(m, selectionCourante) {
   infos.append(nom, provider);
   item.append(point, infos);
   if (m.id === selectionCourante) {
-    const badge = document.createElement('span');
-    badge.className = 'hud-badge actif';
-    badge.textContent = 'actif';
-    item.appendChild(badge);
+    const chk = document.createElement('span');
+    chk.className = 'sh-ms-check';
+    chk.appendChild(icoSvg('check'));
+    item.appendChild(chk);
   } else if (m.local) {
     const badge = document.createElement('span');
     badge.className = 'hud-badge';
@@ -9197,6 +9317,25 @@ function rendreHud(modeles, dispo) {
   try { appliquerEffortModele(); } catch { majBadgeEffort(); }
   try { majBadgeContexte(); } catch {}
   const selectionCourante = modeleChoisi ? modeleChoisi.id : 'auto';
+
+  /* Barre de recherche shadcn Model Selector */
+  const searchWrap = document.createElement('div');
+  searchWrap.className = 'sh-ms-search-wrap';
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.className = 'sh-ms-search';
+  searchInput.placeholder = 'Rechercher un modèle…';
+  searchInput.setAttribute('aria-label', 'Filtrer les modèles');
+  searchInput.addEventListener('click', (ev) => ev.stopPropagation());
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim().toLowerCase();
+    panneau.querySelectorAll('.hud-item:not(.hud-cles-lien)').forEach((btn) => {
+      const txt = (btn.textContent || '').toLowerCase();
+      btn.hidden = Boolean(q && !txt.includes(q));
+    });
+  });
+  searchWrap.append(icoSvg('search'), searchInput);
+  panneau.appendChild(searchWrap);
 
   const corpsActif = sectionPliable(panneau, 'actif', 'Auto');
   corpsActif.appendChild(itemModeleHud({ id: 'auto', name: 'Auto', provider: 'Meilleur modèle disponible', up: true, local: false, active: false }, selectionCourante));
@@ -9342,12 +9481,17 @@ function majBadgeEffort() {
 function fermerHudEffort() { /* panneau commun : la sélection ne le ferme plus */ }
 
 function itemEffortHud(e) {
+  const actif = e.v === effortChoisi;
   const item = document.createElement('button');
   item.type = 'button';
-  item.className = 'hud-effort-pill' + (e.v === effortChoisi ? ' actif' : '');
-  item.textContent = e.nom;
+  item.className = 'sh-ms-radio' + (actif ? ' actif' : '');
+  item.setAttribute('role', 'menuitemradio');
+  item.setAttribute('aria-checked', actif ? 'true' : 'false');
   item.title = e.aide;
-  item.setAttribute('aria-pressed', e.v === effortChoisi ? 'true' : 'false');
+  const lbl = document.createElement('span');
+  lbl.textContent = e.nom;
+  item.appendChild(lbl);
+  if (actif) item.appendChild(icoSvg('check'));
   item.addEventListener('click', (ev) => {
     ev.stopPropagation();
     effortChoisi = e.v;
@@ -9358,6 +9502,10 @@ function itemEffortHud(e) {
     }
     majBadgeEffort();
     rendreHudEffort();
+    const pEff = document.getElementById('hud-efforts');
+    const bEff = document.getElementById('btn-effort-menu');
+    if (pEff) pEff.hidden = true;
+    if (bEff) bEff.setAttribute('aria-expanded', 'false');
   });
   return item;
 }
@@ -9369,23 +9517,42 @@ function rendreHudEffort() {
   const autorises = effortsModeleActif();
   const titre = document.createElement('div');
   titre.className = 'hud-section-titre hud-section-statique';
-  titre.textContent = 'Raisonnement';
+  titre.textContent = 'Effort de raisonnement';
   panneau.appendChild(titre);
-  if (catalogueEffortsCharge && autorises.length === 0) {
-    const note = document.createElement('div');
-    note.className = 'hud-note';
-    note.textContent = 'Ce modèle ne propose pas de réglage d’effort de raisonnement.';
-    panneau.appendChild(note);
-    return;
-  }
+  if (catalogueEffortsCharge && autorises.length === 0) return;
   const liste = EFFORTS.filter((e) => autorises.includes(e.v));
-  const grille = document.createElement('div');
-  grille.className = 'hud-efforts-grille';
-  grille.setAttribute('role', 'group');
-  grille.setAttribute('aria-label', 'Effort de raisonnement');
-  for (const e of (liste.length ? liste : EFFORTS)) grille.appendChild(itemEffortHud(e));
-  panneau.appendChild(grille);
-  /* Compact : les infobulles (title) portent le détail sans alourdir le panneau. */
+  for (const e of (liste.length ? liste : EFFORTS)) panneau.appendChild(itemEffortHud(e));
+}
+
+/* 2e menu indépendant shadcn Model Selector (#btn-effort-menu -> #hud-efforts) */
+(function initHudEffortSepare() {
+  const btn = document.getElementById('btn-effort-menu');
+  const pan = document.getElementById('hud-efforts');
+  if (!btn || !pan) return;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const etaitOuvert = !pan.hidden;
+    fermerHud();
+    if (!etaitOuvert) {
+      rendreHudEffort();
+      pan.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+    }
+  });
+  pan.addEventListener('click', (e) => e.stopPropagation());
+})();
+
+/* coss Composer 7 — layout adaptatif (capsule 1-ligne <-> 2 étages) */
+function majLayoutComposeur() {
+  const carte = document.querySelector('.composeur-carte');
+  if (!carte || !saisieEl) return;
+  const val = String(saisieEl.value || '');
+  const multi = val.includes('\n') || val.length > 48 || saisieEl.scrollHeight > 44 || fichiersJoints.length > 0;
+  carte.dataset.layout = multi ? 'stacked' : 'inline';
+}
+if (saisieEl) {
+  saisieEl.addEventListener('input', majLayoutComposeur);
+  majLayoutComposeur();
 }
 
 /* ---------- Contexte (tokens de la discussion) ---------- */

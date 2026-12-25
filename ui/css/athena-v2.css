@@ -3281,6 +3281,292 @@ dl.hud-contexte-lignes dd {
   font-variant-numeric: tabular-nums;
 }
 
+/* ==========================================================================
+   4 composants dédiés :
+   - shadcn AI Elements Terminal (.sh-term)
+   - MagicUI File Tree (.mui-tree)
+   - shadcn AI Elements Model Selector 2 menus (.sh-ms-*)
+   - coss Composer 7 layout adaptatif (.composeur-carte[data-layout="inline"])
+   ========================================================================== */
+
+/* ---- 1. shadcn AI Elements Terminal (.sh-term) --------------------------- */
+.md pre.sh-term {
+  display: block;
+  margin: 8px 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  overflow: hidden;
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+}
+.md pre.sh-term.deplie,
+.md pre.sh-term.en-cours {
+  border-color: var(--bord-fort);
+  background: var(--fond-code-bloc);
+  margin: 10px 0;
+}
+.md pre.sh-term > .code-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+  background: transparent;
+  border-bottom: none;
+  cursor: pointer;
+}
+.md pre.sh-term.deplie > .code-tete,
+.md pre.sh-term.en-cours > .code-tete {
+  padding: 8px 12px;
+  background: var(--carte);
+  border-bottom: 1px solid var(--bord);
+}
+.md pre.sh-term .sh-term__verb {
+  font-family: var(--police);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--texte-doux);
+  flex: 0 0 auto;
+}
+.md pre.sh-term.en-cours .sh-term__verb { color: var(--texte); }
+.md pre.sh-term.err .sh-term__verb { color: var(--danger-texte); }
+.md pre.sh-term .sh-term__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  flex: 0 0 auto;
+}
+.md pre.sh-term .sh-term__badge.ok {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok);
+}
+.md pre.sh-term .sh-term__badge.err {
+  background: var(--danger-fond);
+  color: var(--danger-texte);
+}
+.md pre.sh-term .sh-term__badge .ico { width: 12px; height: 12px; }
+.md pre.sh-term:not(.deplie):not(.en-cours) > code,
+.md pre.sh-term:not(.deplie):not(.en-cours) > .exec-sortie {
+  display: none;
+}
+.md pre.sh-term.deplie > code,
+.md pre.sh-term.en-cours > code {
+  display: block;
+  padding: 10px 14px 6px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--texte);
+  background: transparent;
+  overflow-x: auto;
+}
+.md pre.sh-term.deplie > code::before,
+.md pre.sh-term.en-cours > code::before {
+  content: "$ ";
+  color: var(--texte-muet);
+  user-select: none;
+}
+.md pre.sh-term > .exec-sortie {
+  margin: 0;
+  padding: 6px 14px 12px;
+  border-top: 1px dashed var(--bord);
+  max-height: 280px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--texte-doux);
+  background: transparent;
+}
+.md pre.sh-term > .exec-sortie.err { color: var(--danger-texte); }
+
+/* ---- 2. MagicUI File Tree (.mui-tree) ------------------------------------ */
+.mui-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  font-family: var(--police);
+  font-size: 0.82rem;
+}
+.mui-tree__folder {
+  display: flex;
+  flex-direction: column;
+}
+.mui-tree__folder-btn,
+.mui-tree__file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--texte-doux);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.mui-tree__folder-btn:hover,
+.mui-tree__file:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.mui-tree__file.actif {
+  background: var(--carte-survol);
+  color: var(--texte);
+  font-weight: 500;
+}
+.mui-tree__folder-btn .ico,
+.mui-tree__file .ico {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--texte-muet);
+}
+.mui-tree__file:hover .ico,
+.mui-tree__file.actif .ico { color: var(--texte); }
+.mui-tree__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mui-tree__meta {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--texte-muet);
+  font-variant-numeric: tabular-nums;
+}
+.mui-tree__children {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--bord);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.mui-tree__children[hidden] { display: none; }
+
+/* ---- 3. shadcn AI Elements Model Selector (2 menus + recherche) ---------- */
+.sh-ms-prefix {
+  color: var(--texte-muet);
+  font-weight: 400;
+  margin-right: 4px;
+}
+.sh-ms-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--bord);
+  color: var(--texte-muet);
+}
+.sh-ms-search-wrap .ico { width: 13px; height: 13px; flex-shrink: 0; }
+.sh-ms-search {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  font-family: var(--police);
+  font-size: 0.8rem;
+  outline: none;
+}
+.sh-ms-search::placeholder { color: var(--texte-muet); }
+.sh-ms-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--texte);
+  flex-shrink: 0;
+}
+.sh-ms-check .ico { width: 14px; height: 14px; }
+.sh-ms-effort-menu {
+  width: 185px;
+  padding: 6px;
+}
+.sh-ms-radio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.82rem;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.sh-ms-radio:hover { background: var(--carte-doux); color: var(--texte); }
+.sh-ms-radio.actif { color: var(--texte); font-weight: 500; background: var(--carte-doux); }
+.sh-ms-radio .ico { width: 14px; height: 14px; }
+
+/* ---- 4. coss Composer 7 (layout adaptatif inline <-> stacked) ------------ */
+.composeur-carte {
+  transition: border-radius 180ms var(--ease), border-color 150ms ease, box-shadow 150ms ease;
+}
+.composeur-carte[data-layout="inline"] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 26px;
+}
+.composeur-carte[data-layout="inline"] .saisie-zone {
+  order: 2;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 4px;
+}
+.composeur-carte[data-layout="inline"] .saisie {
+  padding: 6px 2px;
+  min-height: 32px;
+}
+.composeur-carte[data-layout="inline"] .composeur-barre {
+  display: contents;
+}
+.composeur-carte[data-layout="inline"] .composeur-barre-gauche {
+  display: contents;
+}
+.composeur-carte[data-layout="inline"] #attacher {
+  order: 1;
+}
+.composeur-carte[data-layout="inline"] .composeur-modele {
+  order: 3;
+  flex: 0 0 auto;
+}
+.composeur-carte[data-layout="inline"] .composeur-barre-droite {
+  order: 4;
+  flex: 0 0 auto;
+}
+@media (max-width: 640px) {
+  .composeur-carte[data-layout="inline"] {
+    display: block;
+    border-radius: 18px;
+    padding: 10px 10px 8px 12px;
+  }
+  .composeur-carte[data-layout="inline"] .composeur-barre { display: flex; }
+  .composeur-carte[data-layout="inline"] .composeur-barre-gauche { display: flex; }
+}
+
 @media (max-width: 640px) {
   .chat-tete { padding: 0 10px; gap: 6px; }
   .hero-suggestions { grid-template-columns: 1fr; }
