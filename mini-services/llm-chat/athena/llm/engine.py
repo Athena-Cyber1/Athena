@@ -49,7 +49,7 @@ def _client_keepalive() -> Any:
             if _HTTPX_CLIENT is None:
                 _HTTPX_CLIENT = _httpx.Client(
                     limits=_httpx.Limits(max_connections=20, max_keepalive_connections=10),
-                    timeout=_httpx.Timeout(60.0, connect=5.0),
+                    timeout=_httpx.Timeout(120.0, connect=5.0),
                 )
     return _HTTPX_CLIENT
 
@@ -59,11 +59,10 @@ def _client_keepalive() -> Any:
 MODE_SEC: ContextVar[bool] = ContextVar("athena_mode_sec", default=False)
 
 BRIDGE = os.environ.get("ATHENA_LLM_BRIDGE", "http://127.0.0.1:3015")
-TIMEOUT = 60
+TIMEOUT = 120
 # v20261005 (effort) : en effort high/xhigh/max la génération amont dépasse
-# 60 s (TTFB raisonné mesuré 40-46 s, borne shim 150 s en max) — l'appel pont
-# garde alors la même patience que la voie shim. Effort bas : 60 s inchangé.
-TIMEOUT_EFFORT = 150
+# 60 s — patience alignée sur le streaming long multi-segments.
+TIMEOUT_EFFORT = 240
 EFFORTS_LONGS = ("high", "xhigh", "max")
 
 # Codes stables retournés par le pont v2 (miroir de index.ts) — utilisables

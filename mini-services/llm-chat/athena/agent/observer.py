@@ -1,6 +1,7 @@
 """Observer — transforme une observation brute en faits/claims tracés dans l'état."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..agent.state import AgentState, Claim, Observation
@@ -128,8 +129,83 @@ def observer(obs: Observation, state: AgentState) -> None:
                     source="llm", preuves=[], confiance=0.3, statut="HYPOTHESIS"))
 
 
+_MAX_CONTINUATIONS = 10
+_MIN_GAIN_CONTINUATION = 8
+_RE_PREAMBULE_SUITE = re.compile(
+    r"^(?:\s*(?:voici la suite(?:\s+exacte)?|je continue(?:\s+exactement)?|"
+    r"suite(?:\s+du code|\s+de la réponse)?|bien sûr[^:\n]{0,40})\s*:?\s*\r?\n+)",
+    re.IGNORECASE,
+)
+
+
+def _fence_ouvert(texte: str) -> bool:
+    ouvert = False
+    for ligne in (texte or "").splitlines():
+        s = ligne.strip()
+        m = re.match(r"^(`{3,}|~{3,})(.*)$", s)
+        if not m:
+            continue
+        if not ouvert:
+            ouvert = True
+        elif not (m.group(2) or "").strip():
+            ouvert = False
+    return ouvert
+
+
+def _est_reponse_incomplete(texte: str, fin: str | None) -> tuple[bool, str | None]:
+    s = texte or ""
+    if fin in ("length", "max_tokens"):
+        return True, "length"
+    if _fence_ouvert(s):
+        return True, "bloc_code_ouvert"
+    lower = s.lower()
+    if (re.search(r"<!doctype\s+html|<html[\s>]", s, re.I)
+            and lower.rfind("</html>") < lower.rfind("<html")):
+        return True, "html_inacheve"
+    if lower.rfind("<script") >= 0 and lower.rfind("</script>") < lower.rfind("<script"):
+        return True, "html_inacheve"
+    if lower.rfind("<style") >= 0 and lower.rfind("</style>") < lower.rfind("<style"):
+        return True, "html_inacheve"
+    trim = s.rstrip()
+    if fin != "stop" and len(trim) >= 120 and trim[-1:] not in ".!?…»\"')]} >`:;":
+        return True, "phrase_coupee"
+    return False, None
+
+
+def _fusionner_sans_couture(accumule: str, suite: str) -> tuple[str, str]:
+    base = accumule or ""
+    propre = _RE_PREAMBULE_SUITE.sub("", suite or "")
+    if _fence_ouvert(base):
+        propre = re.sub(r"^\s*```[a-zA-Z0-9_+-]*\r?\n", "", propre)
+    if not base:
+        return propre, propre
+    if not propre:
+        return base, ""
+    max_len = min(240, len(base), len(propre))
+    chev = 0
+    for n in range(max_len, 5, -1):
+        if base[-n:] == propre[:n]:
+            chev = n
+            break
+    if chev == 0:
+        sans_nl = propre.lstrip("\r\n")
+        if len(sans_nl) != len(propre):
+            max_len2 = min(240, len(base), len(sans_nl))
+            for k in range(max_len2, 7, -1):
+                if base[-k:] == sans_nl[:k]:
+                    propre = sans_nl
+                    chev = k
+                    break
+    if chev == 0:
+        derniere_ligne = base.rsplit("\n", 1)[-1]
+        if len(derniere_ligne) >= 3 and propre.startswith(derniere_ligne + "\n"):
+            chev = len(derniere_ligne)
+    ajout = propre[chev:]
+    return base + ajout, ajout
+
+
 def raisonner_llm(state: AgentState, prompt_messages: list[dict[str, str]], phase: str = "raisonnement",
-                  temperature: float | None = None, max_tokens: int = 4096,
+                  temperature: float | None = None, max_tokens: int = 8192,
                   route: str | None = None) -> Observation:
     """Action « reason » : le LLM produit une PROPOSITION, jamais une autorité.
 
@@ -189,32 +265,55 @@ def raisonner_llm(state: AgentState, prompt_messages: list[dict[str, str]], phas
                         "detail_interne": f"code moteur : {code}"}
         return obs
     state.noter_usage(reponse)
-    # P0 (audit fainéant) : fin=length → UNE prolongation bornée. Le MÊME
-    # modèle (model_id identique) continue le texte ; la consigne interdit de
-    # répéter/reformuler. Si la suite échoue ou est vide, le premier jeton est
-    # conservé tel quel (jamais de pire que l'ancien comportement).
-    if reponse.get("fin") == "length" and (reponse.get("texte") or "").strip():
+    # Boucle de complétion « jusqu'au bout » : reprend automatiquement tant que
+    # fin=length, bloc de code/HTML ouvert ou coupure nette (avec couture sans
+    # doublon, détection de stagnation et arrêt immédiat sur annulation).
+    texte_acc = reponse.get("texte") or ""
+    fin_courante = reponse.get("fin")
+    duree_totale = reponse.get("duree_ms") or 0
+    stagnations = 0
+    for _seg in range(_MAX_CONTINUATIONS):
+        incomplet, raison = _est_reponse_incomplete(texte_acc, fin_courante)
+        if not incomplet or not texte_acc.strip():
+            break
         if state.est_annule():
             obs.erreurs = ["ANNULE"]
-            obs.resultat = {"statut": "UNKNOWN", "texte": reponse.get("texte", ""),
+            obs.resultat = {"statut": "UNKNOWN", "texte": texte_acc,
                             "detail_interne": "annulé pendant la prolongation"}
             return obs
+        apercu = texte_acc if len(texte_acc) <= 12000 else "[…début déjà rédigé…]\n" + texte_acc[-12000:]
+        queue = texte_acc[-140:].replace("\n", "\\n")
+        consigne_suite = (
+            f"Ta réponse précédente a été coupée avant d'être terminée ({raison}, dernier extrait : « {queue} »). "
+            "Reprends EXACTEMENT au caractère suivant, sans répéter ni résumer ce qui est déjà écrit, "
+            "sans préambule (« Voici la suite » interdit)"
+            + (", et SANS réouvrir de bloc ``` (continue le code puis ferme-le avec ```)" if _fence_ouvert(texte_acc) else "")
+            + ". Termine intégralement ta réponse sans rien abréger."
+        )
         suite = MOTEUR.complete(
             prompt_messages + [
-                {"role": "assistant", "content": reponse.get("texte", "")},
-                {"role": "user",
-                 "content": "Continue exactement à la fin de ce texte, sans le répéter, "
-                            "sans le résumer, sans reformuler ce qui est déjà écrit."},
+                {"role": "assistant", "content": apercu},
+                {"role": "user", "content": consigne_suite},
             ],
             temperature=temp, max_tokens=max_tokens,
             model_id=getattr(state, "model_id", None), effort=effort, **kwargs_stream)
-        if suite and "erreur" not in suite and (suite.get("texte") or "").strip():
-            state.noter_usage(suite)
-            concat = (reponse.get("texte") or "") + suite.get("texte", "")
-            duree_totale = (reponse.get("duree_ms") or 0) + (suite.get("duree_ms") or 0)
-            reponse = dict(suite)
-            reponse["texte"] = concat
-            reponse["duree_ms"] = duree_totale
+        if not suite or "erreur" in suite or not (suite.get("texte") or "").strip():
+            break
+        state.noter_usage(suite)
+        duree_totale += suite.get("duree_ms") or 0
+        texte_acc, ajout = _fusionner_sans_couture(texte_acc, suite.get("texte") or "")
+        fin_courante = suite.get("fin")
+        reponse = dict(suite)
+        reponse["texte"] = texte_acc
+        reponse["duree_ms"] = duree_totale
+        if len(ajout.strip()) < _MIN_GAIN_CONTINUATION:
+            stagnations += 1
+            if stagnations >= 2:
+                break
+        else:
+            stagnations = 0
+    if not _est_reponse_incomplete(texte_acc, fin_courante)[0] and reponse.get("fin") == "length":
+        reponse["fin"] = "stop"
     # v1.2 (anti-bâclage, items 9/10) : voie réelle + motif de fin dans le
     # state — le final portera `tronquee`, `provider`, `model`.
     if isinstance(reponse.get("fin"), str):

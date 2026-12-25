@@ -223,7 +223,7 @@ function delaiFetch(ms) { return PEUT_TIMEOUT ? AbortSignal.timeout(ms) : undefi
    effort max) et seul le bouton ■ pouvait sauver la situation. 660 s =
    BUDGET_CASCADE shim (600 s) + 60 s de marge. Repli manuel si
    AbortSignal.any manque (navigateurs anciens). */
-const DELAI_CHAT_MS = 660000;
+const DELAI_CHAT_MS = 1800000;
 function signalCombine(ms, ...signaux) {
   const utiles = signaux.filter(Boolean);
   if (!PEUT_TIMEOUT) return utiles[0] || undefined;

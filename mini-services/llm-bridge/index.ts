@@ -1475,10 +1475,11 @@ function signalAvecDelai(ms: number, externe?: AbortSignal | null): AbortSignal 
   return ctrl.signal;
 }
 
-/** Lit une réponse OpenAI-compatible (SSE ou JSON) et émet les jetons. */
+/** Lit une réponse OpenAI-compatible (SSE ou JSON) avec idle timeout par chunk. */
 async function lireReponseOpenAI(
   reponse: Response,
   onToken: (texte: string) => void,
+  idleTimeoutMs: number = 90_000,
 ): Promise<{ texte: string; fin: string | null; usage?: Record<string, unknown> }> {
   const ctype = reponse.headers.get("content-type") || "";
   if (ctype.includes("application/json")) {
@@ -1497,8 +1498,24 @@ async function lireReponseOpenAI(
   let texte = "";
   let fin: string | null = null;
   let usage: Record<string, unknown> | undefined;
+  const lireAvecIdle = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise<never>((_, rejeter) => {
+          timer = setTimeout(() => {
+            try { void reader.cancel(); } catch {}
+            rejeter(new Error(`Timeout d'inactivité SSE (${idleTimeoutMs} ms)`));
+          }, idleTimeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await lireAvecIdle();
     if (done) break;
     tampon += dec.decode(value, { stream: true });
     let idx: number;
@@ -1557,7 +1574,7 @@ async function appelNvidiaStream(
         stream: true,
         ...(envoieEffort ? { reasoning_effort: effortValide } : {}),
       }),
-      signal: signalAvecDelai(timeoutBase, signalExt),
+      signal: signalAvecDelai(Math.max(timeoutBase, 300_000), signalExt),
     });
     if (!reponse.ok) {
       const code = reponse.status === 429 ? CODE.RATE_LIMITED
@@ -1565,7 +1582,7 @@ async function appelNvidiaStream(
         : CODE.UPSTREAM_ERREUR;
       return { ok: false, code, detail: `${provider.id}(${modele}) : HTTP ${reponse.status}` };
     }
-    const lu = await lireReponseOpenAI(reponse, onToken);
+    const lu = await lireReponseOpenAI(reponse, onToken, Math.max(timeoutBase, 90_000));
     if (!lu.texte.trim()) return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : réponse vide` };
     return { ok: true, texte: lu.texte, fin: lu.fin, model: modele, usage: lu.usage };
   } catch (e: unknown) {
@@ -1601,7 +1618,7 @@ async function appelOpenRouterStream(
         stream: true,
         ...(effortValide ? { reasoning: { effort: effortValide === "xhigh" ? "high" : effortValide } } : {}),
       }),
-      signal: signalAvecDelai(timeoutBase, signalExt),
+      signal: signalAvecDelai(Math.max(timeoutBase, 300_000), signalExt),
     });
     if (!reponse.ok) {
       const code = reponse.status === 429 ? CODE.RATE_LIMITED
@@ -1609,7 +1626,7 @@ async function appelOpenRouterStream(
         : CODE.UPSTREAM_ERREUR;
       return { ok: false, code, detail: `${provider.id}(${modele}) : HTTP ${reponse.status}` };
     }
-    const lu = await lireReponseOpenAI(reponse, onToken);
+    const lu = await lireReponseOpenAI(reponse, onToken, Math.max(timeoutBase, 90_000));
     if (!lu.texte.trim()) return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id}(${modele}) : réponse vide` };
     return { ok: true, texte: lu.texte, fin: lu.fin, model: modele, usage: lu.usage };
   } catch (e: unknown) {
@@ -1632,11 +1649,11 @@ async function appelPollinationsStream(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: modele, messages, max_tokens, stream: true }),
-      signal: signalAvecDelai(POLLINATIONS_TIMEOUT_MS, signalExt),
+      signal: signalAvecDelai(Math.max(POLLINATIONS_TIMEOUT_MS, 180_000), signalExt),
     });
     if (reponse.status === 429) return { ok: false, code: CODE.RATE_LIMITED, detail: "pollinations : rate-limit" };
     if (!reponse.ok) return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `pollinations : HTTP ${reponse.status}` };
-    const lu = await lireReponseOpenAI(reponse, onToken);
+    const lu = await lireReponseOpenAI(reponse, onToken, 60_000);
     if (!lu.texte.trim()) return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: "pollinations : réponse vide" };
     return { ok: true, texte: lu.texte, fin: lu.fin, usage: lu.usage };
   } catch (e: unknown) {
@@ -2079,16 +2096,16 @@ const serveur = Bun.serve({
           statut = 400;
           return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'temperature invalide (0..2)', chemin);
         }
-        if (corps.max_tokens !== undefined && (typeof corps.max_tokens !== 'number' || !Number.isInteger(corps.max_tokens) || corps.max_tokens < 1 || corps.max_tokens > 8192)) {
+        if (corps.max_tokens !== undefined && (typeof corps.max_tokens !== 'number' || !Number.isInteger(corps.max_tokens) || corps.max_tokens < 1 || corps.max_tokens > 32_768)) {
           statut = 400;
-          return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'max_tokens invalide (1..8192)', chemin);
+          return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'max_tokens invalide (1..32768)', chemin);
         }
         if (!modeleValide(corps.model)) {
           statut = 400;
           return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'model invalide', chemin);
         }
         const temperature = typeof corps.temperature === 'number' ? corps.temperature : 0.6;
-        const max_tokens = typeof corps.max_tokens === 'number' ? corps.max_tokens : 1200;
+        const max_tokens = typeof corps.max_tokens === 'number' ? corps.max_tokens : 8192;
         const modeleChoisi = typeof corps.model === 'string' ? corps.model.trim() : '';
         const effort =
           typeof corps.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(corps.effort)
@@ -2214,9 +2231,9 @@ const serveur = Bun.serve({
           statut = 400;
           return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'temperature invalide (0..2)', chemin);
         }
-        if (corps.max_tokens !== undefined && (typeof corps.max_tokens !== 'number' || !Number.isInteger(corps.max_tokens) || corps.max_tokens < 1 || corps.max_tokens > 8192)) {
+        if (corps.max_tokens !== undefined && (typeof corps.max_tokens !== 'number' || !Number.isInteger(corps.max_tokens) || corps.max_tokens < 1 || corps.max_tokens > 32_768)) {
           statut = 400;
-          return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'max_tokens invalide (1..8192)', chemin);
+          return reponseErreur(CODE.REQUETE_INVALIDE, statut, 'max_tokens invalide (1..32768)', chemin);
         }
         if (!modeleValide(corps.model)) {
           statut = 400;
@@ -2230,7 +2247,7 @@ const serveur = Bun.serve({
         const params: ParamsCompletion = {
           msgs: corps.messages as Message[],
           temperature: typeof corps.temperature === 'number' ? corps.temperature : 0.6,
-          max_tokens: typeof corps.max_tokens === 'number' ? corps.max_tokens : 1200,
+          max_tokens: typeof corps.max_tokens === 'number' ? corps.max_tokens : 8192,
           modeleChoisi: modeleBrut && modeleBrut !== 'auto' ? modeleBrut : resoudreModeleParIntention(routeStream),
           effort: typeof corps.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(corps.effort) ? corps.effort : null,
           noCache: corps.no_cache === true,
@@ -2271,8 +2288,8 @@ const serveur = Bun.serve({
         const modeleDemande = typeof corps.model === 'string' ? corps.model.trim() : '';
         const modeleChoisi = modeleDemande && modeleDemande !== 'auto' && modeleValide(modeleDemande) ? modeleDemande : 'auto';
         const temperature = typeof corps.temperature === 'number' && Number.isFinite(corps.temperature) && corps.temperature >= 0 && corps.temperature <= 2 ? corps.temperature : 0.6;
-        const maxBrut = typeof corps.max_tokens === 'number' ? corps.max_tokens : (typeof corps.max_completion_tokens === 'number' ? corps.max_completion_tokens : 1200);
-        const max_tokens = Math.min(8192, Math.max(1, Math.floor(Number.isFinite(maxBrut) ? maxBrut : 1200)));
+        const maxBrut = typeof corps.max_tokens === 'number' ? corps.max_tokens : (typeof corps.max_completion_tokens === 'number' ? corps.max_completion_tokens : 8192);
+        const max_tokens = Math.min(32_768, Math.max(1, Math.floor(Number.isFinite(maxBrut) ? maxBrut : 8192)));
         const effort = typeof corps.reasoning_effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(corps.reasoning_effort) ? corps.reasoning_effort : null;
         const toolsOpenAI = Array.isArray(corps.tools) ? corps.tools.slice(0, 32) : undefined;
         const toolChoiceOpenAI = corps.tool_choice;

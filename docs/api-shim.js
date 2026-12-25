@@ -565,24 +565,33 @@
      v20261001 (quota) : onTimeout peut ABANDONNER l'appel réel — rejeter la
      seule promesse laissait la requête fantôme tourner en arrière-plan
      (double POST pendant le retry → quota free gaspillé en 429). */
-  function appelBorne(promise, ms, onTimeout) {
+  function appelBorne(promise, ms, onTimeout, etatActivite) {
     return new Promise(function (resolve, reject) {
       var fini = false;
-      var t = setTimeout(function () {
+      var t = null;
+      function rearm(delai) {
         if (fini) return;
-        fini = true;
-        if (onTimeout) { try { onTimeout(); } catch (e) {} }
-        reject(new Error('timeout ' + ms + ' ms'));
-      }, ms);
+        if (t) clearTimeout(t);
+        t = setTimeout(function () {
+          if (fini) return;
+          fini = true;
+          if (onTimeout) { try { onTimeout(); } catch (e) {} }
+          reject(new Error('timeout ' + (delai || ms) + ' ms'));
+        }, delai || ms);
+      }
+      if (etatActivite && typeof etatActivite === 'object') {
+        etatActivite.touch = function (d) { rearm(d || ms); };
+      }
+      rearm(ms);
       promise.then(function (v) {
         if (fini) return;
         fini = true;
-        clearTimeout(t);
+        if (t) clearTimeout(t);
         resolve(v);
       }, function (e) {
         if (fini) return;
         fini = true;
-        clearTimeout(t);
+        if (t) clearTimeout(t);
         reject(e);
       });
     });
@@ -1257,8 +1266,10 @@
       + ' et uniquement en ' + langue
       + ' (aucun mot, aucun caractère d\'une autre langue dans le texte livré, '
       + 'aucun mélange — le raisonnement interne, lui, peut être dans n\'importe '
-      + 'quelle langue) ; ALLER AU BOUT — réponse complète, sans abréger, sans '
-      + 'sauter de point.</consigne>';
+      + 'quelle langue) ; ALLER AU BOUT — livre une réponse 100 % complète jusqu\'à '
+      + 'la fin, sans jamais abréger ni utiliser d\'ellipses (« ... », « reste '
+      + 'inchangé », « etc. », « à compléter »), et ferme tous les blocs de code '
+      + 'et balises ouverts.</consigne>';
   }
 
   /* §8.7-4 (plan réinjecté) : le client envoie le plan courant (body.plan,
@@ -2310,8 +2321,11 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
         }
       } catch (e) {
         try { reader.cancel(); } catch (e2) {}
-        /* des étapes sont déjà parties : JAMAIS de re-POST (doublon UI). */
+        /* des étapes sont déjà parties : JAMAIS de re-POST (doublon UI), mais
+           on conserve `contenuPartiel` pour que le moteur de complétion puisse
+           reprendre automatiquement exactement là où le flux a coupé. */
         if (e && emis) e.partiel = true;
+        if (e && contenu) e.contenuPartiel = contenu;
         throw e;
       }
       /* §8.7-3 : fin de flux → tool_calls traduits en blocs et rattachés au
@@ -2349,6 +2363,7 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       if (!vuFin && !finPropre) {
         var eCoup = new Error(entry.provider + ' : flux coupe sans marqueur de fin');
         eCoup.partiel = true;
+        eCoup.contenuPartiel = String(txt);
         throw eCoup;
       }
       return String(txt);
@@ -2733,6 +2748,72 @@ function saturation(err) {
     return /commande|powershell|script|ex[eé]cut|lance|d[eé]marre|terminal|shell|console|fichier|dossier|réperto|reperto|liste|affiche|montre|cherche|Get-|Set-|New-|Remove-|Start-|npm |npx |git |python|pip |node |curl |ping |ipconfig|hostname|processus|registre|installer|lancer/i.test(der);
   }
 
+  function obtenirMoteurCompletion() {
+    if (typeof window !== 'undefined' && window.AthenaCompletion) return window.AthenaCompletion;
+    if (typeof globalThis !== 'undefined' && globalThis.AthenaCompletion) return globalThis.AthenaCompletion;
+    return null;
+  }
+
+  /* Boucle « jusqu'au bout » : reprend automatiquement sur le même modèle dès
+     que finish_reason === 'length', coupure de flux partielle, bloc de code /
+     HTML ouvert, phrase coupée ou plan inachevé — sans polluer l'historique. */
+  async function completerSiInacheve(entry, messages, texteInitial, coupureInitiale, signal, emit, etOrig) {
+    var CE = obtenirMoteurCompletion();
+    if (!CE || !texteInitial) {
+      return { texte: texteInitial, tronquee: entry._fin === 'length', segments: 1 };
+    }
+    var diag = CE.analyserCompletude(texteInitial, entry._fin || null, { coupureFlux: Boolean(coupureInitiale) });
+    if (!diag.incomplete) {
+      return { texte: texteInitial, tronquee: false, segments: 1 };
+    }
+    var etCont = nouvelEtat();
+    etCont.effort = etOrig ? etOrig.effort : null;
+    var res = await CE.executerJusquaFin({
+      messages: messages,
+      segmentInitial: {
+        texte: texteInitial,
+        fin: entry._fin || null,
+        coupureFlux: Boolean(coupureInitiale),
+        model: entry._modeleReel || entry.model || null,
+        provider: entry.provider || null,
+        usage: entry._usage || null,
+      },
+      signal: signal,
+      maxSegments: CE.MAX_SEGMENTS_DEFAUT || 12,
+      onJeton: emit ? function (delta) {
+        if (delta) emit({ type: 'jeton', canal: 'reponse', texte: delta });
+      } : null,
+      onStatut: emit ? function (etape, msg) {
+        emit({ type: 'progress', etape: etape, message: msg });
+      } : null,
+      appelerSegment: async function (msgsSeg, ctx) {
+        entry._fin = null;
+        var essaiCont = signalEssai(ctx.signal);
+        var act = { touch: null };
+        var borneSeg = bornePour(entry, etCont);
+        var onDeltaSeg = function (etape, message) {
+          if (act.touch) act.touch();
+          if (etape === 'jeton-reponse' && message) ctx.onDelta(message);
+        };
+        var txt = await appelBorne(
+          callModel(entry, msgsSeg, essaiCont.signal, onDeltaSeg, etCont),
+          borneSeg,
+          abandonner(essaiCont),
+          act
+        );
+        return {
+          texte: txt,
+          fin: entry._fin || null,
+          coupureFlux: false,
+          model: entry._modeleReel || entry.model || null,
+          provider: entry.provider || null,
+          usage: entry._usage || null,
+        };
+      },
+    });
+    return res;
+  }
+
   async function gererChat(bodyStr, signal) {
     var body = {};
     try { body = JSON.parse(bodyStr || '{}'); } catch (e) { body = {}; }
@@ -2939,10 +3020,15 @@ function saturation(err) {
         var tEssaiJ = Date.now();
         try {
           var texte = await appelBorne(callModel(entry, messages, essaiJ.signal, null, et), borneRestante(entry, tDebutJson, et), abandonner(essaiJ));
+          var compJ = await completerSiInacheve(entry, messages, texte, false, signal, null, et);
+          texte = compJ.texte;
+          if (compJ.tronquee === false && entry._fin === 'length') entry._fin = 'stop';
           noterModele(entry.id, true);
           libererPauseSouples(entry);
           noterTrace(tracerEssai(entry, pkEssai, Date.now() - tEssaiJ, null));
-          return json(assembler(entry, texte, et).payload);
+          var resPayloadJ = assembler(entry, texte, et).payload;
+          if (typeof compJ.tronquee === 'boolean') resPayloadJ.tronquee = compJ.tronquee;
+          return json(resPayloadJ);
         } catch (err) {
           noterTrace(tracerEssai(entry, pkEssai, Date.now() - tEssaiJ, String((err && err.message) || err).slice(0, 160)));
           if (err && err.name === 'AbortError') throw err;
@@ -3095,12 +3181,18 @@ if (err && /timeout|en-têtes jamais reçus|réponse vide/i.test(String((err && 
                modèle suivant brûlait une requête de plus. Deux essais max,
                puis la cascade classique enchaîne. */
             var texte = null;
+            var coupureInitiale = false;
             for (var nEssaiBas = 0; nEssaiBas < 2; nEssaiBas++) {
               et = et || etatDefaut;
-    et.effortBaisse = nEssaiBas === 1;
+              et.effortBaisse = nEssaiBas === 1;
               var essaiS = signalEssai(signal);
+              var actWatchdog = { touch: null };
+              var onDeltaActif = function (etape, message) {
+                if (actWatchdog.touch) actWatchdog.touch();
+                onDelta(etape, message);
+              };
               try {
-                texte = await appelBorne(callModel(entry, messages, essaiS.signal, onDelta, et), borne, abandonner(essaiS));
+                texte = await appelBorne(callModel(entry, messages, essaiS.signal, onDeltaActif, et), borne, abandonner(essaiS), actWatchdog);
                 break;
               } catch (eBas) {
                 if (nEssaiBas === 0 && /raisonnement seul|CoT vomi/.test(String((eBas && eBas.message) || ''))) {
@@ -3108,14 +3200,29 @@ if (err && /timeout|en-têtes jamais reçus|réponse vide/i.test(String((err && 
                   noterTrace(tracerEssai(entry, pk, Date.now() - tEssai, String((eBas && eBas.message) || eBas).slice(0, 160)), emit);
                   continue;
                 }
+                /* Si le flux a coupé en cours de route mais qu'on a déjà reçu du
+                   texte partiel, on ne jette rien : le moteur de complétion reprend
+                   exactement au dernier caractère reçu ! */
+                if (eBas && eBas.name !== 'AbortError' && typeof eBas.contenuPartiel === 'string' && eBas.contenuPartiel.trim() && obtenirMoteurCompletion()) {
+                  texte = eBas.contenuPartiel;
+                  coupureInitiale = true;
+                  break;
+                }
                 throw eBas;
               } finally {
                 et.effortBaisse = false;
               }
             }
+            /* Boucle de complétion « jusqu'au bout » : si finish_reason=length,
+               coupure de flux, bloc de code/HTML ouvert ou plan inachevé, le
+               modèle continue automatiquement dans la même bulle sans couture. */
+            var compS = await completerSiInacheve(entry, messages, texte, coupureInitiale, signal, emit, et);
+            texte = compS.texte;
+            if (compS.tronquee === false && entry._fin === 'length') entry._fin = 'stop';
             noterModele(entry.id, true);
             libererPauseSouples(entry);
             var fin = assembler(entry, texte, et);
+            if (typeof compS.tronquee === 'boolean') fin.payload.tronquee = compS.tronquee;
             /* trace (§3) : succès — AVANT le final, l'UI l'associe au pied. */
             noterTrace(tracerEssai(entry, pk, Date.now() - tEssai, null), emit);
             /* v20260926g : pas de progress « Réponse générée via X » — nom
