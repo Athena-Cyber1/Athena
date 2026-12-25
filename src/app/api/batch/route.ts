@@ -1,4 +1,4 @@
-import { entetesAgent, garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, entetesAgent, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/batch — proxy local-agent (127.0.0.1:3020/batch).
@@ -10,10 +10,10 @@ const AGENT = "http://127.0.0.1:3020";
 export async function POST(req: Request) {
   const refus = garderOrigine(req);
   if (!refus.ok) return reponseRefus(refus.raison ?? "origine non autorisée");
-  let corps: unknown = {};
-  try {
-    corps = await req.json();
-  } catch {
+  const lu = await lireCorpsLimite(req, 64 * 1024);
+  if (!lu.ok) return Response.json({ erreur: lu.erreur }, { status: lu.statut });
+  const corps = decoderJson(lu.octets);
+  if (!corps || typeof corps !== "object") {
     return Response.json({ erreur: "JSON invalide" }, { status: 400 });
   }
   try {

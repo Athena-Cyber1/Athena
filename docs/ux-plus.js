@@ -205,6 +205,22 @@
   function ouvrirHudJournal() {
     var hud = document.getElementById('hud-journal');
     if (!hud) return;
+    if (typeof window.__athenaRendreJournal === 'function') {
+      try { window.__athenaRendreJournal(); } catch (_) {}
+    }
+    if (!hud.children.length) {
+      var dbg = window.__athenaDebug || { traces: [], journal: [] };
+      var head = el('div', 'journal-vide-tete');
+      head.appendChild(el('span', '', 'Journal des requêtes'));
+      var closeBtn = el('button', 'err-btn', '×');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Fermer le journal');
+      closeBtn.addEventListener('click', function () { hud.hidden = true; hud.classList.remove('ouvert'); });
+      head.appendChild(closeBtn);
+      hud.appendChild(head);
+      var nb = (dbg.traces ? dbg.traces.length : 0) + (dbg.journal ? dbg.journal.length : 0);
+      hud.appendChild(el('div', 'journal-vide-msg', nb ? (nb + ' entrée(s) enregistrée(s).') : 'Aucune requête enregistrée dans cette session.'));
+    }
     hud.hidden = false;
     hud.classList.add('ouvert');
     var btn = hud.querySelector('button, [tabindex]');
@@ -220,6 +236,17 @@
       p.theme = next;
       localStorage.setItem('chat-preferences', JSON.stringify(p));
     } catch (_) {}
+    /* Synchronise les boutons Clair/Sombre si la vue Paramètres est ouverte. */
+    var btns = document.querySelectorAll('.settings-view button, .hud-parametres button');
+    for (var i = 0; i < btns.length; i++) {
+      var txt = norm(btns[i].textContent).trim();
+      if (txt === 'clair' || txt === 'sombre') {
+        var actif = (txt === 'clair' && next === 'light') || (txt === 'sombre' && next === 'dark');
+        btns[i].classList.toggle('actif', actif);
+        btns[i].classList.toggle('active', actif);
+        btns[i].setAttribute('aria-pressed', actif ? 'true' : 'false');
+      }
+    }
   }
 
   function cliquerSiPresent(id) {
@@ -614,24 +641,54 @@
     } catch (_) {}
   }
 
-  /* ---- 7. Pilule Ctrl+K visible + Raccourci global Ctrl+K & Escape ------ */
+  /* ---- 7. Pilule Ctrl+K visible + Bouton fermer mobile + Escape unifié --- */
   function monterPilulePalette() {
     var tete = document.getElementById('chat-tete') || document.querySelector('.chat-tete');
-    if (!tete || document.getElementById('btn-palette-pill')) return;
-    var btn = el('button', 'btn-palette-pill');
-    btn.id = 'btn-palette-pill';
-    btn.type = 'button';
-    btn.setAttribute('aria-label', 'Ouvrir la palette de commandes (Ctrl+K)');
-    btn.title = 'Palette de commandes (Ctrl+K)';
-    btn.appendChild(el('span', '', 'Commandes'));
-    btn.appendChild(el('kbd', '', 'Ctrl+K'));
-    btn.addEventListener('click', function () { ouvrirPalette(); });
-    tete.appendChild(btn);
+    if (tete && !document.getElementById('btn-palette-pill')) {
+      var btn = el('button', 'btn-palette-pill');
+      btn.id = 'btn-palette-pill';
+      btn.type = 'button';
+      btn.setAttribute('aria-label', 'Ouvrir la palette de commandes (Ctrl+K)');
+      btn.title = 'Palette de commandes (Ctrl+K)';
+      btn.appendChild(el('span', 'palette-pill-txt', 'Commandes'));
+      btn.appendChild(el('kbd', '', 'Ctrl+K'));
+      btn.addEventListener('click', function () { ouvrirPalette(); });
+      tete.appendChild(btn);
+    }
+    /* Bouton de fermeture dans la sidebar pour les écrans mobiles/tablettes */
+    var brand = document.querySelector('#sidebar .side-brand');
+    if (brand && !document.getElementById('btn-fermer-sidebar-mobile')) {
+      var closeSb = el('button', 'btn-fermer-sidebar-mobile', '×');
+      closeSb.id = 'btn-fermer-sidebar-mobile';
+      closeSb.type = 'button';
+      closeSb.setAttribute('aria-label', 'Fermer la barre latérale');
+      closeSb.addEventListener('click', function () { cliquerSiPresent('bascule-sidebar'); });
+      brand.appendChild(closeSb);
+    }
+    /* Rendre #titre-conversation réactif au clic (ouvre la palette rapide) */
+    var titreConv = document.getElementById('titre-conversation');
+    if (titreConv && !titreConv.dataset.uxWired) {
+      titreConv.dataset.uxWired = '1';
+      titreConv.style.cursor = 'pointer';
+      titreConv.addEventListener('click', function () { ouvrirPalette(); });
+    }
   }
 
   function fermerPanneauActif() {
     if (paletteEl && !paletteEl.hidden) { fermerPalette(); return true; }
-    var ids = ['hud-journal', 'hud-fichier', 'hud-navigateur', 'interpreteur'];
+    var menuCompte = document.getElementById('menu-compte');
+    if (menuCompte && !menuCompte.hidden) {
+      menuCompte.hidden = true;
+      return true;
+    }
+    var navHud = document.getElementById('hud-navigateur');
+    if (navHud && !navHud.hidden) {
+      var navClose = navHud.querySelector('#nav-fermer, .hnav-fermer, button[aria-label*="Fermer"]');
+      if (navClose) navClose.click();
+      else { navHud.hidden = true; navHud.classList.remove('ouvert'); }
+      return true;
+    }
+    var ids = ['hud-journal', 'hud-fichier', 'interpreteur'];
     for (var i = 0; i < ids.length; i++) {
       var p = document.getElementById(ids[i]);
       if (p && !p.hidden && (p.classList.contains('ouvert') || p.style.display !== 'none')) {
@@ -639,6 +696,16 @@
         p.classList.remove('ouvert');
         return true;
       }
+    }
+    /* Fermer vue Projets / Paramètres si ouverte */
+    var croix = document.querySelector('.hud-parametres .hud-croix, .workspace-view .hud-croix, .workspace-view button[aria-label*="Fermer"]');
+    if (croix) { croix.click(); return true; }
+    var vueProjets = document.querySelector('.workspace-view:not([hidden])');
+    if (vueProjets) {
+      var retour = document.getElementById('nouvelle-discussion') || document.querySelector('#liste-conversations .convo-ligne.active');
+      if (retour) retour.click();
+      else vueProjets.remove();
+      return true;
     }
     return false;
   }

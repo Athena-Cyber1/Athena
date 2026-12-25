@@ -957,6 +957,7 @@ async function appelNvidia(
   timeoutBorneMs?: number,
   tools?: unknown[],
   tool_choice?: unknown,
+  signalExt?: AbortSignal,
 ): Promise<{ ok: true; texte: string; fin: string | null; model: string; tool_calls?: unknown[] } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
   if (!NVIDIA_KEY) {
     return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id} : clé NVIDIA absente` };
@@ -991,7 +992,7 @@ async function appelNvidia(
         ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
         ...(tool_choice !== undefined ? { tool_choice } : {}),
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signalAvecDelai(timeoutMs, signalExt),
     });
     if (!reponse.ok) {
       const code = reponse.status === 429 ? CODE.RATE_LIMITED
@@ -1036,6 +1037,7 @@ async function appelOpenRouter(
   timeoutBorneMs?: number,
   tools?: unknown[],
   tool_choice?: unknown,
+  signalExt?: AbortSignal,
 ): Promise<{ ok: true; texte: string; fin: string | null; model: string; tool_calls?: unknown[] } | { ok: false; code: string; detail: string; retry_after_ms?: number }> {
   if (!OPENROUTER_KEY) {
     return { ok: false, code: CODE.UPSTREAM_ERREUR, detail: `${provider.id} : clé OpenRouter absente` };
@@ -1060,7 +1062,7 @@ async function appelOpenRouter(
         ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
         ...(tool_choice !== undefined ? { tool_choice } : {}),
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signalAvecDelai(timeoutMs, signalExt),
     });
     if (!reponse.ok) {
       const code = reponse.status === 429 ? CODE.RATE_LIMITED
@@ -1191,6 +1193,7 @@ async function modeleDirect(
   echeance: number,
   tools?: unknown[],
   tool_choice?: unknown,
+  signalExt?: AbortSignal,
 ): Promise<ResultatDirect> {
   const restant = () => echeance - Date.now();
   if (restant() <= 0) return { ok: false, code: CODE.TIMEOUT, detail: 'budget global dépassé avant modèle direct' };
@@ -1251,7 +1254,7 @@ async function modeleDirect(
     }
     return avecCircuit(p.id, async () => {
       const t = Math.min(TIMEOUT_EFFORT_LONG_MS, Math.max(500, restant()));
-      const r = await appelNvidia({ ...p, model: nom }, messages, temperature, max_tokens, effort, t, tools, tool_choice);
+      const r = await appelNvidia({ ...p, model: nom }, messages, temperature, max_tokens, effort, t, tools, tool_choice, signalExt);
       return r.ok ? { ...r, provider: p.id } : r;
     });
   }
@@ -1261,7 +1264,7 @@ async function modeleDirect(
     const nom = model.slice('openrouter:'.length) || OPENROUTER_MODELES[0];
     return avecCircuit(p.id, async () => {
       const t = Math.min(TIMEOUT_EFFORT_LONG_MS, Math.max(500, restant()));
-      const r = await appelOpenRouter({ ...p, model: nom }, messages, temperature, max_tokens, effort, t, tools, tool_choice);
+      const r = await appelOpenRouter({ ...p, model: nom }, messages, temperature, max_tokens, effort, t, tools, tool_choice, signalExt);
       return r.ok ? { ...r, provider: p.id } : r;
     });
   }
@@ -1299,6 +1302,7 @@ async function cascadeComplete(
   echeanceParam?: number,
   tools?: unknown[],
   tool_choice?: unknown,
+  signalExt?: AbortSignal,
 ): Promise<Resultat> {
   const debut = Date.now();
   const budgetTotal = effort && EFFORTS_LONGS.has(effort)
@@ -1313,6 +1317,9 @@ async function cascadeComplete(
   const bucketsRates = new Map<string, number>();
 
   for (let tour = 0; tour < RETRIES_MAX; tour++) {
+    if (signalExt?.aborted) {
+      return { ok: false, code: CODE.TIMEOUT, detail: 'requête annulée (hedge/abort)' };
+    }
     if (Date.now() >= echeance) {
       return { ok: false, code: CODE.TIMEOUT, detail: `budget global dépassé (tour ${tour})` };
     }
@@ -1367,9 +1374,9 @@ async function cascadeComplete(
           provider.kind === 'pollinations'
             ? await appelPollinationsAvecModeles(messages, temperature, max_tokens, timeout)
             : provider.kind === 'nvidia'
-              ? await appelNvidia(provider, messages, temperature, max_tokens, effort, timeout, tools, tool_choice)
+              ? await appelNvidia(provider, messages, temperature, max_tokens, effort, timeout, tools, tool_choice, signalExt)
               : provider.kind === 'openrouter'
-                ? await appelOpenRouter(provider, messages, temperature, max_tokens, effort, timeout, tools, tool_choice)
+                ? await appelOpenRouter(provider, messages, temperature, max_tokens, effort, timeout, tools, tool_choice, signalExt)
                 : await appelZai(provider, messages, temperature, max_tokens, timeout);
         noterLatence(provider.id, Math.round(performance.now() - tAppel), resultat.ok);
         if (resultat.ok) {
@@ -1693,6 +1700,11 @@ function creerFluxCompletion(
       };
       const finaliser = (res: Extract<ResultatFlux, { ok: true }>, modele: string) => {
         const duree = Math.round(performance.now() - debut);
+        noterLatence(res.provider, duree, true);
+        if (CASSETTE_MODE === 'record') {
+          const cleS = cleCache(params.modeleChoisi || (params.route ? `route:${params.route}` : 'auto'), params.msgs, params.temperature, params.max_tokens, params.effort ?? '');
+          sauverCassette(cleS, { texte: res.texte, fin: res.fin, provider: res.provider, model: modele });
+        }
         if (format === "ndjson") {
           emitNdjson({ type: "final", texte: res.texte, fin: res.fin, provider: res.provider, model: modele, repli: res.repli, duree_ms: duree, ...(res.usage ? { usage: res.usage } : {}) });
         } else {
@@ -1701,6 +1713,17 @@ function creerFluxCompletion(
         }
       };
       try {
+        if (CASSETTE_MODE === 'replay') {
+          const cleS = cleCache(params.modeleChoisi || (params.route ? `route:${params.route}` : 'auto'), params.msgs, params.temperature, params.max_tokens, params.effort ?? '');
+          const hit = cassetteData.get(cleS);
+          if (hit) {
+            if (hit.texte) onToken(hit.texte);
+            finaliser({ ok: true, texte: hit.texte, fin: hit.fin, provider: hit.provider, model: hit.model, repli: false }, hit.model || 'athena');
+            return;
+          }
+          echec(CODE.AUCUN_PROVIDER, `cassette replay stream absente (${cleS})`);
+          return;
+        }
         const modele = params.modeleChoisi;
         let texteEmisAvant = false;
         // 1) Modèle choisi (route directe streaming si possible).
@@ -1841,7 +1864,9 @@ async function executerCompletion(params: ParamsCompletion): Promise<
   if (modeleEffectif && modeleEffectif !== "auto") {
     const t0 = performance.now();
     if (activerHedge) {
-      const pPrimaire = modeleDirect(modeleEffectif, params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
+      const ctrlPrim = new AbortController();
+      const ctrlSec = new AbortController();
+      const pPrimaire = modeleDirect(modeleEffectif, params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice, ctrlPrim.signal);
       const hedge = await new Promise<
         | { gagnant: 'primaire'; r: ResultatDirect }
         | { gagnant: 'secondaire'; r: Resultat }
@@ -1850,9 +1875,10 @@ async function executerCompletion(params: ParamsCompletion): Promise<
         const timer = setTimeout(() => {
           if (fini) return;
           hedgeStats.lances += 1;
-          void cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance).then((rSec) => {
+          void cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance, undefined, undefined, ctrlSec.signal).then((rSec) => {
             if (!fini && rSec.ok) {
               fini = true;
+              ctrlPrim.abort(new Error('hedge_perdu'));
               hedgeStats.gagnes += 1;
               resolve({ gagnant: 'secondaire', r: rSec });
             }
@@ -1862,6 +1888,7 @@ async function executerCompletion(params: ParamsCompletion): Promise<
           clearTimeout(timer);
           if (!fini) {
             fini = true;
+            ctrlSec.abort(new Error('primaire_gagne'));
             resolve({ gagnant: 'primaire', r: rPrim });
           }
         });

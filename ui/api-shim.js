@@ -3472,6 +3472,15 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
       }
       return json({ erreur: 'méthode' }, 405);
     }
+    if (path === '/api/runs' || path.startsWith('/api/runs/')) {
+      if (path.endsWith('/cancel') && method === 'POST') {
+        return json({ ok: true, mode: 'pages', annulation_demandee: true });
+      }
+      return json({
+        erreur: 'Les runs persistants (/api/runs) nécessitent le stack local Athéna (localhost:3000).',
+        mode: 'pages',
+      }, 501);
+    }
     if (path === '/api/browser') {
       if (method === 'POST') return gererBrowser(body, signal);
       if (method === 'GET') {

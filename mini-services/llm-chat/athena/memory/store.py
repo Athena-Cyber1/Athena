@@ -266,8 +266,30 @@ def purger_tours() -> int:
     return int(n)
 
 
+@contextmanager
+def _lecture() -> Iterator[sqlite3.Connection]:
+    """Lecture concurrente sans verrou global (SQLite WAL + connexion par thread).
+
+    L'initialisation initiale et l'ouverture de connexion restent protégées par
+    `_VERROU` ; ensuite chaque thread lit sa propre connexion WAL en parallèle
+    (DAG / SSE runs).
+    """
+    global _INITIALISE
+    conn: sqlite3.Connection | None = getattr(_LOCAL, "conn", None)
+    if conn is None or not _INITIALISE:
+        with _VERROU:
+            conn = getattr(_LOCAL, "conn", None)
+            if conn is None:
+                conn = _ouvrir_connexion()
+                _LOCAL.conn = conn
+            if not _INITIALISE:
+                _initialiser(conn)
+                _INITIALISE = True
+    yield conn
+
+
 def retrouver_fil(fil_id: str, limite: int = 8) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _lecture() as conn:
         rows = conn.execute(
             "SELECT role, contenu, type_tache, statut, ts FROM tours WHERE fil_id=? ORDER BY id DESC LIMIT ?",
             (fil_id, limite)).fetchall()
@@ -336,7 +358,7 @@ def chercher_faits(requete: str, limite: int = 4) -> list[dict[str, Any]]:
     significatifs = jetons_significatifs(requete)
     if not significatifs:
         return []
-    with _transaction() as conn:
+    with _lecture() as conn:
         rows = conn.execute(
             "SELECT id, contenu, source, confiance, verifie, maj_ts FROM faits "
             "WHERE COALESCE(obsolete, 0) = 0 ORDER BY id DESC LIMIT 400"
@@ -374,7 +396,7 @@ def chercher_erreurs_similaires(requete: str, limite: int = 3) -> list[dict[str,
     significatifs = jetons_significatifs(requete)
     if not significatifs:
         return []
-    with _transaction() as conn:
+    with _lecture() as conn:
         rows = conn.execute(
             "SELECT question, prediction, attendu, type_erreur, tache, ts FROM erreurs "
             "ORDER BY id DESC LIMIT 200"
@@ -391,7 +413,7 @@ def chercher_erreurs_similaires(requete: str, limite: int = 3) -> list[dict[str,
 
 def generer_repo_map(limite_fichiers: int = 40, max_chars: int = 3200) -> str:
     """Carte compacte (fichiers + symboles AST) des fichiers indexés hors fixtures."""
-    with _transaction() as conn:
+    with _lecture() as conn:
         rows = conn.execute(
             "SELECT nom, langue, lignes, symboles FROM fichiers "
             "WHERE COALESCE(statut, 'indexed') = 'indexed' ORDER BY nom ASC LIMIT ?",
@@ -421,7 +443,7 @@ def generer_repo_map(limite_fichiers: int = 40, max_chars: int = 3200) -> str:
 
 def scorecard_modeles() -> dict[str, Any]:
     """Agrège les performances réelles par type de tâche depuis telemetrie_sorties."""
-    with _transaction() as conn:
+    with _lecture() as conn:
         rows = conn.execute(
             "SELECT type_tache, classe, duree_ms, non_reponse FROM telemetrie_sorties "
             "ORDER BY id DESC LIMIT 1000"
@@ -673,7 +695,7 @@ def chercher_fichiers(requete: str, limite: int = 6) -> list[dict[str, Any]]:
     du RAG destiné à l'utilisateur (filtre SQL + Python, aucune fuite)."""
     req = requete.strip()
     resultats: dict[str, dict[str, Any]] = {}
-    with _transaction() as conn:
+    with _lecture() as conn:
         files_all = conn.execute(
             "SELECT file_id, nom, langue, symboles FROM fichiers ORDER BY file_id ASC").fetchall()
         fixtures = {f["file_id"] for f in files_all if _est_fixture(f["nom"])}

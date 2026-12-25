@@ -13,9 +13,9 @@
        inline (thème) et les styles injectés ; tout le reste est verrouillé.
        connect-src autorise https: (providers LLM variés) + le stack local. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225d" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225d" />
-  <link rel="stylesheet" href="./design/athena-clean.css?v=20261225d" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225e" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225e" />
+  <link rel="stylesheet" href="./design/athena-clean.css?v=20261225e" />
   <!-- v20261224 : polices 100 % auto-hébergées (Inter dans ./fonts), plus aucun
        appel à Google Fonts (confidentialité, hors-ligne, zéro CDN). -->
   <style>
@@ -194,7 +194,8 @@
           <!-- v20261007 (dw) : l'icône de #partager est retirée et le texte centré. Le
      bouton est le seul labelled par du texte seul dans cette barre : l'icône
      de partage y apportait une seconde lecture pour rien. -->
-          <button id="partager" class="btn-partager" type="button" title="Copier la conversation">
+          <button id="partager" class="btn-partager" type="button" title="Copier la conversation" aria-label="Partager la conversation">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><polyline points="16 6 12 2 8 6" /><line x1="12" y1="2" x2="12" y2="15" /></svg>
             <span>Partager</span>
           </button>
         </header>
@@ -367,8 +368,8 @@
          n'existe pas et /api/design n'est pas disponible sur Pages ; c'était
          du code mort qui ne pouvait jamais s'appliquer. -->
     <!-- Clés API des modèles cloud (voir keys.js) + interception /api/* → providers réels. -->
-    <script src="./keys.js?v=20261225d"></script>
-    <script src="./api-shim.js?v=20261225d"></script>
+    <script src="./keys.js?v=20261225e"></script>
+    <script src="./api-shim.js?v=20261225e"></script>
     <!-- v20261007 (ez) : plus de Twemoji. Les emoji sont rendus par l'OS
          (pile --police-emoji, Apple Color Emoji en tete) : vrai rendu Apple
          sur macOS/iOS, zero fichier, zero requete. -->
@@ -383,10 +384,10 @@
      AUCUNE erreur — une panne silencieuse, la plus dure a diagnostiquer.
      La regle : tout fichier MODIFIE change son `?v=`. Les quatre balises
      portent la meme epoch. -->
-<script src="./vendor/hljs/highlight.min.js?v=20261225d"></script>
-<script src="./vendor/hljs/languages/powershell.min.js?v=20261225d"></script>
-<script src="./chat-demo.js?v=20261225d"></script>
-<script src="./ux-plus.js?v=20261225d"></script>
+<script src="./vendor/hljs/highlight.min.js?v=20261225e"></script>
+<script src="./vendor/hljs/languages/powershell.min.js?v=20261225e"></script>
+<script src="./chat-demo.js?v=20261225e"></script>
+<script src="./ux-plus.js?v=20261225e"></script>
   </div>
 </body>
 </html>

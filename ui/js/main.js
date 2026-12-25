@@ -7891,6 +7891,7 @@ function fermerHudJournal() {
   if (!panneau || panneau.hidden) return;
   panneau.hidden = true;
 }
+window.__athenaRendreJournal = rendreHudJournal;
 function rendreHudJournal() {
   const panneau = document.getElementById('hud-journal');
   if (!panneau) return;
@@ -8211,6 +8212,11 @@ function hnavTexteFermeture() {
      redémarrage de l'agent. Une seule tentative affichait « injoignable »
      à tort, alors que l'agent répond une demi-seconde plus tard. */
 async function hudNavEtat() {
+  const estLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+  if (!estLocalHost && !jetonAgentLocal() && !hudNavigateurOuvert()) {
+    hnavEtat = 'inconnu';
+    return hnavEtat;
+  }
   const seq = hnavSeq;
   for (let tentative = 0; tentative < HNAV_TENTATIVES; tentative++) {
     let etat = null;

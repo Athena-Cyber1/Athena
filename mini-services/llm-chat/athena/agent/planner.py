@@ -136,13 +136,19 @@ def _actions(type_tache: str, question: str, niveau: str) -> list[Action]:
             Action("final", "rédiger la réponse", "", {}, "reponse", True),
         ]
     if type_tache == "CODE":
-        return [
+        actions_code = [
             Action("outil", "extraire et exécuter le code (AST + sandbox)", "simulateur_code",
                    {"question": question}, "decision_outil", True),
             Action("verifier", "contrôler reproductibilité de la sortie", "code", {}, "verification", True),
             Action("raisonner", "expliquer l'exécution pas à pas", "", {}, "raisonnement", False),
             Action("final", "rédiger la réponse", "", {}, "reponse", True),
         ]
+        m_bloc = re.search(r"```(?:python|py|json|js|javascript)?\s*\r?\n(.*?)```", question, re.DOTALL | re.IGNORECASE)
+        if m_bloc and m_bloc.group(1).strip():
+            lang = "json" if "```json" in question.lower() else ("js" if re.search(r"```(?:js|javascript)", question, re.I) else "python")
+            actions_code.insert(0, Action("outil", "vérifier la syntaxe du code (oracle statique)", "verifier_code",
+                                          {"code": m_bloc.group(1), "langue": lang}, "decision_outil", False))
+        return actions_code
     if type_tache == "LINGUISTIQUE":
         return [
             Action("outil", "appliquer les règles d'accord (COD postposé/antéposé)", "verificateur_grammaire",
@@ -176,8 +182,10 @@ def _actions(type_tache: str, question: str, niveau: str) -> list[Action]:
             Action("final", "rédiger la réponse", "", {}, "reponse", True),
         ]
     actions: list[Action] = []
-    # question orientée code/symbole → chercher d'abord dans la mémoire documentaire
+    # question orientée code/symbole → chercher d'abord dans la mémoire documentaire + carte symboles
     if re.search(r"\b\w{3,}\(\)|\b(?:analyse|trouve|où est|cherche|lis)\b\s+\w+", question.lower()):
+        actions.append(Action("outil", "obtenir la carte compacte des symboles indexés", "repo_map",
+                              {"limite_fichiers": 30, "max_chars": 2400}, "decision_outil", False))
         actions.append(Action("outil", "chercher le symbole/fichier dans la mémoire documentaire "
                               "(symbole exact > fichier > lexical)", "recherche_fichiers",
                               {"requete": question}, "decision_outil", False))
@@ -191,7 +199,7 @@ def _actions(type_tache: str, question: str, niveau: str) -> list[Action]:
     return actions
 
 
-OUTILS_PARALLELES = frozenset({"recherche_fichiers", "recherche_web", "mcp_inventaire"})
+OUTILS_PARALLELES = frozenset({"recherche_fichiers", "recherche_web", "mcp_inventaire", "repo_map"})
 
 
 def _marquer_paralleles(actions: list[Action]) -> list[Action]:

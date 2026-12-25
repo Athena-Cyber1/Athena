@@ -82,7 +82,9 @@ def critique(state: AgentState, projet_reponse: str) -> dict[str, Any]:
         if c.type == "fait" and not c.preuves and c.statut in ("VERIFIED", "SUPPORTED") and c.source in ("llm", None, ""):
             erreurs.append({"type": "invention", "claim": c.texte[:80], "attendu": "statut HYPOTHESIS"})
             c.statut = "HYPOTHESIS"
-            action = "accepter" if action == "recompute" else action
+            # Ne jamais rétrograder un recompute déjà décidé en accepter.
+            if action == "accepter":
+                action = "recompute"
 
     # 10. Reproductible ? (code : re-simuler en AST seulement — pas de
     # second sandbox subprocess pour la même question)

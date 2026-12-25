@@ -1,4 +1,4 @@
-import { garderOrigine } from "@/lib/secu";
+import { decoderJson, garderOrigine, lireCorpsLimite } from "@/lib/secu";
 import { erreurApi, traceIdDe, urlSidecar } from "@/lib/api-reponse";
 
 export async function POST(
@@ -12,10 +12,10 @@ export async function POST(
   if (!/^[A-Za-z0-9_.-]{3,80}$/.test(runId)) {
     return erreurApi(400, "RUN_ID_INVALIDE", "Identifiant de run invalide", traceId);
   }
-  let corps: unknown = {};
-  try {
-    corps = await req.json();
-  } catch {
+  const lu = await lireCorpsLimite(req, 64 * 1024);
+  if (!lu.ok) return erreurApi(lu.statut, "CORPS_TROP_VOLUMINEUX", lu.erreur, traceId);
+  const corps = decoderJson(lu.octets);
+  if (!corps || typeof corps !== "object") {
     return erreurApi(400, "JSON_INVALIDE", "Corps JSON invalide", traceId);
   }
   try {
