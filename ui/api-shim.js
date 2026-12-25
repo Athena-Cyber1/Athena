@@ -3323,6 +3323,10 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
   var stackReel = null;
   function sonderStackReel() {
     if (stackReel !== null) return Promise.resolve(stackReel);
+    if (typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname || '')) {
+      stackReel = false;
+      return Promise.resolve(false);
+    }
     return appelBorne(realFetch('/api/skills', { cache: 'no-store' }), 4000)
       .then(function (r) { return r.json(); })
       .then(function (d) { stackReel = !!(d && Array.isArray(d.skills)); return stackReel; })

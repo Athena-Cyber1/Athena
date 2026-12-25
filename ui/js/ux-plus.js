@@ -205,6 +205,9 @@
   function ouvrirHudJournal() {
     var hud = document.getElementById('hud-journal');
     if (!hud) return;
+    if (hud.parentNode !== document.body) {
+      try { document.body.appendChild(hud); } catch (_) {}
+    }
     if (typeof window.__athenaRendreJournal === 'function') {
       try { window.__athenaRendreJournal(); } catch (_) {}
     }
