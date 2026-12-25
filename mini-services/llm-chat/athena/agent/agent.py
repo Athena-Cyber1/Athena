@@ -258,7 +258,8 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
               trace_id: str | None = None,
               cancel_event: Any = None,
               on_token: Callable[[str], None] | None = None,
-              sous_agent_mode: str | None = None) -> dict[str, Any]:
+              sous_agent_mode: str | None = None,
+              demander_approbation: Any = None) -> dict[str, Any]:
     debut = time.time()
     fil_id = fil_id or f"fil-{uuid.uuid4().hex[:8]}"
     historique = historique or []
@@ -279,6 +280,7 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
                        temperature=temperature, effort=effort, mode=mode)
     state.emetteur = emetteur
     state.annuler = cancel_event
+    state.demander_approbation = demander_approbation
     state.run_id = run_id or f"run-{uuid.uuid4().hex[:8]}"
     state.trace_id = trace_id or uuid.uuid4().hex[:12]
     if on_token is not None:
@@ -588,9 +590,10 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
             state.statut = rendu["statut"]
             state.classe_terminal = state.classe_terminal or canari.CLASSE_INCONNU
 
-    # mémoire du fil (L2) + tours
+    # mémoire du fil (L2) + tours (plafond relevé à 24 000 car. pour ne pas
+    # tronquer les réponses/codes longs au tour suivant)
     memoire.memoriser_tour(fil_id, "utilisateur", state.but, state.type_tache, "")
-    memoire.memoriser_tour(fil_id, "assistant", state.reponse_finale[:3000], state.type_tache, state.statut)
+    memoire.memoriser_tour(fil_id, "assistant", state.reponse_finale[:24000], state.type_tache, state.statut)
 
     # v10.9 — CANARI DE SORTIE (télémétrie, plus mécanisme d'application) :
     # 1) classe terminale enregistrée (outillee/modele/hegdee/inconnu/politique/
@@ -647,7 +650,7 @@ def _paquet_final(state: AgentState, fil_id: str, debut: float) -> dict[str, Any
         "modele_repli": bool(getattr(state, "mode_repli", False)),
         # v1.2 (anti-bâclage, items 9/10) : fin coupée + modèle réellement
         # servi — l'UI affiche le badge « tronquée » et la voie utilisée.
-        "tronquee": (state.derniere_fin or "") == "length",
+        "tronquee": (state.derniere_fin or "") in ("length", "max_tokens"),
         "provider": state.dernier_provider,
         "model": state.dernier_modele,
         "version": f"athena {__version__}",

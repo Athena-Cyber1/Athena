@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 import { promises as fs, readFileSync } from "fs";
 import path from "path";
 
@@ -135,9 +135,16 @@ export async function POST(req: Request) {
   try {
     const ctype = (req.headers.get("content-type") ?? "").toLowerCase();
     if (ctype.includes("multipart/form-data")) {
+      const declare = Number(req.headers.get("content-length") || 0);
+      if (Number.isFinite(declare) && declare > TAILLE_MAX + 64 * 1024) {
+        return Response.json({ erreur: "Corps trop volumineux." }, { status: 413 });
+      }
       const form = await req.formData();
       const fichier = form.get("fichier");
       if (fichier && typeof fichier !== "string") {
+        if (fichier.size > TAILLE_MAX) {
+          return Response.json({ erreur: "Fichier trop volumineux." }, { status: 413 });
+        }
         contenu = await fichier.text();
         nom = fichier.name ?? "";
       } else {
@@ -145,7 +152,12 @@ export async function POST(req: Request) {
         if (typeof texte === "string") contenu = texte;
       }
     } else {
-      const brut = (await req.json()) as { contenu?: unknown; nom?: unknown };
+      const lu = await lireCorpsLimite(req, TAILLE_MAX + 32 * 1024);
+      if (!lu.ok) return Response.json({ erreur: lu.erreur }, { status: lu.statut });
+      const brut = decoderJson(lu.octets) as { contenu?: unknown; nom?: unknown } | null;
+      if (!brut || typeof brut !== "object") {
+        return Response.json({ erreur: "JSON invalide." }, { status: 400 });
+      }
       if (typeof brut.contenu === "string") contenu = brut.contenu;
       if (typeof brut.nom === "string") nom = brut.nom;
     }

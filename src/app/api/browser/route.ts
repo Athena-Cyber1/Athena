@@ -1,4 +1,4 @@
-import { entetesAgent, garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, entetesAgent, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/browser — proxy local-agent (127.0.0.1:3020), route navigateur.
@@ -162,18 +162,19 @@ export async function POST(req: Request) {
   /* v20261007 : `taille` fait partie du contrat transmis à l'agent, donc du
      type du corps parsé — il manquait, et TypeScript le signalait (erreur
      TS2339) sans que quoi que ce soit ne l'affichage. */
-  let corps: {
+  const lu = await lireCorpsLimite(req, 64 * 1024);
+  if (!lu.ok) return Response.json({ erreur: lu.erreur }, { status: lu.statut });
+  const brut = decoderJson(lu.octets);
+  if (!brut || typeof brut !== "object") {
+    return Response.json({ erreur: "JSON invalide" }, { status: 400 });
+  }
+  const corps = brut as {
     action?: unknown;
     arg?: unknown;
     confirme?: unknown;
     nonce?: unknown;
     taille?: { w?: unknown; h?: unknown };
-  } = {};
-  try {
-    corps = await req.json();
-  } catch {
-    return Response.json({ erreur: "JSON invalide" }, { status: 400 });
-  }
+  };
   if (typeof corps.action !== "string" || !corps.action.trim()) {
     return Response.json({ erreur: "action manquante" }, { status: 400 });
   }

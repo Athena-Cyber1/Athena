@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/mcp — serveurs MCP branchés (Model Context Protocol).
@@ -123,7 +123,9 @@ const RE_OUTIL = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/;
 export async function POST(request: Request) {
   const garde = garderOrigine(request);
   if (!garde.ok) return reponseRefus(garde.raison ?? "origine non autorisée");
-  const corps = (await request.json().catch(() => null)) as
+  const lu = await lireCorpsLimite(request, 64 * 1024);
+  if (!lu.ok) return Response.json({ statut: "ERREUR", raison: lu.erreur }, { headers: entetes, status: lu.statut });
+  const corps = decoderJson(lu.octets) as
     | {
         serveur?: unknown;
         outil?: unknown;
@@ -237,7 +239,7 @@ export async function POST(request: Request) {
     const reponse = await fetch(`${URL_SIDECAR}/appel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ serveur, outil, arguments: args }),
+      body: JSON.stringify({ serveur, outil, arguments: args, confirme: true }),
       signal: AbortSignal.timeout(60_000),
       cache: "no-store",
     });

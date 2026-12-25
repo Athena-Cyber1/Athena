@@ -73,6 +73,7 @@ app = FastAPI(title="Athéna", version=__version__, docs_url=None, redoc_url=Non
 _RUNS: dict[str, dict] = {}
 _RUNS_LOCK = threading.RLock()
 _RUNS_MAX = 200
+_RUN_EVENTS_MAX = 600  # borne mémoire RAM par run (évite la fuite sur les longs streams)
 
 
 @app.middleware("http")
@@ -176,6 +177,12 @@ def _run_emit(run_id: str, evenement: dict) -> None:
         rec["seq"] += 1
         ev["_seq"] = rec["seq"]
         rec["events"].append(ev)
+        if len(rec["events"]) > _RUN_EVENTS_MAX:
+            # Purge les plus anciens jetons unitaires tout en gardant les événements structurels.
+            non_tokens = [e for e in rec["events"] if e.get("type") != "token"]
+            tokens = [e for e in rec["events"] if e.get("type") == "token"]
+            reste_tok = max(50, _RUN_EVENTS_MAX - len(non_tokens))
+            rec["events"] = sorted(non_tokens + tokens[-reste_tok:], key=lambda e: int(e.get("_seq", 0)))
         rec["maj"] = time.time()
         rec["cond"].notify_all()
     # Journalisation SQLite : les jetons unitaires ne sont pas persistés un à
@@ -233,8 +240,9 @@ def _run_get(run_id: str) -> dict | None:
     }
 
 
-def _run_sse(run_id: str, after_seq: int = 0):
-    """Générateur SSE : rejoue puis suit les événements ; heartbeat 15 s."""
+async def _run_sse(run_id: str, after_seq: int = 0, request: Request | None = None):
+    """Générateur SSE asynchrone : ne bloque pas le threadpool AnyIO et détecte
+    immédiatement la déconnexion client ; heartbeat 15 s."""
     rec = _run_get(run_id)
     if rec is None:
         yield "event: error\ndata: {\"erreur\": \"run introuvable\", \"code\": \"RUN_INTROUVABLE\"}\n\n"
@@ -249,24 +257,27 @@ def _run_sse(run_id: str, after_seq: int = 0):
             yield f"id: {s}\nevent: {typ}\ndata: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
         if rec.get("resultat") is not None and rec.get("statut") == "done":
             r = dict(rec["resultat"])
-            typ = "final"
-            yield f"event: {typ}\ndata: {json.dumps({'type': 'final', **r}, ensure_ascii=False, default=str)}\n\n"
+            yield f"event: final\ndata: {json.dumps({'type': 'final', **r}, ensure_ascii=False, default=str)}\n\n"
         return
+    dernier_ping = time.monotonic()
     while True:
-        lot: list[dict] = []
+        if request is not None:
+            try:
+                if await request.is_disconnected():
+                    break
+            except Exception:
+                pass
         with rec["cond"]:
             lot = [dict(e) for e in rec["events"] if int(e.get("_seq", 0)) > seq]
-            if not lot and rec["statut"] not in ("done", "error", "cancelled"):
-                rec["cond"].wait(timeout=15.0)
-                lot = [dict(e) for e in rec["events"] if int(e.get("_seq", 0)) > seq]
             terminal = rec["statut"] in ("done", "error", "cancelled")
-        for ev in lot:
-            s = int(ev.get("_seq", 0))
-            seq = max(seq, s)
-            typ = ev.get("type", "message")
-            yield f"id: {s}\nevent: {typ}\ndata: {json.dumps({k: v for k, v in ev.items() if k != '_seq'}, ensure_ascii=False, default=str)}\n\n"
+        if lot:
+            for ev in lot:
+                s = int(ev.get("_seq", 0))
+                seq = max(seq, s)
+                typ = ev.get("type", "message")
+                yield f"id: {s}\nevent: {typ}\ndata: {json.dumps({k: v for k, v in ev.items() if k != '_seq'}, ensure_ascii=False, default=str)}\n\n"
+            dernier_ping = time.monotonic()
         if terminal:
-            # Dernier drain après le passage terminal.
             with rec["cond"]:
                 reste = [dict(e) for e in rec["events"] if int(e.get("_seq", 0)) > seq]
             for ev in reste:
@@ -278,7 +289,10 @@ def _run_sse(run_id: str, after_seq: int = 0):
                 yield f"event: error\ndata: {json.dumps({'type': 'error', 'erreur': rec.get('erreur') or 'erreur interne', 'code': 'RUN_ERREUR', 'run_id': run_id}, ensure_ascii=False)}\n\n"
             break
         if not lot:
-            yield ": ping\n\n"
+            if time.monotonic() - dernier_ping >= 15.0:
+                dernier_ping = time.monotonic()
+                yield ": ping\n\n"
+            await asyncio.sleep(0.05)
 
 
 def _run_demander_approbation(
@@ -365,7 +379,7 @@ class PieceJointe(BaseModel):
 
 
 class RequeteChat(BaseModel):
-    question: str = Field(min_length=1, max_length=8000)
+    question: str = Field(min_length=1, max_length=64000)
     historique: list[MessageHistorique] = []
     fil_id: str | None = Field(default=None, max_length=120)
     options: dict = {}
@@ -404,8 +418,9 @@ class RequeteConfirmation(BaseModel):
 
 @app.get("/sante")
 def sante() -> dict:
+    dispo = MOTEUR.disponible()
     return {"ok": True, "service": "athena", "version": __version__,
-            "llm": MOTEUR.disponible(), "memoire": memoire.stat()}
+            "llm": dispo, "llm_disponible": dispo, "memoire": memoire.stat()}
 
 
 @app.get("/telemetrie/scorecard")
@@ -578,6 +593,7 @@ def _executer_run(run_id: str, args: dict, trace_id: str) -> None:
     args_run["cancel_event"] = rec["annuler"]
     args_run["run_id"] = run_id
     args_run["trace_id"] = trace_id
+    args_run["demander_approbation"] = lambda outil, a=None, d=None: _run_demander_approbation(run_id, outil, a, d)
     try:
         resultat = run_agent(**args_run)
         annule = bool(rec["annuler"].is_set() or resultat.get("annule"))
@@ -722,7 +738,7 @@ def runs_evenements(run_id: str, request: Request, after: int = 0):
     except (TypeError, ValueError):
         after_seq = 0
     return StreamingResponse(
-        _run_sse(run_id, after_seq),
+        _run_sse(run_id, after_seq, request),
         media_type="text/event-stream; charset=utf-8",
         headers={
             "Cache-Control": "no-cache, no-store",
@@ -737,15 +753,21 @@ def chat_stream(req: RequeteChat, request: Request):
     trace_id = (req.trace_id or getattr(request.state, "trace_id", "") or uuid.uuid4().hex[:12])[:64]
     if req.message_id:
         existant = memoire.run_par_message_id(req.message_id)
-        if existant and existant.get("resultat") is not None and existant.get("run_id") not in _RUNS:
+        if existant and existant.get("run_id"):
             run_id_ex = existant["run_id"]
+            if run_id_ex in _RUNS:
+                # Run vivant en mémoire (queued/running/done) : raccrocher le flux existant (zéro doublon)
+                return StreamingResponse(
+                    _run_sse(run_id_ex, 0, request),
+                    media_type="text/event-stream; charset=utf-8",
+                    headers=_headers_run(run_id_ex, trace_id))
+            if existant.get("resultat") is not None:
+                async def _rejeu(resultat=existant["resultat"]):
+                    ev0 = {"type": "final", **resultat}
+                    yield f"event: final\ndata: {json.dumps(ev0, ensure_ascii=False, default=str)}\n\n"
 
-            def _rejeu(run_id=run_id_ex, resultat=existant["resultat"], tid=trace_id):
-                ev0 = {"type": "final", **resultat}
-                yield f"event: final\ndata: {json.dumps(ev0, ensure_ascii=False, default=str)}\n\n"
-
-            return StreamingResponse(_rejeu(), media_type="text/event-stream; charset=utf-8",
-                                     headers=_headers_run(run_id_ex, trace_id))
+                return StreamingResponse(_rejeu(), media_type="text/event-stream; charset=utf-8",
+                                         headers=_headers_run(run_id_ex, trace_id))
     args, err = _args_chat(req)
     if err is not None:
         return err
@@ -754,7 +776,7 @@ def chat_stream(req: RequeteChat, request: Request):
                      payload={"question": req.question[:500], "fil_id": args["fil_id"]})
     threading.Thread(target=_executer_run, args=(run_id, args, trace_id), daemon=True).start()
     return StreamingResponse(
-        _run_sse(run_id, 0),
+        _run_sse(run_id, 0, request),
         media_type="text/event-stream; charset=utf-8",
         headers=_headers_run(run_id, trace_id))
 

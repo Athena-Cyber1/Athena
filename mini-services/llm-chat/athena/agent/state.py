@@ -9,6 +9,7 @@ Principes (spécification utilisateur) :
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import threading
 from typing import Any, Optional
 
 STATUTS = ("UNKNOWN", "HYPOTHESIS", "SUPPORTED", "VERIFIED", "DISPROVED", "CONTRADICTED", "STALE")
@@ -172,6 +173,8 @@ class AgentState:
     emetteur: Any = None
     on_jeton: Any = None
     annuler: Any = None
+    demander_approbation: Any = None
+    _lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
     run_id: str = ""
     trace_id: str = ""
     usage: dict[str, Any] = field(default_factory=dict)

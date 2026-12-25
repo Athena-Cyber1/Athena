@@ -1,4 +1,4 @@
-import { garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 import { z } from "zod";
 
 /**
@@ -113,9 +113,9 @@ export async function POST(req: Request) {
     return reponseRefus(garde.raison ?? "origine non autorisée");
   }
 
-  // « Lancer » du frontend : POST sans corps.
-  const longueur = Number(req.headers.get("content-length") ?? 0);
-  if (longueur === 0) {
+  const lu = await lireCorpsLimite(req, 128 * 1024);
+  if (!lu.ok) return Response.json({ erreur: lu.erreur }, { status: lu.statut });
+  if (lu.octets.byteLength === 0) {
     return Response.json(
       {
         erreur:
@@ -124,11 +124,8 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-
-  let brut: unknown;
-  try {
-    brut = await req.json();
-  } catch {
+  const brut = decoderJson(lu.octets);
+  if (brut === null) {
     return Response.json(
       { erreur: "Corps de requête invalide (JSON attendu)." },
       { status: 400 }
@@ -206,12 +203,9 @@ export async function DELETE(req: Request) {
     return reponseRefus(garde.raison ?? "origine non autorisée");
   }
 
-  let corps: unknown = null;
-  try {
-    corps = await req.json();
-  } catch {
-    corps = null; // DELETE sans corps — toléré, la confirmation manquera.
-  }
+  const luDel = await lireCorpsLimite(req, 16 * 1024);
+  if (!luDel.ok) return Response.json({ erreur: luDel.erreur }, { status: luDel.statut });
+  const corps = luDel.octets.byteLength ? decoderJson(luDel.octets) : null;
   const confirme =
     typeof corps === "object" && corps !== null
       ? (corps as { confirm?: unknown }).confirm === true

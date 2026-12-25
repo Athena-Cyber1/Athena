@@ -81,7 +81,7 @@ export async function GET(req: Request) {
           statut: chat.statut,
           latence_ms: chat.latence_ms,
           version: chat.details?.version ?? null,
-          llm_disponible: chat.details?.llm_disponible ?? null,
+          llm_disponible: chat.details?.llm_disponible ?? chat.details?.llm ?? null,
           ...(chat.erreur ? { erreur: chat.erreur } : {}),
         },
         bridge: {

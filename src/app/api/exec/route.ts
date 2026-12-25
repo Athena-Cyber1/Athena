@@ -1,4 +1,4 @@
-import { entetesAgent, garderOrigine, reponseRefus } from "@/lib/secu";
+import { decoderJson, entetesAgent, garderOrigine, lireCorpsLimite, reponseRefus } from "@/lib/secu";
 
 /**
  * /api/exec — proxy local-agent (127.0.0.1:3020).
@@ -53,10 +53,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const interdite = garde(req);
   if (interdite) return interdite;
-  let corps: unknown = {};
-  try {
-    corps = await req.json();
-  } catch {
+  const lu = await lireCorpsLimite(req, 128 * 1024);
+  if (!lu.ok) return Response.json({ erreur: lu.erreur }, { status: lu.statut });
+  const corps = decoderJson(lu.octets);
+  if (corps === null) {
     return Response.json({ erreur: "JSON invalide" }, { status: 400 });
   }
   /* v20260926b (direct) : flux:true → on pipe le NDJSON de l'agent en direct

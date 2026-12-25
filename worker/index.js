@@ -58,10 +58,42 @@ const CHEMINS_AUTORISES = [
   { methode: 'GET', chemin: '/nvidia/v1/models', route: 0 },
   { methode: 'POST', chemin: '/nvidia/v1/chat/completions', route: 0 },
 ];
-const TAILLE_CORPS_MAX = 2 * 1024 * 1024; // 2 Mo
-const TIMEOUT_AMONT_MS = 60_000;
+const TAILLE_CORPS_MAX = 2 * 1024 * 1024; // 2 Mo (compté sur le flux réel)
+const TIMEOUT_GET_MS = 30_000;
+const TIMEOUT_POST_MS = 300_000;         // 5 min pour le streaming raisonneur long
 const RATE_LIMITE_MAX = 30;              // requêtes / minute / IP
 const RATE_FENETRE_MS = 60_000;
+
+async function lireCorpsBorne(request, maxOctets) {
+  const declare = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(declare) && declare > maxOctets) {
+    return { ok: false, statut: 413 };
+  }
+  if (!request.body) return { ok: true, corps: new Uint8Array(0) };
+  const lecteur = request.body.getReader();
+  const morceaux = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await lecteur.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        total += value.byteLength;
+        if (total > maxOctets) {
+          try { await lecteur.cancel(); } catch (_) {}
+          return { ok: false, statut: 413 };
+        }
+        morceaux.push(value);
+      }
+    }
+  } catch (_) {
+    return { ok: false, statut: 400 };
+  }
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const m of morceaux) { out.set(m, pos); pos += m.byteLength; }
+  return { ok: true, corps: out };
+}
 
 function origineAutorisee(origine) {
   return ORIGINES_AUTORISEES.includes(origine);
@@ -104,7 +136,7 @@ function rateLimite(ip) {
 
 const CORS = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, content-type, accept',
+  'Access-Control-Allow-Headers': 'authorization, content-type, accept, x-athena-proxy-key',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -173,18 +205,25 @@ export default {
     }
     const route = cible.route;
 
-    /* 4) Plafond de corps (Content-Length) : 2 Mo max. */
+    /* 4) Plafond de corps RÉEL sur le flux (anti-bypass chunked) : 2 Mo max. */
+    let corpsBorne = undefined;
     if (request.method === 'POST') {
-      const taille = Number(request.headers.get('content-length') || 0);
-      if (Number.isFinite(taille) && taille > TAILLE_CORPS_MAX) {
+      const lu = await lireCorpsBorne(request, TAILLE_CORPS_MAX);
+      if (!lu.ok) {
         return new Response(
-          JSON.stringify({ error: { message: 'corps trop volumineux', type: 'payload_too_large' } }),
-          { status: 413, headers: cors({ 'Content-Type': 'application/json' }) }
+          JSON.stringify({
+            error: {
+              message: lu.statut === 413 ? 'corps trop volumineux' : 'corps illisible',
+              type: lu.statut === 413 ? 'payload_too_large' : 'bad_request',
+            },
+          }),
+          { status: lu.statut, headers: cors({ 'Content-Type': 'application/json' }) }
         );
       }
+      corpsBorne = lu.corps;
     }
 
-    // On retire le montage (/nvidia) pour reconstituer le chemin amont.
+    // On retire le montage (/nvidia) pour reconstituer le chemin amont (sans query brute).
     const chemin = url.pathname.slice(route.mount.length) || '/';
 
     // On reconstruit les en-têtes : JAMAIS d'Origin/Referer client
@@ -204,12 +243,13 @@ export default {
     if (accept) headers.set('Accept', accept);
 
     try {
-      const upstream = await fetch(route.upstream + chemin + url.search, {
+      const timeoutMs = request.method === 'POST' ? TIMEOUT_POST_MS : TIMEOUT_GET_MS;
+      const upstream = await fetch(route.upstream + chemin, {
         method: request.method,
         headers,
-        body: request.method === 'POST' ? request.body : undefined,
+        body: request.method === 'POST' ? corpsBorne : undefined,
         redirect: 'manual',
-        signal: AbortSignal.timeout(TIMEOUT_AMONT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const out = cors();
       const uct = upstream.headers.get('Content-Type');

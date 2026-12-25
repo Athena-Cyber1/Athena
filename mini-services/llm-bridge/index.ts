@@ -69,7 +69,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 
-const PORT = 3015; // port FIXE — jamais process.env.PORT
+const PORT = (() => {
+  const n = Number(Bun.env.ATHENA_BRIDGE_PORT);
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : 3015;
+})(); // jamais process.env.PORT (3015 par défaut)
 const HOSTNAME = '127.0.0.1'; // écoute loopback uniquement (jamais 0.0.0.0)
 const VERSION = '2.3.0';
 
@@ -1461,7 +1464,7 @@ type ParamsCompletion = {
 };
 
 type ResultatFlux =
-  | { ok: true; texte: string; fin: string | null; provider: string; model: string | null; repli: boolean; usage?: Record<string, unknown> }
+  | { ok: true; texte: string; fin: string | null; provider: string; model: string | null; repli: boolean; usage?: Record<string, unknown>; tool_calls?: unknown[] }
   | { ok: false; code: string; detail: string; partiel?: string };
 
 function signalAvecDelai(ms: number, externe?: AbortSignal | null): AbortSignal {
@@ -1475,21 +1478,23 @@ function signalAvecDelai(ms: number, externe?: AbortSignal | null): AbortSignal 
   return ctrl.signal;
 }
 
-/** Lit une réponse OpenAI-compatible (SSE ou JSON) avec idle timeout par chunk. */
+/** Lit une réponse OpenAI-compatible (SSE ou JSON) avec idle timeout par chunk et accumulation des tool_calls. */
 async function lireReponseOpenAI(
   reponse: Response,
   onToken: (texte: string) => void,
   idleTimeoutMs: number = 90_000,
-): Promise<{ texte: string; fin: string | null; usage?: Record<string, unknown> }> {
+): Promise<{ texte: string; fin: string | null; usage?: Record<string, unknown>; tool_calls?: unknown[] }> {
   const ctype = reponse.headers.get("content-type") || "";
   if (ctype.includes("application/json")) {
     const data = (await reponse.json()) as {
-      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+      choices?: Array<{ message?: { content?: string; tool_calls?: unknown[] }; finish_reason?: string }>;
       usage?: Record<string, unknown>;
     };
-    const texte = data?.choices?.[0]?.message?.content ?? "";
+    const msg = data?.choices?.[0]?.message;
+    const texte = msg?.content ?? "";
+    const tc = Array.isArray(msg?.tool_calls) && msg.tool_calls.length > 0 ? msg.tool_calls : undefined;
     if (typeof texte === "string" && texte) onToken(texte);
-    return { texte, fin: data?.choices?.[0]?.finish_reason ?? null, usage: data?.usage };
+    return { texte, fin: data?.choices?.[0]?.finish_reason ?? null, usage: data?.usage, ...(tc ? { tool_calls: tc } : {}) };
   }
   const reader = reponse.body?.getReader();
   if (!reader) return { texte: "", fin: null };
@@ -1498,6 +1503,7 @@ async function lireReponseOpenAI(
   let texte = "";
   let fin: string | null = null;
   let usage: Record<string, unknown> | undefined;
+  const tcMap = new Map<number, { id: string; type: string; function: { name: string; arguments: string } }>();
   const lireAvecIdle = async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -1527,7 +1533,11 @@ async function lireReponseOpenAI(
       if (!brut || brut === "[DONE]") continue;
       try {
         const ev = JSON.parse(brut) as {
-          choices?: Array<{ delta?: { content?: string }; message?: { content?: string }; finish_reason?: string }>;
+          choices?: Array<{
+            delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; type?: string; function?: { name?: string; arguments?: string } }> };
+            message?: { content?: string };
+            finish_reason?: string;
+          }>;
           usage?: Record<string, unknown>;
         };
         const ch = ev?.choices?.[0];
@@ -1536,6 +1546,19 @@ async function lireReponseOpenAI(
           texte += delta;
           onToken(delta);
         }
+        if (Array.isArray(ch?.delta?.tool_calls)) {
+          for (const dtc of ch.delta.tool_calls) {
+            const k = typeof dtc.index === "number" ? dtc.index : tcMap.size;
+            let cur = tcMap.get(k);
+            if (!cur) {
+              cur = { id: dtc.id || `call_${k}`, type: dtc.type || "function", function: { name: "", arguments: "" } };
+              tcMap.set(k, cur);
+            }
+            if (dtc.id) cur.id = dtc.id;
+            if (dtc.function?.name) cur.function.name += dtc.function.name;
+            if (dtc.function?.arguments) cur.function.arguments += dtc.function.arguments;
+          }
+        }
         if (ch?.finish_reason) fin = ch.finish_reason;
         if (ev?.usage) usage = ev.usage;
       } catch {
@@ -1543,7 +1566,8 @@ async function lireReponseOpenAI(
       }
     }
   }
-  return { texte, fin, usage };
+  const tool_calls = tcMap.size > 0 ? Array.from(tcMap.values()) : undefined;
+  return { texte, fin, usage, ...(tool_calls ? { tool_calls } : {}) };
 }
 
 async function appelNvidiaStream(
@@ -1718,7 +1742,17 @@ function creerFluxCompletion(
           sauverCassette(cleS, { texte: res.texte, fin: res.fin, provider: res.provider, model: modele });
         }
         if (format === "ndjson") {
-          emitNdjson({ type: "final", texte: res.texte, fin: res.fin, provider: res.provider, model: modele, repli: res.repli, duree_ms: duree, ...(res.usage ? { usage: res.usage } : {}) });
+          emitNdjson({
+            type: "final",
+            texte: res.texte,
+            fin: res.fin,
+            provider: res.provider,
+            model: modele,
+            repli: res.repli,
+            duree_ms: duree,
+            ...(res.usage ? { usage: res.usage } : {}),
+            ...(res.tool_calls ? { tool_calls: res.tool_calls } : {}),
+          });
         } else {
           emitOpenAI("", res.fin, modele);
           try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch { /* fermé */ }
@@ -1793,17 +1827,17 @@ function creerFluxCompletion(
           let res: ResultatFlux | null = null;
           if (provider.kind === "nvidia") {
             const r = await appelNvidiaStream(provider, params.msgs, params.temperature, params.max_tokens, params.effort, signalExt, onToken);
-            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: provider.id, model: r.model, repli: Boolean(modele && modele !== "auto") };
+            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: provider.id, model: r.model, repli: Boolean(modele && modele !== "auto"), usage: r.usage };
             else res = { ok: false, code: r.code, detail: r.detail };
           } else if (provider.kind === "openrouter") {
             const r = await appelOpenRouterStream(provider, params.msgs, params.temperature, params.max_tokens, params.effort, signalExt, onToken);
-            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: provider.id, model: r.model, repli: Boolean(modele && modele !== "auto") };
+            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: provider.id, model: r.model, repli: Boolean(modele && modele !== "auto"), usage: r.usage };
             else res = { ok: false, code: r.code, detail: r.detail };
           } else if (provider.kind === "pollinations") {
             const catalogue = await chargerCataloguePollinations();
             const essaiModele = provider.model || POLLINATIONS_MODEL;
             const r = await appelPollinationsStream(params.msgs, params.temperature, params.max_tokens, essaiModele, signalExt, onToken);
-            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: "pollinations", model: essaiModele, repli: Boolean(modele && modele !== "auto") };
+            if (r.ok) res = { ok: true, texte: r.texte, fin: r.fin, provider: "pollinations", model: essaiModele, repli: Boolean(modele && modele !== "auto"), usage: r.usage };
             else res = { ok: false, code: r.code, detail: r.detail };
             void catalogue;
           } else {
@@ -1821,11 +1855,13 @@ function creerFluxCompletion(
           circuit.annulerSonde?.();
           noterEchec(provider.id, res.code);
           if (texteAcc.length > avant) {
-            // Des jetons sont déjà partis : on termine proprement avec le partiel.
+            // Des jetons sont déjà partis : on termine proprement en marquant
+            // la troncature (`fin: "length"` en OpenAI, `partiel: true` en NDJSON)
+            // afin que le moteur de complétion sache reprendre la suite.
             if (format === "ndjson") {
-              emitNdjson({ type: "final", texte: texteAcc, fin: null, provider: provider.id, model: provider.model ?? null, repli: Boolean(modele && modele !== "auto"), partiel: true, duree_ms: Math.round(performance.now() - debut) });
+              emitNdjson({ type: "final", texte: texteAcc, fin: "length", provider: provider.id, model: provider.model ?? null, repli: Boolean(modele && modele !== "auto"), partiel: true, duree_ms: Math.round(performance.now() - debut) });
             } else {
-              emitOpenAI("", "stop", provider.model || "athena");
+              emitOpenAI("", "length", provider.model || "athena");
               try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch { /* fermé */ }
             }
             return;
@@ -2443,6 +2479,15 @@ const serveur = Bun.serve({
 });
 
 console.log(`[llm-bridge] écoute sur http://127.0.0.1:${serveur.port} (v${VERSION}, cascade: pollinations→zai→zai-alt, HUD modèles, résilience: retry+limiteur+circuit/provider+cache)`);
+
+// Arrêt propre (SIGINT / SIGTERM) : ferme l'écoute HTTP proprement.
+function arretPropre(sig: string) {
+  console.log(`[llm-bridge] arrêt propre (${sig})…`);
+  try { serveur.stop(false); } catch { /* ignore */ }
+  setTimeout(() => process.exit(0), 250);
+}
+process.on('SIGINT', () => arretPropre('SIGINT'));
+process.on('SIGTERM', () => arretPropre('SIGTERM'));
 
 // v2.2.0 (HUD) : découverte en arrière-plan au démarrage (catalogue cloud +
 // scan locaux) — best-effort, jamais bloquant, silencieux si absent.
