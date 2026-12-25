@@ -11177,7 +11177,7 @@ function rendreHudNavigateur() {
      sinon on écraserait la saisie en cours à chaque image. */
   const champ = document.getElementById('navigateur-url');
   if (champ && document.activeElement !== champ) {
-    const voulu = hnavUrl || '';
+    const voulu = (hnavWebActif ? hnavWebUrl : hnavUrl) || '';
     if (champ.value !== voulu) champ.value = voulu;
   }
   const actif = hnavEtat === 'pret';
@@ -11583,6 +11583,8 @@ function ouvrirHudNavigateur(depuisSidebar) {
       hnavWebHtml = null;
       hnavWebUrl = '';
       hnavWebTexte = '';
+      hnavWebHist = [];
+      hnavWebIdx = -1;
       if (adresse) adresse.value = '';
       hnavRendreAccueilWeb(corps);
       return;
