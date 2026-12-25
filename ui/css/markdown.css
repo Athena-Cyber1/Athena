@@ -1,0 +1,614 @@
+/* ============================================================================
+   markdown.css — rendu Markdown dans le fil
+   Consolidé depuis shell.css / hud.css / menudesks.css (plan REDESIGN-UI.md).
+   Ordre de chargement (identique à ui/index.html) : tokens.css → base.css →
+   layout.css → shell.css → composer.css → animations.css → hud.css →
+   menudesks.css → markdown.css.
+   ========================================================================== */
+
+/* ————— .md : base typographique ————— */
+.md {
+  font-size: 0.96rem;
+  line-height: 1.55;
+  /* v20260926i : Inter dans TOUTE l'UI, y compris le markdown. */
+  font-family: "Inter", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p {
+  margin: 0.45em 0;
+}
+.md h1,
+.md h2,
+.md h3 {
+  margin: 0.8em 0 0.35em;
+  line-height: 1.25;
+}
+.md h1 {
+  font-size: 1.15rem;
+}
+.md h2 {
+  font-size: 1.05rem;
+}
+.md h3 {
+  font-size: 0.95rem;
+}
+.md hr {
+  border: none;
+  border-top: 1px solid var(--bord);
+  margin: 0.9em auto;
+  width: 72%;
+}
+
+/* ————— Listes ————— */
+.md ul,
+.md ol {
+  margin: 0.4em 0;
+  /* v20261007 (ei) : la liste redevient un BLOC, plus un conteneur flex.
+     C'était la cause du marqueur rogné : un `ol` en `display:flex` perd sa
+     boîte de marqueur, le contenu du `li` déborde à gauche de sa propre boîte,
+     et le premier chiffre part sous le `padding-left` du parent. Mesure :
+     `10.` s'affichait `.0.`, `11.` → `.1.`, `12.` → `.2.`
+     L'espacement passe de `gap` à `margin` sur les `li`, valeur identique
+     (0.25em), pour ne rien changer d'autre. */
+  padding-left: 1.9em;
+  display: block;
+}
+.md ul li,
+.md ol li {
+  margin: 0.25em 0;
+}
+
+/* ————— Citation ————— */
+.md blockquote {
+  margin: 0.6em 0;
+  padding: 0.35em 0.95em;
+  border-left: 3px solid var(--primaire);
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  border-radius: 0 9px 9px 0;
+}
+/* v20260926n : la citation rend ses sous-blocs en récursion — un <p> interne
+   ne doit pas ajouter sa marge au premier/au dernier rang. */
+.md blockquote > *:first-child {
+  margin-top: 0;
+}
+.md blockquote > *:last-child {
+  margin-bottom: 0;
+}
+
+/* ————— Case à cocher des listes de tâches ————— */
+.md-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  border: 1px solid var(--bord-fort);
+  border-radius: 4px;
+  vertical-align: -0.15em;
+  color: var(--texte);
+}
+.md-check svg {
+  width: 0.72em;
+  height: 0.72em;
+}
+.md-check.faite {
+  border-color: var(--primaire);
+  color: var(--primaire);
+}
+
+/* ————— Liens, code en ligne ————— */
+.md del {
+  color: var(--texte-doux);
+  text-decoration: line-through;
+}
+.md a {
+  color: var(--lien);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md pre a {
+  color: var(--lien-sombre);
+}
+.md code {
+  background: var(--gris-fond);
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.86em;
+  font-family: var(--mono);
+  /* v20261007 (dz) : fond SOMBRE et non plus rouge, texte corail. */
+  border-color: var(--bord-code);
+  background: var(--fond-code-inline);
+  color: var(--texte-code-bloc);
+}
+
+/* ————— Bloc de code ————— */
+.md pre {
+  position: relative;
+  /* v20261007 (dz) : le BLOC de code passe au fond sombre lui aussi. */
+  background: var(--fond-code-bloc);
+  color: var(--texte-code-bloc);
+  border-radius: 11px;
+  padding: 32px 14px 13px;
+  margin: 0.65em 0;
+  overflow-x: auto;
+  border: 1px solid var(--bord-code);
+  /* v20261007 (et) : tout passe par les jetons — rayon, bordure et un padding
+     fluide borné par la hauteur réelle de la barre (28 à 34 px). */
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord-code);
+  padding: clamp(28px, 4.2vh, 34px) clamp(12px, 1.4vw, 16px) 13px;
+  font-family: var(--mono);
+}
+.md pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  font-family: var(--mono);
+  tab-size: 2;
+  /* v20261007 (et) : la taille suit le viewport, bornée. */
+  font-size: clamp(0.8rem, 0.76rem + 0.2vw, 0.9rem);
+  font-family: var(--mono);
+}
+.exec-bloc {
+  border-color: var(--bord-fort);
+}
+
+/* ============================================================================
+   COLORATION SYNTAXIQUE DES BLOCS DE CHAT (highlight.js)
+   Les couleurs sont MESURÉES, pas choisies — voir l'historique ci-dessous.
+   ========================================================================== */
+
+.md pre code .hljs-comment,
+.md pre code .hljs-quote {
+  color: var(--code-commentaire-sombre);
+  font-style: italic;
+}
+/* Les chaînes : gris médian. Le second plan (backtick, heredoc) est réel :
+   sinon la moitié du langage se lit dans la couleur du texte. */
+.md pre code .hljs-string,
+.md pre code .hljs-regexp,
+.md pre code .hljs-char.escape,
+.md pre code .hljs-subst {
+  color: var(--code-chaine-verte-sombre);
+}
+/* Nombres et littéraux : le seul accent du fichier. */
+.md pre code .hljs-number,
+.md pre code .hljs-literal,
+.md pre code .hljs-symbol,
+.md pre code .hljs-bullet {
+  color: var(--code-nombre-sombre);
+}
+/* Mots-cles : VIOLET — repère n°1 de l'écran. */
+.md pre code .hljs-keyword,
+.md pre code .hljs-built_in,
+.md pre code .hljs-type {
+  color: var(--code-motcle-sombre);
+}
+/* true / false / null : ni des mots-cles, ni des nombres. */
+.md pre code .hljs-literal {
+  color: var(--code-litteral-sombre);
+}
+/* Fonctions, méthodes : BLEU — ce qu'on APPELLE. */
+.md pre code .hljs-title.function_,
+.md pre code .hljs-function {
+  color: var(--code-fonction-sombre);
+}
+/* Classes et types : AMBRE — ce qu'on DECLARE. */
+.md pre code .hljs-title.class_,
+.md pre code .hljs-class {
+  color: var(--code-classe-sombre);
+}
+/* Paramètres et opérateurs : CYAN — la SIGNATURE. */
+.md pre code .hljs-params,
+.md pre code .hljs-punctuation,
+.md pre code .hljs-operator {
+  color: var(--code-parametre-sombre);
+}
+/* Propriétés et attributs : famille des fonctions, en plus sourd. */
+.md pre code .hljs-property,
+.md pre code .hljs-attr,
+.md pre code .hljs-attribute {
+  color: var(--code-fonction-sombre);
+}
+/* Variables locales et « this » : LILAS, volontairement le plus sourd. */
+.md pre code .hljs-variable,
+.md pre code .hljs-variable.constant_,
+.md pre code .hljs-variable.language_ {
+  color: var(--code-variable-sombre);
+}
+.md pre code .hljs-section {
+  color: var(--code-mot-sombre);
+}
+/* `hljs-class` et `hljs-function` sont RÉELS : ils sont produits par core,
+   python, ruby, java. Même famille que les mots-cles : ils portent la
+   structure. */
+/* Tags HTML/XML : famille des FONCTIONS, le nom du tag encore plus sourd. */
+.md pre code .hljs-tag {
+  color: var(--code-fonction-sombre);
+}
+.md pre code .hljs-name {
+  color: var(--code-classe-sombre);
+}
+.md pre code .hljs-tag .hljs-name {
+  font-weight: 600;
+}
+/* Addition / suppression (diff) : la GRAINE distingue l'état, pas la teinte. */
+.md pre code .hljs-addition {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--code-nombre-sombre);
+  text-underline-offset: 2px;
+}
+.md pre code .hljs-deletion {
+  background: color-mix(in srgb, var(--danger-texte) 12%, transparent);
+  text-decoration: line-through;
+}
+/* Markdown coloré dans un bloc ```markdown : le gras et l'italique du modèle
+   ressortent, sinon ils sont indiscernables du texte. */
+.md pre code .hljs-strong { font-weight: 700; }
+.md pre code .hljs-emphasis { font-style: italic; }
+.md pre code .hljs-code,
+.md pre code .hljs-meta {
+  color: var(--code-chaine-sombre);
+}
+/* `language-*` : hljs ajoute la classe du langage sur le conteneur. Sans
+   règle, un `code` hérite de `--texte-code-bloc` (le corail) — ce qui n'est
+   pas une erreur de contraste, mais ferait dépendre la couleur du texte
+   courant du thème lu dans le badge plutôt que des jetons. */
+.md pre code[class*="language-"],
+.md pre code.hljs {
+  /* Un bloc réellement coloré : la base est un gris neutre (voir le jeton).
+     Un bloc NON coloré garde le corail — c'est lui qui le rendait lisible
+     quand la coloration n'existait pas, et `athena-plan` en dépend. */
+  color: var(--texte-code-bloc);
+}
+.md pre code.hljs {
+  color: var(--code-base-sombre);
+}
+
+/* ————— Thème clair : mêmes jetons, mêmes rôles ————— */
+html[data-theme="light"] .md pre code.hljs {
+  color: var(--code-base-clair);
+}
+html[data-theme="light"] .md pre code .hljs-comment,
+html[data-theme="light"] .md pre code .hljs-quote {
+  color: var(--code-commentaire-clair);
+}
+html[data-theme="light"] .md pre code .hljs-string,
+html[data-theme="light"] .md pre code .hljs-regexp,
+html[data-theme="light"] .md pre code .hljs-char.escape,
+html[data-theme="light"] .md pre code .hljs-subst {
+  color: var(--code-chaine-verte-clair);
+}
+html[data-theme="light"] .md pre code .hljs-number,
+html[data-theme="light"] .md pre code .hljs-literal,
+html[data-theme="light"] .md pre code .hljs-symbol,
+html[data-theme="light"] .md pre code .hljs-bullet {
+  color: var(--code-nombre-clair);
+}
+html[data-theme="light"] .md pre code .hljs-keyword,
+html[data-theme="light"] .md pre code .hljs-built_in,
+html[data-theme="light"] .md pre code .hljs-type {
+  color: var(--code-motcle-clair);
+}
+html[data-theme="light"] .md pre code .hljs-literal {
+  color: var(--code-litteral-clair);
+}
+html[data-theme="light"] .md pre code .hljs-title.class_,
+html[data-theme="light"] .md pre code .hljs-class {
+  color: var(--code-classe-clair);
+}
+html[data-theme="light"] .md pre code .hljs-params,
+html[data-theme="light"] .md pre code .hljs-punctuation,
+html[data-theme="light"] .md pre code .hljs-operator {
+  color: var(--code-parametre-clair);
+}
+html[data-theme="light"] .md pre code .hljs-variable {
+  color: var(--code-variable-clair);
+}
+/* fonctions, methodes, proprietes, attributs : famille bleue */
+html[data-theme="light"] .md pre code .hljs-title,
+html[data-theme="light"] .md pre code .hljs-function,
+html[data-theme="light"] .md pre code .hljs-property,
+html[data-theme="light"] .md pre code .hljs-attr,
+html[data-theme="light"] .md pre code .hljs-attribute {
+  color: var(--code-fonction-clair);
+}
+html[data-theme="light"] .md pre code .hljs-section,
+html[data-theme="light"] .md pre code .hljs-selector-tag,
+html[data-theme="light"] .md pre code .hljs-selector-class,
+html[data-theme="light"] .md pre code .hljs-selector-id,
+html[data-theme="light"] .md pre code .hljs-selector-attr,
+html[data-theme="light"] .md pre code .hljs-selector-pseudo,
+html[data-theme="light"] .md pre code .hljs-tag {
+  color: var(--code-fonction-clair);
+}
+html[data-theme="light"] .md pre code .hljs-name {
+  color: var(--code-classe-clair);
+}
+html[data-theme="light"] .md pre code .hljs-code,
+html[data-theme="light"] .md pre code .hljs-meta {
+  color: var(--code-chaine-clair);
+}
+
+/* ————— Barre de langue + copier/exécuter ————— */
+.code-lang {
+  position: absolute;
+  top: 7px;
+  left: 13px;
+  font-size: 0.64rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #9e9e9e;
+  font-family: var(--mono);
+  /* v20260926o (kimi) : un langage long ne passe plus sous les boutons. */
+  max-width: calc(100% - 110px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-copier {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f2f2f2;
+  border: none;
+  border-radius: 7px;
+  padding: 4px 7px;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: background 0.15s;
+}
+.code-copier .ico {
+  width: 14px;
+  height: 14px;
+}
+.code-copier:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.code-copier.copie-ok {
+  background: rgba(255, 255, 255, 0.3);
+}
+.code-exec {
+  position: absolute;
+  top: 6px;
+  right: 42px;
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  border: 1px solid var(--primaire-fort);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 0.72rem;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.code-exec:hover:not(:disabled) {
+  background: var(--primaire-fort);
+}
+.code-exec:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* ————— Bloc ```athena-exec ————— */
+.exec-sortie {
+  margin-top: 8px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(255, 255, 255, 0.05);
+  border-left: 3px solid var(--bord-fort);
+  color: #e8e8e8;
+}
+.exec-sortie.err {
+  border-left-color: #9e9e9e;
+  color: #f2f2f2;
+  background: rgba(255, 255, 255, 0.09);
+}
+.chain-detail summary {
+  cursor: pointer;
+  color: var(--texte-doux, #b9b9b9);
+}
+.chain-detail ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+.chain-detail li {
+  margin: 2px 0;
+  color: var(--texte, #d8d8d8);
+}
+
+/* ————— Tableaux Markdown ————— */
+/* v20260926d (kimi) : tableaux pipe rendus en vrai <table>. */
+.md-table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 0.85rem;
+  max-width: 100%;
+}
+/* v20261007 (ew) : le défilement passe sur l'enveloppe. L'ancienne règle
+   faisait de la table un `display: block` — un hack qui casse le calcul de
+   colonnes et l'alignement `:`. */
+.md-table-outils {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.md-table-copier {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-s);
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.md-table-copier:hover {
+  border-color: var(--bord-fort);
+  color: var(--texte);
+}
+.md-table-copier .ico {
+  width: 12px;
+  height: 12px;
+}
+/* v20261007 (fd) : retour visuel de la copie, comme les autres boutons. */
+.md-table-copier.copie-ok {
+  color: var(--ok);
+}
+.md-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid var(--bord);
+  padding: clamp(5px, 0.6vw, 10px) clamp(6px, 0.8vw, 12px);
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
+.md-table thead th {
+  background: var(--surface);
+  font-weight: 600;
+}
+.md-table tbody tr:nth-child(even) td {
+  background: #101010;
+}
+html[data-theme="light"] .md-table thead th {
+  background: #ececec;
+}
+html[data-theme="light"] .md-table tbody tr:nth-child(even) td {
+  background: #f4f4f4;
+}
+html[data-theme="light"] .md-table th,
+html[data-theme="light"] .md-table td {
+  border-color: var(--bord-fort);
+}
+
+/* ————— Bloc ```athena-plan ————— */
+.md pre.plan-bloc {
+  border-left: 3px solid var(--primaire);
+  font-size: 0.8rem;
+  /* v20261007 (ea) : le texte du plan passe en blanc par jeton. Il héritait de
+     `.md pre`, donc de `--texte-code-bloc` (#ea553c) : le plan — un état
+     publié, pas du code — s'affichait en rouge. Un plan écrit par le modèle
+     mérite d'être lu, pas d'être coloration syntaxique. */
+  color: var(--texte-plan-bloc);
+  /* v20261007 (ew) : le plan est un état publié, pas du code — il sort de la
+     police monospace. Et `.code-lang` ne prend plus `--primaire` : cette
+     variable est un ACCENT qui s'inverse avec le thème, et la poser sur un fond
+     de code est un pari qui dépend du fond. Le libellé prend la couleur du
+     texte du plan, atténuée. */
+  font-family: var(--police-ui);
+}
+.md pre.plan-bloc .code-lang {
+  color: var(--texte-plan-bloc);
+  opacity: 0.7;
+}
+
+/* ————— Sortie d'action (.action-sortie) ————— */
+/* La sortie est un `<pre>` à l'intérieur de `.md` : `.md pre` a une
+   SPÉCIFICITÉ plus grande (0,1,1) que `.action-sortie` (0,1,0), et sa couleur
+   — le corail réservé au modèle, posé en `ef` — écrasait `--texte`.
+   Le sélecteur est donc qualifié `.md .action-sortie` (0,2,0).
+   Même raison pour le fond : `.md pre` porte aussi le fond du bloc de code. */
+.md .action-sortie {
+  color: var(--texte);
+  background: var(--fond-code-bloc);
+}
+.md .action.etat-echec .action-sortie,
+.md .action-sortie.est-err {
+  color: var(--danger-texte);
+  background: var(--fond-code-bloc);
+}
+html[data-theme="light"] .md .action-sortie,
+html[data-theme="dark"] .md .action-sortie {
+  color: var(--texte);
+}
+html[data-theme="light"] .md .action.etat-echec .action-sortie {
+  color: var(--danger-texte);
+}
+/* En thème SOMBRE, `--danger-texte` vaut `#f1f1f1` — IDENTIQUE à `--texte`.
+   L'erreur n'avait donc aucun signal : elle s'affichait comme une sortie
+   réussie. La valeur d'état est écrite ici, une fois, par thème. */
+html[data-theme="dark"] .md .action.etat-echec .action-sortie {
+  color: var(--lien-sombre);
+}
+.action.etat-echec .action-sortie,
+.action-sortie.est-err {
+  color: var(--danger-texte);
+}
+
+/* ============================================================================
+   Thème clair — corrections de lisibilité
+   ========================================================================== */
+
+/* v20261007 (dz) : les règles `html[data-theme="light"] .md pre` répétaient
+   `color: #171717` — le texte sombre du bloc — alors que le fond venait d'être
+   rendu sombre : un texte quasi noir SUR fond quasi noir, mesuré à 1.08:1.
+   Invisible. */
+html[data-theme="light"] .md pre code {
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+}
+html[data-theme="light"] .md code {
+  /* v20261007 (dz) : fond sombre conservé en thème clair — c'est un bloc de
+     code, pas un texte courant. Seul le texte change, pour rester lisible. */
+  border-color: var(--bord-code);
+  background: var(--fond-code-inline);
+  color: var(--texte-code-bloc);
+}
+html[data-theme="light"] .md pre a {
+  color: var(--lien-clair);
+}
+html[data-theme="light"] .code-lang,
+html[data-theme="light"] .row.bot .copier,
+html[data-theme="light"] .side-nav-item .ico {
+  color: var(--texte-doux);
+}
+html[data-theme="light"] .code-copier,
+html[data-theme="light"] .exec-sortie,
+html[data-theme="light"] .exec-sortie.err {
+  color: var(--texte);
+}
+html[data-theme="light"] .exec-sortie.err {
+  border-left-color: var(--texte-doux);
+}
+html[data-theme="light"] .code-copier {
+  color: #333333;
+}
+html[data-theme="light"] .code-copier:hover {
+  background: #e2e2e2;
+  color: #111111;
+  border-color: transparent;
+}
+html[data-theme="light"] .code-copier.copie-ok {
+  background: rgba(0, 0, 0, 0.08);
+}
+html[data-theme="light"] .code-lang {
+  color: #666666;
+}
