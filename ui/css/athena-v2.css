@@ -1393,6 +1393,14 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte-muet);
   flex: 0 0 auto;
 }
+.md pre.outil-ligne .outil-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--texte-muet);
+  flex: 0 0 auto;
+}
+.md pre.outil-ligne .outil-ico .ico { width: 14px; height: 14px; }
 .md pre.outil-ligne .outil-apercu {
   flex: 1 1 auto;
   min-width: 0;
@@ -1404,19 +1412,32 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte);
 }
 .md pre.outil-ligne .outil-statut {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 0 auto;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--texte-muet);
 }
+.md pre.outil-ligne .outil-statut .ico { width: 13px; height: 13px; }
 .md pre.outil-ligne .outil-statut.ok { color: var(--ok); }
 .md pre.outil-ligne .outil-statut.err { color: var(--danger-texte); }
+.md pre.outil-ligne .outil-statut.en-cours .ico,
+.file-btn-ico:disabled .ico {
+  animation: athenaSpin 0.9s linear infinite;
+}
+@keyframes athenaSpin {
+  to { transform: rotate(360deg); }
+}
 .md pre.outil-ligne .outil-chev {
+  display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
-  font-size: 0.72rem;
   color: var(--texte-muet);
   transition: transform 140ms var(--ease), color 120ms var(--ease);
 }
+.md pre.outil-ligne .outil-chev .ico { width: 14px; height: 14px; }
 .md pre.outil-ligne.deplie .outil-chev { transform: rotate(90deg); color: var(--texte); }
 .md pre.outil-ligne:not(.deplie) > .code-tete .code-actions {
   opacity: 0;
@@ -1560,18 +1581,29 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
+  width: 20px;
   height: 20px;
-  padding: 0 4px;
-  border-radius: 5px;
-  background: var(--primaire-doux);
   color: var(--marque);
-  font-family: var(--mono);
-  font-size: 0.66rem;
-  font-weight: 700;
-  text-transform: uppercase;
   flex-shrink: 0;
 }
+.file-ico-lang .ico { width: 15px; height: 15px; }
+.file-statut .ico { width: 14px; height: 14px; }
+.file-btn-ico .ico { width: 14px; height: 14px; }
+.hud-cles-lien {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-top: 1px solid var(--bord);
+  color: var(--texte-muet);
+  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.hud-cles-lien:hover { color: var(--texte); }
+.hud-cles-lien .ico { width: 13px; height: 13px; flex-shrink: 0; }
 .file-chemin {
   display: inline-flex;
   align-items: baseline;

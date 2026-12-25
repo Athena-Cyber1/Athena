@@ -28,11 +28,11 @@
 (function (root) {
   'use strict';
 
-  var MAX_SEGMENTS_DEFAUT = 12;
+  var MAX_SEGMENTS_DEFAUT = 30;
   var MIN_GAIN_DEFAUT = 8;
   var MAX_STAGNATIONS = 2;
   var FENETRE_CHEVAUCHEMENT = 240;
-  var TAILLE_CONTEXTE_QUEUE = 12000;
+  var TAILLE_CONTEXTE_QUEUE = 20000;
 
   /* ---- 1. Analyse de complétude structurelle ----------------------------- */
 

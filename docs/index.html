@@ -8,9 +8,9 @@
   <title>Athéna — assistant</title>
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225n" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225n" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225p" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225p" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -210,31 +210,12 @@
           </div>
         </div>
 
-        <!-- Écran d'accueil éditorial (affiché quand la discussion est vide) -->
+        <!-- Écran d'accueil minimaliste -->
         <section id="hero-accueil" class="hero-accueil" aria-label="Accueil Athéna">
           <div class="hero-embleme" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4 5 27h5l2.2-5h7.6L22 27h5L16 4Z" /><path d="M13.6 17.5h4.8" /></svg>
           </div>
           <h2 class="hero-titre">Sur quoi travailles-tu ?</h2>
-          <p class="hero-sous">Assistant cyber &amp; code à pipeline déterministe.</p>
-          <div class="hero-suggestions" role="group" aria-label="Suggestions rapides">
-            <button type="button" class="hero-carte" data-prompt="Audite ce code pour repérer les failles de sécurité et les bugs subtils :&#10;&#10;">
-              <span class="hero-carte-titre">Auditer du code</span>
-              <span class="hero-carte-desc">Failles, injections et logique critique</span>
-            </button>
-            <button type="button" class="hero-carte" data-prompt="Explique clairement le fonctionnement et les risques de ">
-              <span class="hero-carte-titre">Concept cyber</span>
-              <span class="hero-carte-desc">Architecture, protocoles et défenses</span>
-            </button>
-            <button type="button" class="hero-carte" data-prompt="Écris un script propre, commenté et robuste pour ">
-              <span class="hero-carte-titre">Écrire un script</span>
-              <span class="hero-carte-desc">Python, PowerShell, Bash ou TypeScript</span>
-            </button>
-            <button type="button" class="hero-carte" data-prompt="Résume les points essentiels et propose un plan d'action pour ">
-              <span class="hero-carte-titre">Plan d’action</span>
-              <span class="hero-carte-desc">Synthèse structurée étape par étape</span>
-            </button>
-          </div>
         </section>
 
         <div id="msgs" class="msgs" role="log" aria-live="polite" aria-label="Fil de discussion"></div>
@@ -251,7 +232,7 @@
                 name="saisie"
                 class="saisie"
                 rows="1"
-                maxlength="8000"
+                maxlength="100000"
                 autocomplete="off"
                 placeholder="Écris un message à Athéna…"
                 aria-label="Votre message"
@@ -291,15 +272,11 @@
               </div>
 
               <div class="composeur-barre-droite">
-                <span id="compteur-saisie" class="compteur-saisie" aria-live="off">0 / 8000</span>
                 <button id="btn" type="submit" class="btn-envoyer" title="Envoyer" aria-label="Envoyer">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
                 </button>
               </div>
             </div>
-          </div>
-          <div class="composeur-pied">
-            <span>Athéna peut faire des erreurs — vérifie les informations critiques.</span>
           </div>
           <input id="fichiers" type="file" multiple hidden aria-hidden="true" tabindex="-1" />
         </form>
@@ -359,14 +336,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261225n"></script>
-    <script src="./completion-engine.js?v=20261225n"></script>
-    <script src="./sandbox-tools.js?v=20261225n"></script>
-    <script src="./api-shim.js?v=20261225n"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261225n"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225n"></script>
-    <script src="./chat-demo.js?v=20261225n"></script>
-    <script src="./ux-plus.js?v=20261225n"></script>
+    <script src="./keys.js?v=20261225p"></script>
+    <script src="./completion-engine.js?v=20261225p"></script>
+    <script src="./sandbox-tools.js?v=20261225p"></script>
+    <script src="./api-shim.js?v=20261225p"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261225p"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225p"></script>
+    <script src="./chat-demo.js?v=20261225p"></script>
+    <script src="./ux-plus.js?v=20261225p"></script>
   </div>
 </body>
 </html>

@@ -805,8 +805,8 @@
      matière était 2,5× la capacité du résumé (TAILLE_MAX_MESSAGE = 24 000)
      envoyé à un modèle GRATUIT : on payait ~17 k jetons d'entrée pour ~7 k
      de sortie, et le milieu était jeté. */
-  var MATIERE_RESUME = 32000;
-  var TAILLE_MAX_MESSAGE = 24000; /* ~6 k jetons : tête + queue avec marqueur */
+  var MATIERE_RESUME = 120000;
+  var TAILLE_MAX_MESSAGE = 96000; /* ~27 k jetons : adapté aux fenêtres 128k–1M */
   function tronquerGros(messages) {
     var touche = 0;
     var tete = Math.floor(TAILLE_MAX_MESSAGE * 0.6);
@@ -1788,20 +1788,14 @@
      global) — banc 20261005 : 8 entrées × 5 min de borne = ~40 min
      d'attente silencieuse sinon. Au-delà : erreur honnête, pas de
      navigation bloquée. */
-  var BUDGET_CASCADE = 600000;
+  var BUDGET_CASCADE = 1800000;
   function errBudget() {
     return new Error('aucun modèle n\'a répondu en ' + (BUDGET_CASCADE / 60000)
       + ' min (cascade épuisée) — réessayez plus tard.');
   }
-  /* v20261007 : plafond de REQUÊTES provider par tour utilisateur. Avant, le
-     seul frein était le temps, alors que le produit des retries fait easily
-     50-60 POSTs par tour (7 entrées × 2 essais × 4-6 retries), chacun
-     portant l'historique complet : le quota gratuit openrouter (50/j) partait
-     en un tour. 12 = 4 × la longueur typical de la chaîne : les retries
-     utiles passent, les boucles ne peuvent plus. Chaque POST est compté dans
-     uneTentative(), donc y compris le job de compression/résumé et le relais
-     pollinations. */
-  var POSTS_MAX_TOUR = 12;
+  /* Budget généreux par tâche longue (60+ tours d'outils + continuations + retries) :
+     les vraies boucles sont stoppées par l'anti-doom-loop ou le bouton Stop, jamais à 12 appels. */
+  var POSTS_MAX_TOUR = 120;
   /* v20261007 (Q1) : le compteur est désormais PAR TOUR UTILISATEUR, pas par
      requête HTTP. Remis à zéro dans chaque `gererChat`, il était réarmé par
      chaque tour de la chaîne d'outils : une tâche longue pouvait émettre
@@ -1900,7 +1894,7 @@
          ni le provider payload ne fixe de plafond. Pollinations est exempt :
          son relais /api/relais conserve son propre défaut 8192. */
       if (typeof c.max_tokens !== 'number' && pk !== 'pollinations') {
-        c.max_tokens = 16384;
+        c.max_tokens = 32768;
       }
       /* v20261007 (§8.5-1, effort transmis) : l'effort du HUD n'arrivait
          JAMAIS chez openrouter (reasoning: null en trace) - seul NVIDIA
@@ -2765,7 +2759,7 @@ function saturation(err) {
        l'envoie ici (le sidecar, lui, relit ses chunks indexés). C'est la seule
        façon de faire lire un fichier à un modèle depuis Pages — le nom seul ne
        servait à rien. Budget borné pour ne pas exploser le prompt. */
-    var MAX_CONTENU_PIECES = 60000;
+    var MAX_CONTENU_PIECES = 240000;
     if (attachments.length) {
       messages = messages.slice();
       var dernier = messages[messages.length - 1];

@@ -73,7 +73,7 @@ const navProjetsEl = $('nav-projets'), navPersonnaliserEl = $('nav-personnaliser
 /* v20261007 : plus de #statut / #dot (le pied du composeur a retrouvé son
    état d'origine) — voir la suppression de majStatut plus bas. */
 const fichiersEl = $('fichiers'), attacherEl = $('attacher'), apercuFichiersEl = $('file-preview');
-const compteurSaisieEl = $('compteur-saisie');
+const compteurSaisieEl = null;
 const nouvelleDiscussionEl = $('nouvelle-discussion');
 /* v20261007 (U1) : `ouvrir-projets` / `ouvrir-parametres` ne sont plus dans le
    HTML — les boutons portent les ids `nav-projets` / `nav-personnaliser`,
@@ -125,6 +125,11 @@ const SVG_ICOS = {
   thumbUp: '<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /> <path d="M7 10v12" />',
   volume: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
   x: '<path d="M18 6 6 18" /> <path d="m6 6 12 12" />',
+  play: '<polygon points="6 3 20 12 6 21 6 3" />',
+  chevronsUpDown: '<path d="m7 15 5 5 5-5" /> <path d="m7 9 5-5 5 5" />',
+  globe: '<circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />',
+  fileCode: '<path d="M10 12.5 8 15l2 2.5" /> <path d="m14 12.5 2 2.5-2 2.5" /> <path d="M14 2v4a2 2 0 0 0 2 2h4" /> <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />',
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -242,7 +247,7 @@ function signalCombine(ms, ...signaux) {
    la cause réelle était la borne de 25 s du shim. Ces durées sont les MOYENNES
    des trois couches (le client, plus long, ne coupe pas un agent lent) et le
    diagnostic cite la borne réellement franchie. */
-const BORNES_AGENT = { exec: 95000, write: 40000, browser: 40000, lecture: 35000 };
+const BORNES_AGENT = { exec: 300000, write: 60000, browser: 60000, lecture: 45000 };
 /* v20261224 : jeton d'accès de l'agent local (obligatoire). Source unique :
    window.ATHENA_AGENT_TOKEN (jamais dans keys.js public !) ou la clé `agent`
    de localStorage.athena_api_keys. Utilisé pour la voie directe (HUD :3020). */
@@ -525,8 +530,8 @@ const MAX_PIECES = 10;
    (MAX_CONTENU_PIECES) et le schéma Next SUPPRIME le champ `contenu` : le
    client envoyait jusqu'à 10 × 1 Mo (soit ~10 Mo de JSON par requête) pour
    être tronqué à 60 ko. On plafonne donc au même budget que le shim. */
-const BUDGET_CONTENU_PIECES = 60000;
-const MAX_CONTENU_PIECE = 20000;
+const BUDGET_CONTENU_PIECES = 240000;
+const MAX_CONTENU_PIECE = 80000;
 /* Lecture texte : on ne garde que ce qui ressemble vraiment à du texte — un
    PNG/PDF/DOCX décodé en UTF-8 contient des octets de contrôle et est rejeté. */
 function lectureTexte(fichier) {
@@ -730,7 +735,7 @@ function afficherJournal() {
   const rafraichir = document.createElement('button');
   rafraichir.type = 'button';
   rafraichir.className = 'journal-btn';
-  rafraichir.textContent = '↻ Actualiser';
+  rafraichir.append(icoSvg('refresh'), document.createTextNode(' Actualiser'));
   rafraichir.addEventListener('click', () => afficherJournal());
   barre.append(retour, rafraichir);
   vue.append(h, intro, barre);
@@ -2538,7 +2543,7 @@ function rendreExemples(exemples) {
     actions.className = 'ex-actions';
     const enregistrer = document.createElement('button');
     enregistrer.type = 'button';
-    enregistrer.textContent = ex.a_valider ? 'Valider ✓' : 'Enregistrer';
+    enregistrer.textContent = ex.a_valider ? 'Valider' : 'Enregistrer';
     enregistrer.addEventListener('click', () => {
       enregistrer.disabled = true;
       patcherExemple(ex, {
@@ -3039,8 +3044,19 @@ function creerBlocCode(langage, code) {
     'athena-run': 'Exécution',
     'athena-browser': 'Navigateur',
   };
+  const icosOutils = {
+    'athena-exec': 'terminal',
+    'athena-read': 'file',
+    'athena-grep': 'search',
+    'athena-list': 'folder',
+    'athena-run': 'play',
+    'athena-browser': 'globe',
+  };
   if (labelsOutils[langBas]) {
     pre.classList.add('outil-ligne');
+    const icoOutil = document.createElement('span');
+    icoOutil.className = 'outil-ico';
+    icoOutil.appendChild(icoSvg(icosOutils[langBas] || 'terminal'));
     etiquette.textContent = labelsOutils[langBas];
     const apercu = document.createElement('span');
     apercu.className = 'outil-apercu';
@@ -3052,7 +3068,8 @@ function creerBlocCode(langage, code) {
     const chev = document.createElement('span');
     chev.className = 'outil-chev';
     chev.setAttribute('aria-hidden', 'true');
-    chev.textContent = '▸';
+    chev.appendChild(icoSvg('chevron'));
+    tete.insertBefore(icoOutil, etiquette);
     tete.insertBefore(apercu, actionsBloc);
     tete.append(statutSpan, chev);
     tete.addEventListener('click', (ev) => {
@@ -3202,10 +3219,9 @@ function creerBlocFichier(params, contenu) {
   carte._contenuComplet = texte;
   const tete = document.createElement('div');
   tete.className = 'file-tete file-ouvre';
-  const extBadge = (nomBaseFichier(chemin).split('.').pop() || 'txt').slice(0, 4).toUpperCase();
   const icoLang = document.createElement('span');
   icoLang.className = 'file-ico-lang';
-  icoLang.textContent = extBadge;
+  icoLang.appendChild(icoSvg('fileCode'));
   const chNorm = String(chemin || '').replace(/\\/g, '/');
   const slashIdx = chNorm.lastIndexOf('/');
   const cheminWrap = document.createElement('span');
@@ -3268,7 +3284,7 @@ function creerBlocFichier(params, contenu) {
     btnRun.className = 'file-btn-ico file-btn-run';
     btnRun.title = 'Exécuter / tester ' + nomBaseFichier(chemin);
     btnRun.setAttribute('aria-label', 'Exécuter ' + nomBaseFichier(chemin));
-    btnRun.textContent = '▶';
+    btnRun.appendChild(icoSvg('play'));
     btnRun.addEventListener('click', async (ev) => {
       ev.stopPropagation();
       if (window.AthenaSandbox && window.AthenaSandbox.vfs) {
@@ -3276,10 +3292,10 @@ function creerBlocFichier(params, contenu) {
       }
       const d = await lancerExecutionFichier('chemin="' + chemin + '"', btnRun, null, { carte });
       if (d) {
-        statut.textContent = d.ok ? '✓ ' + (d.code != null ? d.code : 0) : '✕ ' + (d.code != null ? d.code : 'err');
+        statut.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
         statut.className = 'file-statut ' + (d.ok ? 'ok' : 'err');
         statut.title = (d.stdout || d.stderr || '').slice(0, 500);
-        notifier((d.ok ? '✓ ' : '✕ ') + nomBaseFichier(chemin) + ' : ' + ((d.ok ? d.stdout : d.stderr) || 'terminé').slice(0, 140));
+        notifier(nomBaseFichier(chemin) + ' : ' + ((d.ok ? d.stdout : d.stderr) || (d.ok ? 'OK' : 'Erreur')).slice(0, 140));
       }
     });
     actions.appendChild(btnRun);
@@ -3289,14 +3305,14 @@ function creerBlocFichier(params, contenu) {
   btnDl.className = 'file-btn-ico file-telecharger';
   btnDl.title = 'Télécharger ' + nomBaseFichier(chemin);
   btnDl.setAttribute('aria-label', 'Télécharger ' + nomBaseFichier(chemin));
-  btnDl.textContent = '⋯';
+  btnDl.appendChild(icoSvg('more'));
   btnDl.addEventListener('click', (ev) => { ev.stopPropagation(); telechargerFichier(chemin, carte._contenuComplet != null ? carte._contenuComplet : texte, btnDl); });
   const btnOuv = document.createElement('button');
   btnOuv.type = 'button';
   btnOuv.className = 'file-btn-ico';
   btnOuv.title = 'Déplier / voir le fichier';
   btnOuv.setAttribute('aria-label', 'Voir le fichier');
-  btnOuv.textContent = '⇕';
+  btnOuv.appendChild(icoSvg('chevronsUpDown'));
   btnOuv.addEventListener('click', (ev) => { ev.stopPropagation(); ouvrir(); });
   actions.append(btnDl, btnOuv);
   carte.append(tete, actions);
@@ -4478,9 +4494,14 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
   const statutEl = pre ? pre.querySelector('.outil-statut') : null;
   const commande = 'run ' + chemin + (modeTest ? ' (test)' : '');
   const convoId = idConversation;
+  const estBtnIco = Boolean(bouton && bouton.classList && bouton.classList.contains('file-btn-ico'));
   const labelOrig = bouton ? bouton.textContent : '';
-  if (bouton) { bouton.disabled = true; bouton.textContent = '…'; }
-  if (statutEl) { statutEl.textContent = '…'; statutEl.className = 'outil-statut'; }
+  if (bouton) {
+    bouton.disabled = true;
+    if (estBtnIco) bouton.replaceChildren(icoSvg('loader'));
+    else bouton.textContent = '…';
+  }
+  if (statutEl) { statutEl.replaceChildren(icoSvg('loader')); statutEl.className = 'outil-statut en-cours'; }
   const zone = pre ? (pre.querySelector('.exec-sortie') || (() => {
     const dZ = document.createElement('div');
     dZ.className = 'exec-sortie';
@@ -4495,14 +4516,19 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
       zone.className = 'exec-sortie' + (d.ok ? '' : ' err');
     }
     if (statutEl) {
-      const ms = d.duree_ms != null ? ' · ' + (d.duree_ms < 1000 ? d.duree_ms + 'ms' : (d.duree_ms / 1000).toFixed(1) + 's') : '';
-      statutEl.textContent = (d.ok ? '✓ ' : '✕ ') + (d.code != null ? d.code : (d.ok ? 0 : 1)) + ms;
+      const ms = d.duree_ms != null ? (d.duree_ms < 1000 ? d.duree_ms + ' ms' : (d.duree_ms / 1000).toFixed(1) + ' s') : '';
+      statutEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
+      if (ms) statutEl.appendChild(document.createTextNode(' ' + ms));
       statutEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
     }
     try { if (codeEl) ajouterTraceActivite(codeEl, d); } catch (_) {}
     try { memoriserTraceActivite(commande, d, convoId); } catch (_) {}
     if (opts && opts.auto && pre) pre.dataset.execAuto = '1';
-    if (bouton) { bouton.disabled = false; bouton.textContent = labelOrig || 'Exécuter'; }
+    if (bouton) {
+      bouton.disabled = false;
+      if (estBtnIco) bouton.replaceChildren(icoSvg('play'));
+      else bouton.textContent = labelOrig || 'Exécuter';
+    }
     return d;
   };
   const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
@@ -4560,44 +4586,50 @@ function autoExecBlocs(bulleEl, opts) {
   if (convo && convo._budgetEpuise) return Promise.resolve([]);
   return (async () => {
     const resultats = [];
-    let lances = 0;
+    const eligibles = [];
     for (const pre of blocs) {
-      if (chaineInterrompue) break;
       const codeEl = pre.querySelector('code');
       const bouton = pre.querySelector('.code-exec');
       if (!codeEl || !bouton || pre.dataset.execAuto === '1') continue;
-      if (lances >= MAX_BLOCS_TOUR) {
-        const suite = blocs.length - lances;
-        bouton.title = 'Non exécuté (plafond de ' + MAX_BLOCS_TOUR + ' blocs par tour) — clique pour lancer';
-        if (suite > 1) {
-          notifier(suite + ' bloc(s) non exécutés : plafond de ' + MAX_BLOCS_TOUR + ' par tour.');
-        }
-        continue;
-      }
-      const estNav = pre.classList.contains('nav-bloc');
-      const estLecture = pre.classList.contains('read-bloc');
-      const estRun = pre.classList.contains('run-bloc');
-      if (secOnly && estRun) {
+      if (secOnly && pre.classList.contains('run-bloc')) {
         const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
         const pR = lireParamsBloc(codeEl.textContent || '');
         const chR = pR.chemin || pR.path || pR.file || (codeEl.textContent || '').trim().split(/\s+/)[0] || '';
         if (!sb || !sb.estExecutableNavigateur(chR)) continue;
       }
-      lances += 1;
-      /* eslint-disable-next-line no-await-in-loop — séquentiel volontaire */
+      eligibles.push({ pre, codeEl, bouton });
+    }
+    const aLancer = eligibles.slice(0, MAX_BLOCS_TOUR);
+    const marquerStatut = (pre, d) => {
+      const stEl = pre.querySelector('.outil-statut');
+      if (stEl && !stEl.firstChild) {
+        stEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
+        stEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
+      }
+    };
+    /* Lectures pures en parallèle (Promise.all) → jusqu'à 4× plus rapide ! */
+    const lectures = aLancer.filter((it) => it.pre.classList.contains('read-bloc'));
+    const autres = aLancer.filter((it) => !it.pre.classList.contains('read-bloc'));
+    if (lectures.length && !chaineInterrompue) {
+      const resLects = await Promise.all(lectures.map(async (it) => {
+        const d = await lancerLectureLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
+        if (d) marquerStatut(it.pre, d);
+        return d;
+      }));
+      for (const d of resLects) if (d) resultats.push(d);
+    }
+    for (const it of autres) {
+      if (chaineInterrompue) break;
+      const estNav = it.pre.classList.contains('nav-bloc');
+      const estRun = it.pre.classList.contains('run-bloc');
+      /* eslint-disable-next-line no-await-in-loop — séquentiel pour commandes avec effets */
       const d = estNav
-        ? await lancerActionNavigateur(codeEl.textContent, bouton, codeEl, { auto: true })
-        : estLecture
-          ? await lancerLectureLocale(codeEl.textContent, bouton, codeEl, { auto: true })
-          : estRun
-            ? await lancerExecutionFichier(codeEl.textContent, bouton, codeEl, { auto: true, sandboxOnly: secOnly })
-            : await lancerCommandeLocale(codeEl.textContent, bouton, codeEl, { auto: true });
+        ? await lancerActionNavigateur(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true })
+        : estRun
+          ? await lancerExecutionFichier(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true, sandboxOnly: secOnly })
+          : await lancerCommandeLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
       if (d) {
-        const stEl = pre.querySelector('.outil-statut');
-        if (stEl && !stEl.textContent) {
-          stEl.textContent = d.ok ? '✓' : '✕';
-          stEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
-        }
+        marquerStatut(it.pre, d);
         resultats.push(d);
       }
     }
@@ -4617,31 +4649,16 @@ function autoExecBlocs(bulleEl, opts) {
    sans bloc de commande). Ces deux constantes ne servent plus à couper une
    tâche : FENETRE_EXEC borne la MÉMOIRE du journal d'exécution, et
    ABSOLU_TOURS_EXEC est un simple filet qui force le verdict final. */
-const FENETRE_EXEC = 2;
-const ABSOLU_TOURS_EXEC = 120;
-/* v20261007 (Q1) : plafond de ROUNDS DE CHAÎNE (appels modèle successifs pour
-   une seule question), indépendant du compteur de commandes. ABSOLU_TOURS_EXEC
-   compte les COMMANDES : avec MAX_BLOCS_TOUR = 6, une tâche qui n'émet qu'une
-   commande par tour enchaînait jusqu'à 120 `genererReponse`, chacune avec sa
-   cascade complète — soit jusqu'à ~1 400 requêtes provider sur une seule
-   question (quota gratuit openrouter : 50/jour). Le quota est aussi plafonné
-   côté shim (12/tour), mais celui-ci se réarmait à chaque requête : d'où ce
-   plafond, qui EST la bonne unité (une génération = au moins 1 requête).
-   Au-delà : verdict honnête + bouton « Continuer » proposé. */
-const ROUNDS_MAX_CHAINE = 8;
-/* v20261007 (coût) : 40 000 → 12 000 car. par sortie. La fenêtre était
-   réinjectée à CHAQUE tour de la chaîne : 4 × 40 000 = 160 000 car.
-   (~45 k jetons) d'historique d'outils, alors que le shim rogne chaque message
-   à 24 000 (TAILLE_MAX_MESSAGE) — le modèle ne voyait donc jamais plus de
-   ~24 ko, et la coupe tombait au milieu des « RÉSULTATS PRÉCÉDENTS » que la
-   fenêtre est censée garder. 2 × 12 000 = 24 ko sous le plafond shim : −70 %
-   de tokens d'outils, et la queue (code de retour, verdict) reste visible.
-   Une page de code tient ; au-delà, l'agent offre /read debut/fin. */
-const MAX_SORTIE_EXEC_MODELE = 12000;
-/* v20261007 (sécurité/coût) : un modèle qui écrit 20 blocs athena-exec dans
-   une seule réponse en lançait 20 commandes d'affilée (jusqu'à 30 min sans
-   contre-indication). On plafonne et on rend le reste jouable à la main. */
-const MAX_BLOCS_TOUR = 6;
+/* Budgets calibrés pour de vraies TÂCHES LONGUES (multi-fichiers, tests, corrections) :
+   - FENETRE_EXEC = 14 : le modèle garde en mémoire ses 14 derniers résultats d'outils (plus amnésique après 2 !)
+   - ROUNDS_MAX_CHAINE = 60 : les vraies tâches longues s'enchaînent sans coupure arbitraire
+   - MAX_SORTIE_EXEC_MODELE = 28000 : tête+queue complètes pour logs, diffs et fichiers
+   - MAX_BLOCS_TOUR = 15 : permet des lectures parallèles + écritures + tests dans un tour */
+const FENETRE_EXEC = 14;
+const ABSOLU_TOURS_EXEC = 300;
+const ROUNDS_MAX_CHAINE = 60;
+const MAX_SORTIE_EXEC_MODELE = 28000;
+const MAX_BLOCS_TOUR = 15;
 /* v20261007 : plafond de traces d'outils persistées PAR MESSAGE (voir
    memoriserTraceActivite) — le journal complet reste dans l'agent. */
 const MAX_TRACES_PAR_MESSAGE = 30;
@@ -5124,7 +5141,7 @@ function autoFileBlocs(bulleEl, opts) {
       if (carte.classList.contains('patch-bloc')) {
         const spec = carte._patchSpec;
         if (!spec || !spec.ok) {
-          if (statutEl) { statutEl.textContent = '✕ format'; statutEl.className = 'file-statut err'; }
+          if (statutEl) { statutEl.replaceChildren(icoSvg('alert')); statutEl.className = 'file-statut err'; statutEl.title = 'Format patch invalide'; }
           resultats.push({ commande: 'patch ' + demande, ok: false, code: 1, stdout: '', stderr: (spec && spec.erreur) || 'Patch invalide', duree_ms: null });
           continue;
         }
@@ -5153,8 +5170,9 @@ function autoFileBlocs(bulleEl, opts) {
         carte.dataset.fileAuto = '1';
         const lint = (okPatch && contenuFinal != null && sb) ? sb.verifierSyntaxe(demande, contenuFinal) : { ok: true, erreurs: [] };
         if (statutEl) {
-          statutEl.textContent = !okPatch ? '✕ patch' : (!lint.ok ? '⚠ syntaxe' : '✓ patché');
+          statutEl.replaceChildren(icoSvg(okPatch && lint.ok ? 'check' : (!okPatch ? 'x' : 'alert')));
           statutEl.className = 'file-statut ' + (okPatch && lint.ok ? 'ok' : 'err');
+          statutEl.title = !okPatch ? (errPatch || 'Échec patch') : (!lint.ok ? lint.erreurs.join(' ; ') : 'Patch appliqué');
         }
         resultats.push({
           commande: 'patch ' + demande,
@@ -5174,9 +5192,9 @@ function autoFileBlocs(bulleEl, opts) {
       if (vfsSeul) {
         carte.dataset.fileAuto = '1';
         if (statutEl) {
-          statutEl.textContent = lint.ok ? '' : '⚠ syntaxe';
+          if (lint.ok) statutEl.replaceChildren();
+          else { statutEl.replaceChildren(icoSvg('alert')); statutEl.title = lint.erreurs.join(' ; '); }
           statutEl.className = 'file-statut ' + (lint.ok ? 'ok' : 'err');
-          if (!lint.ok) statutEl.title = lint.erreurs.join(' ; ');
         }
         if (!lint.ok) {
           resultats.push({
@@ -5207,7 +5225,8 @@ function autoFileBlocs(bulleEl, opts) {
       } else if (sb && sb.vfs) {
         carte.dataset.fileAuto = '1';
         if (statutEl) {
-          statutEl.textContent = lint.ok ? 'session' : '⚠ syntaxe';
+          if (lint.ok) statutEl.replaceChildren();
+          else { statutEl.replaceChildren(icoSvg('alert')); statutEl.title = lint.erreurs.join(' ; '); }
           statutEl.className = 'file-statut ' + (lint.ok ? 'ok' : 'err');
         }
         resultats.push({
@@ -5253,16 +5272,9 @@ function ajouterTraceAuGroupe(groupe, donnees) {
   const n = body.querySelectorAll('.action').length;
   groupe.querySelector('.activity-count').textContent = n + ' commande' + (n > 1 ? 's' : '');
 }
-function ajouterTraceActivite(codeEl, donnees) {
-  const pre = codeEl.closest('pre');
-  const parent = pre?.parentElement;
-  if (!pre || !parent) return;
-  let groupe = parent.querySelector('.activity-group');
-  if (!groupe) {
-    groupe = creerGroupeActivite();
-    parent.appendChild(groupe);
-  }
-  ajouterTraceAuGroupe(groupe, donnees);
+function ajouterTraceActivite() {
+  /* Supprimé : les lignes outils 1-ligne (Shell, Lecture, Exécution) portent déjà
+     leur statut et leur sortie dépliable sans doublon .activity-group. */
 }
 
 function memoriserTraceActivite(commande, donnees, convoId = idConversation) {
@@ -5721,7 +5733,7 @@ function detailsRaisonnementDepuisEtapes(etapes) {
   const sum = document.createElement('summary');
   const titre = document.createElement('span');
   titre.className = 'raisonnement-titre';
-  titre.textContent = '✦ Raisonnement';
+  titre.textContent = 'Réflexion';
   const chev = document.createElement('span');
   chev.className = 'chev';
   chev.appendChild(icoSvg('chevron'));
@@ -6121,9 +6133,16 @@ zone.className = 'diffusion';
   };
   /* v20260926h : flush coalescé sur rAF (une image = un rendu) au lieu
      d'un timer 80 ms — la frappe suit le rafraîchissement écran. */
+  let dernierFlushTs = 0;
   const planifierFlush = () => {
     if (flushTimer) return;
-    flushTimer = requestAnimationFrame(() => { flushTimer = 0; flusher(); });
+    const ecoule = performance.now() - dernierFlushTs;
+    const delai = ecoule >= 75 ? 0 : Math.max(16, 75 - ecoule);
+    if (delai === 0 && typeof requestAnimationFrame === 'function') {
+      flushTimer = requestAnimationFrame(() => { flushTimer = 0; dernierFlushTs = performance.now(); flusher(); });
+    } else {
+      flushTimer = setTimeout(() => { flushTimer = 0; dernierFlushTs = performance.now(); flusher(); }, delai);
+    }
   };
   function ingerer(ev) {
     if (!ev || ev.type !== 'jeton' || typeof ev.texte !== 'string' || !ev.texte) return;
@@ -6232,7 +6251,7 @@ const MAX_CONTENU_API = 380000;
    ~152 Mo de JSON théorique (gel du navigateur, 413, quotas gaspillés). On
    garde la fenêtre large par message mais on borne le total, en conservant
    toujours les messages les plus récents en priorité. */
-const MAX_TOTAL_API = 400000;
+const MAX_TOTAL_API = 1200000;
 const MARQUEUR_COUPURE = '\n\n[… tronqué …]';
 
 function preparerHistorique(messages) {
@@ -7346,10 +7365,6 @@ async function genererReponse(convo, opts) {
     if (!suiteBox) {
       suiteBox = document.createElement('div');
       suiteBox.className = 'suite';
-      const etiquette = document.createElement('span');
-      etiquette.className = 'suite-nom';
-      etiquette.textContent = 'Reprise';
-      suiteBox.appendChild(etiquette);
       suiteDe.appendChild(suiteBox);
     }
     think = suiteBox;
@@ -7564,15 +7579,7 @@ async function genererReponse(convo, opts) {
           dernierModeleServi = { id: idServi, name: idServi };
           try { majBadgeContexte(); majBadgeEffort(); } catch (_) {}
         }
-        if (r.correction) {
-          const versEntrainement = document.createElement('button');
-          versEntrainement.type = 'button';
-          versEntrainement.className = 'settings-tab';
-          versEntrainement.style.marginTop = '8px';
-          versEntrainement.textContent = 'Valider la correction dans Entraînement';
-          versEntrainement.addEventListener('click', () => afficherParametres('Entraînement'));
-          conteneurTour.appendChild(versEntrainement);
-        }
+        /* Flux assistant épuré : pas de bouton Entraînement parasite. */
         /* v1.2 (anti-bâclage) : réponse coupée par le budget (finish length) —
            badge persistant dans la bulle + toast : ce n'est pas le modèle qui
            bâcle, c'est la limite. v banc 20261006 (§8.2) : le bouton
@@ -7841,7 +7848,7 @@ function ajusterSaisie() {
 }
 /* v1.2 (anti-bâclage, item 17) : 8000 = borne `question` du sidecar (au-delà,
    la passerelle garde la queue). */
-const MAX_SAISIE = 8000;
+const MAX_SAISIE = 100000;
 saisieEl.maxLength = MAX_SAISIE;
 function majCompteurSaisie() {
   if (!compteurSaisieEl) return;
@@ -8994,9 +9001,14 @@ function rendreHud(modeles, dispo) {
     const corpsLocal = sectionPliable(panneau, 'local', 'Local');
     for (const m of locaux) corpsLocal.appendChild(itemModeleHud(m, selectionCourante));
   }
+  /* Les modèles sans clé ne polluent plus la liste ; bouton discret pour configurer les clés. */
   if (cloudIndispo.length) {
-    const corpsIndispo = sectionPliable(panneau, 'indispo', 'Clé requise (' + cloudIndispo.length + ')', true);
-    for (const m of cloudIndispo) corpsIndispo.appendChild(itemModeleHud(m, selectionCourante));
+    const btnCles = document.createElement('button');
+    btnCles.type = 'button';
+    btnCles.className = 'hud-item hud-cles-lien';
+    btnCles.append(icoSvg('pencil'), document.createTextNode(' Configurer des clés API (' + cloudIndispo.length + ' autres modèles)'));
+    btnCles.addEventListener('click', (ev) => { ev.stopPropagation(); fermerHud(); afficherParametres('Clés'); });
+    panneau.appendChild(btnCles);
   }
   if (!cloud.length && !locaux.length) {
     const vide = document.createElement('p');
@@ -9015,14 +9027,14 @@ function rendreHud(modeles, dispo) {
   const rafraichir = document.createElement('button');
   rafraichir.type = 'button';
   rafraichir.className = 'hud-rafraichir';
-  rafraichir.textContent = '↻ Rafraîchir';
+  rafraichir.replaceChildren(icoSvg('refresh'), document.createTextNode(' Rafraîchir'));
   rafraichir.addEventListener('click', async (e) => {
     e.stopPropagation();
     rafraichir.disabled = true;
     rafraichir.textContent = '…';
     await chargerModelesHud(true);
     rafraichir.disabled = false;
-    rafraichir.textContent = '↻ Rafraîchir';
+    rafraichir.replaceChildren(icoSvg('refresh'), document.createTextNode(' Rafraîchir'));
   });
   actions.append(note, rafraichir);
   panneau.appendChild(actions);
@@ -9157,13 +9169,7 @@ function rendreHudEffort() {
   grille.setAttribute('aria-label', 'Effort de raisonnement');
   for (const e of (liste.length ? liste : EFFORTS)) grille.appendChild(itemEffortHud(e));
   panneau.appendChild(grille);
-  const actif = EFFORTS.find((e) => e.v === effortChoisi);
-  if (actif) {
-    const note = document.createElement('div');
-    note.className = 'hud-note';
-    note.textContent = actif.aide;
-    panneau.appendChild(note);
-  }
+  /* Compact : les infobulles (title) portent le détail sans alourdir le panneau. */
 }
 
 /* ---------- Contexte (tokens de la discussion) ---------- */
@@ -9298,11 +9304,7 @@ function rendreHudContexte() {
   });
   panneau.appendChild(dl);
 
-  /* 4. UNE SEULE phrase d aide. Deux suffisaient avant, c'est du bruit. */
-  const note = document.createElement('p');
-  note.className = 'hud-contexte-note';
-  note.textContent = 'Au-delà de la limite, les plus anciens messages sont résumés.';
-  panneau.appendChild(note);
+  /* Compact : pas de texte d’aide superflu. */
 }
 
 (function initHudContexte() {

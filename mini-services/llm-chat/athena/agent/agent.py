@@ -103,7 +103,7 @@ def _resume_observations(state: AgentState) -> str:
                 texte = str(res.get("texte", res.get("nom", ""))).replace("\n", " ")[:220]
                 lignes_autorite.append(f"- [document mémoire «{res.get('nom', '?')}»] {texte}")
             continue
-        lignes_autorite.append(f"- [{obs.outil}] {observer.compresser_observation(str(obs.resultat), max_chars=600)}")
+        lignes_autorite.append(f"- [{obs.outil}] {observer.compresser_observation(str(obs.resultat), max_chars=8000)}")
     lignes = lignes_memoire + lignes_autorite
     bloc_fichiers = _bloc_file_data(state)
     if bloc_fichiers:
@@ -184,7 +184,7 @@ def _bloc_file_data(state: AgentState) -> str:
     if not state.pieces_jointes:
         return ""
     lignes: list[str] = []
-    budget = 8000
+    budget = 48000
     for p in state.pieces_jointes:
         if budget <= 0:
             lignes.append(f"- [fichier «{p['nom']}»] (non inclus : budget FILE_DATA épuisé)")
@@ -248,7 +248,7 @@ def _contexte_fichiers(state: AgentState, attachments: list[dict[str, str]] | No
 
 
 def run_agent(question: str, historique: list[dict[str, str]] | None = None,
-              fil_id: str | None = None, max_etapes: int = 14,
+              fil_id: str | None = None, max_etapes: int = 60,
               mode: str = "auto", emetteur: Emitter | None = None,
               attachments: list[dict[str, str]] | None = None,
               model_id: str | None = None, skill: str | None = None,
