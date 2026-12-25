@@ -10422,7 +10422,6 @@ function hnavRendreAccueilWeb(panneau) {
 
 function ouvrirHtmlDansNavigateur(nom, contenu) {
   ouvrirSidebarDroite('navigateur');
-  hnavWebMode = 'cadre';
   hnavWebActif = true;
   hnavWebHtml = String(contenu || '');
   hnavWebUrl = 'vfs://' + String(nom || 'apercu.html');
@@ -10453,36 +10452,45 @@ async function hnavAfficherWebCourant() {
     return;
   }
   const estStreamLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\b/i.test(hnavWebUrl);
-  if (estStreamLocal || hnavWebMode === 'cadre') {
+  if (estStreamLocal) {
     panneau.replaceChildren();
     const iframe = document.createElement('iframe');
     iframe.className = 'hnav-iframe';
-    iframe.title = hnavWebUrl || 'Navigateur';
+    iframe.title = hnavWebUrl || 'Firefox';
     iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock');
     iframe.src = hnavWebUrl;
     panneau.appendChild(iframe);
     hnavInfo('', false);
     return;
   }
-  /* Mode Lecteur : extraction propre via r.jina.ai (fonctionne sur presque tous les sites) */
   panneau.replaceChildren();
   const wait = document.createElement('div');
   wait.className = 'hud-vide hnav-vide';
   wait.textContent = 'Chargement de ' + hnavWebUrl + '…';
   panneau.appendChild(wait);
+  const urlCible = hnavWebUrl;
   try {
-    const lecteurUrl = 'https://r.jina.ai/' + hnavWebUrl;
-    const r = await fetch(lecteurUrl, { headers: { Accept: 'text/plain' } });
+    const lecteurUrl = 'https://r.jina.ai/' + urlCible;
+    const r = await fetch(lecteurUrl, {
+      headers: { Accept: 'text/plain' },
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
+    });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const brut = await r.text();
+    if (hnavWebUrl !== urlCible) return;
     const mTitle = /^Title:\s*(.+)$/m.exec(brut);
-    const titre = mTitle ? mTitle[1].trim() : hnavWebUrl.replace(/^https?:\/\//, '');
-    const corpsMd = brut.replace(/^Title:.*\n?/m, '').replace(/^URL Source:.*\n?/m, '').replace(/^Markdown Content:\s*\n?/m, '').trim();
+    const titre = mTitle ? mTitle[1].trim() : urlCible.replace(/^https?:\/\//, '');
+    const corpsMd = brut
+      .replace(/^Title:.*\n?/m, '')
+      .replace(/^URL Source:.*\n?/m, '')
+      .replace(/^Published Time:.*\n?/m, '')
+      .replace(/^Markdown Content:\s*\n?/m, '')
+      .trim();
     hnavWebTitre = titre;
     hnavWebTexte = corpsMd.slice(0, 6000);
     panneau.replaceChildren();
     const art = document.createElement('article');
-    art.className = 'hnav-reader';
+    art.className = 'hnav-reader md';
     const hd = document.createElement('div');
     hd.className = 'hnav-reader-head';
     const h1 = document.createElement('h2');
@@ -10490,23 +10498,57 @@ async function hnavAfficherWebCourant() {
     h1.textContent = titre;
     const u = document.createElement('span');
     u.className = 'hnav-reader-url';
-    u.textContent = hnavWebUrl;
+    u.textContent = urlCible;
     hd.append(h1, u);
-    art.append(hd, hnavRendreMarkdownLecteur(corpsMd.slice(0, 40000), hnavWebUrl));
+    const corpsNode = typeof formater === 'function'
+      ? formater(corpsMd.slice(0, 35000))
+      : hnavRendreMarkdownLecteur(corpsMd.slice(0, 35000), urlCible);
+    art.append(hd, corpsNode);
+    art.addEventListener('click', (ev) => {
+      const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+      if (!a) return;
+      ev.preventDefault();
+      try {
+        const nextUrl = new URL(a.getAttribute('href'), urlCible).href;
+        if (/^https?:/i.test(nextUrl)) hnavNaviguerWeb(nextUrl, { push: true });
+      } catch (_) {}
+    });
     panneau.appendChild(art);
+    panneau.scrollTop = 0;
     hnavInfo('', false);
     hnavMajOutilsWeb();
   } catch (e) {
-    hnavInfo('Lecteur indisponible (' + String((e && e.message) || e).slice(0, 80) + ') — bascule en mode Cadre.', false);
-    hnavWebMode = 'cadre';
+    if (hnavWebUrl !== urlCible) return;
+    hnavInfo('', false);
     hnavMajOutilsWeb();
     panneau.replaceChildren();
-    const iframe = document.createElement('iframe');
-    iframe.className = 'hnav-iframe';
-    iframe.title = hnavWebUrl || 'Page web';
-    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
-    iframe.src = hnavWebUrl;
-    panneau.appendChild(iframe);
+    const errBox = document.createElement('div');
+    errBox.className = 'hnav-accueil';
+    const t = document.createElement('h3');
+    t.className = 'hnav-accueil-titre';
+    t.textContent = 'Impossible de charger cette page';
+    const d = document.createElement('p');
+    d.className = 'hnav-accueil-desc';
+    d.textContent = urlCible + ' (' + String((e && e.message) || e).slice(0, 80) + ')';
+    const bar = document.createElement('div');
+    bar.className = 'cles-actions';
+    const btnRetry = document.createElement('button');
+    btnRetry.type = 'button';
+    btnRetry.className = 'ui-button';
+    btnRetry.dataset.variant = 'secondary';
+    btnRetry.dataset.size = 'sm';
+    btnRetry.textContent = 'Réessayer';
+    btnRetry.addEventListener('click', () => hnavAfficherWebCourant());
+    const btnExt = document.createElement('button');
+    btnExt.type = 'button';
+    btnExt.className = 'ui-button';
+    btnExt.dataset.variant = 'primary';
+    btnExt.dataset.size = 'sm';
+    btnExt.textContent = 'Ouvrir dans un onglet';
+    btnExt.addEventListener('click', () => window.open(urlCible, '_blank', 'noopener,noreferrer'));
+    bar.append(btnRetry, btnExt);
+    errBox.append(t, d, bar);
+    panneau.appendChild(errBox);
   }
 }
 
@@ -11572,9 +11614,8 @@ function ouvrirHudNavigateur(depuisSidebar) {
      Le HUD est DOCKÉ (comme le rendu) : il ne se ferme PAS au clic extérieur,
      sinon on ne pourrait plus cliquer la conversation pendant qu'on navigue. */
   corps.addEventListener('click', (e) => {
+    if (hnavWebActif || hnavEtat !== 'pret') return;
     e.stopPropagation();
-    /* Un glisser vient de se terminer : le navigateur émet quand même un
-       `click` à la fin du trajet — on ne doit PAS cliquer une 2e fois. */
     if (hnavClicIgnore) { hnavClicIgnore = false; return; }
     const p = hnavVersPage(corps, e);
     if (!p) return;
@@ -11582,15 +11623,10 @@ function ouvrirHudNavigateur(depuisSidebar) {
     hnavGeste('point', p.x + ',' + p.y);
     corps.focus({ preventScroll: true });
   });
-  /* ---- v1.7 : GLISSER (vraie souris) --------------------------------
-     presser → bouger (≥ 5 px) → relâcher = un seul geste `glisser` côté
-     agent (Playwright maintient le bouton). En dessous de 5 px, c'est un
-     simple clic : le chemin d'origine, inchangé. */
   corps.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    hnavEchoPoint(e, true);              /* P3 : appui visible AVANT la trame */
-    hnavClicIgnore = false;                 /* nouvelle pression, mémoire vierge */
-    if (hnavEtat !== 'pret') return;
+    if (hnavWebActif || e.button !== 0 || hnavEtat !== 'pret') return;
+    hnavEchoPoint(e, true);
+    hnavClicIgnore = false;
     const p = hnavVersPage(corps, e);
     if (!p) return;
     hnavGlisse = { x: p.x, y: p.y, id: e.pointerId, bouge: false };
@@ -11613,8 +11649,9 @@ function ouvrirHudNavigateur(depuisSidebar) {
   };
   corps.addEventListener('pointerup', (e) => finirGlisse(e, false));
   corps.addEventListener('pointercancel', (e) => finirGlisse(e, true));
-  /* Clic droit : ouvre le menu de la PAGE, pas celui d'Athena. */
+  /* Clic droit : uniquement en mode Playwright (sinon menu natif conservé). */
   corps.addEventListener('contextmenu', (e) => {
+    if (hnavWebActif || hnavEtat !== 'pret') return;
     e.preventDefault();
     e.stopPropagation();
     hnavEchoPoint(e, true);
@@ -11622,23 +11659,24 @@ function ouvrirHudNavigateur(depuisSidebar) {
     if (p) hnavGeste('point', p.x + ',' + p.y + ',3');
   });
   corps.addEventListener('wheel', (e) => {
-    hnavEchoPoint(e, true);              /* P3 : la molette répond sur-le-champ */
+    if (hnavWebActif || hnavEtat !== 'pret') return;
+    hnavEchoPoint(e, true);
     e.preventDefault();
     e.stopPropagation();
     const p = hnavVersPage(corps, e);
     if (p) hnavCumulerRoue({ x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY });
   }, { passive: false });
   corps.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') return;          /* Échap ferme le HUD (ci-dessous) */
+    if (hnavWebActif || hnavEtat !== 'pret') return;
+    if (e.key === 'Escape') return;
     e.stopPropagation();
     const k = hnavNomTouche(e);
     if (!k) return;
     e.preventDefault();
     hnavFrappe(k);
   });
-  /* v1.7 : coller du texte = une action `taper`, pas une touche par caractère
-     (et impossible avec `touche` : un raccourci n'est pas un texte). */
   corps.addEventListener('paste', (e) => {
+    if (hnavWebActif || hnavEtat !== 'pret') return;
     const t = e.clipboardData ? e.clipboardData.getData('text') : '';
     if (!t) return;
     e.preventDefault();
@@ -11655,10 +11693,9 @@ function ouvrirHudNavigateur(depuisSidebar) {
   let survolX = -1;
   let survolY = -1;
   corps.addEventListener('mousemove', (e) => {
-    /* P3 : le point suit la souris SANS attendre le throttle de 80 ms (ni le
-       aller-retour `survol`) — c'est lui qui prouve que la surface est vivante. */
+    if (hnavWebActif || hnavEtat !== 'pret') return;
     hnavEchoPoint(e);
-    if (hnavEtat !== 'pret' || hnavSaisie || hnavGlisse) return;
+    if (hnavSaisie || hnavGlisse) return;
     const maintenant = Date.now();
     if (maintenant - survolT < 80) return;
     const p = hnavVersPage(corps, e);
@@ -11675,7 +11712,7 @@ function ouvrirHudNavigateur(depuisSidebar) {
   corps.addEventListener('mouseleave', hnavEchoEffacer);
   /* On rend le focus au corps quand on clique dedans : sans ça, après un
      clic sur un lien la frappe repart vers le composeur de messages. */
-  corps.addEventListener('mousedown', () => corps.focus({ preventScroll: true }));
+  corps.addEventListener('mousedown', () => { if (!hnavWebActif && hnavEtat === 'pret') corps.focus({ preventScroll: true }); });
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !panneau.hidden) fermerHudNavigateur();
