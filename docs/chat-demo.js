@@ -3803,6 +3803,46 @@ function creerBlocTraceCommande(donnees) {
    s'affichaient côte à côte : le même événement d'exécution, deux fois.
    `codeEl.parentNode` est le conteneur du bloc, hors du `<pre>`. */
 function creerTerminalExec(codeEl, commande) {
+  const preTerm = codeEl && codeEl.closest ? codeEl.closest('pre.sh-term') : null;
+  if (preTerm) {
+    preTerm.classList.add('en-cours', 'deplie');
+    let sortie = preTerm.querySelector('.exec-sortie');
+    if (!sortie) {
+      sortie = document.createElement('div');
+      sortie.className = 'exec-sortie';
+      preTerm.appendChild(sortie);
+    }
+    sortie.textContent = '';
+    sortie.className = 'exec-sortie en-cours';
+    let total = 0;
+    let rafTerm = 0;
+    function ajouter(canal, texte) {
+      const t = String(texte || '');
+      if (!t) return;
+      const presBas = sortie.scrollHeight - sortie.scrollTop - sortie.clientHeight < 40;
+      const span = document.createElement('span');
+      if (canal === 'stderr') span.className = 'est-err';
+      span.textContent = t.slice(0, 8000);
+      sortie.appendChild(span);
+      total += t.length;
+      while (total > 16000 && sortie.firstChild) {
+        total -= (sortie.firstChild.textContent || '').length;
+        sortie.removeChild(sortie.firstChild);
+      }
+      if (presBas && !rafTerm) {
+        rafTerm = requestAnimationFrame(() => {
+          rafTerm = 0;
+          try { sortie.scrollTop = sortie.scrollHeight; } catch {}
+        });
+      }
+    }
+    return {
+      el: null,
+      ajouter,
+      terminer: () => {},
+      texte: () => sortie.textContent || '',
+    };
+  }
   const conteneur = codeEl ? codeEl.closest('.md') || codeEl.parentNode : null;
   if (!conteneur) return { el: null, ajouter: () => {}, texte: () => '' };
   const term = document.createElement('details');
@@ -3928,8 +3968,23 @@ async function lireFluxExec(corpsFlux, terminal) {
 }
 /* Finalisation commune (flux ou JSON) : trace repliable + persistance. */
 function conclureExec(codeEl, brut, d, auto, convoId) {
-  const ancienneZone = codeEl.closest('pre')?.querySelector('.exec-sortie');
-  if (ancienneZone) ancienneZone.remove();
+  const preTerm = codeEl && codeEl.closest ? codeEl.closest('pre') : null;
+  if (preTerm && preTerm.classList && preTerm.classList.contains('sh-term')) {
+    let zone = preTerm.querySelector('.exec-sortie');
+    if (!zone) {
+      zone = document.createElement('div');
+      zone.className = 'exec-sortie';
+      preTerm.appendChild(zone);
+    }
+    const ok = d && d.ok !== false && (d.code == null || d.code === 0);
+    const txt = [d && d.stdout, d && d.stderr].filter(Boolean).join('\n')
+      || (ok ? '(sortie vide — code 0)' : '(échec)');
+    zone.textContent = couperTeteQueue(txt, 8000);
+    zone.className = 'exec-sortie' + (ok ? '' : ' err');
+  } else {
+    const ancienneZone = preTerm?.querySelector('.exec-sortie');
+    if (ancienneZone) ancienneZone.remove();
+  }
   ajouterTraceActivite(codeEl, d);
   memoriserTraceActivite(brut, d, convoId);
   if (auto) {
@@ -4637,7 +4692,19 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
     if (estBtnIco) bouton.replaceChildren(icoSvg('loader'));
     else bouton.textContent = '…';
   }
-  if (statutEl) { statutEl.replaceChildren(icoSvg('loader')); statutEl.className = 'outil-statut en-cours'; }
+  const estShTerm = Boolean(pre && pre.classList && pre.classList.contains('sh-term'));
+  const verbEl = estShTerm ? pre.querySelector('.sh-term__verb') : null;
+  const icoEl = estShTerm ? pre.querySelector('.outil-ico') : null;
+  if (estShTerm) {
+    pre.classList.add('en-cours', 'deplie');
+    pre.classList.remove('err');
+    if (verbEl) verbEl.textContent = modeTest ? 'Test de' : 'Exécution de';
+    if (icoEl) icoEl.replaceChildren(icoSvg('loader'));
+  }
+  if (statutEl) {
+    statutEl.replaceChildren(icoSvg('loader'));
+    statutEl.className = estShTerm ? 'outil-statut sh-term__badge en-cours' : 'outil-statut en-cours';
+  }
   const zone = pre ? (pre.querySelector('.exec-sortie') || (() => {
     const dZ = document.createElement('div');
     dZ.className = 'exec-sortie en-cours';
@@ -4653,6 +4720,12 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
   const debut = Date.now();
   const finir = (d) => {
     if (trActif && typeof trActif.finAction === 'function') trActif.finAction(trId, Boolean(d.ok));
+    if (estShTerm) {
+      pre.classList.remove('en-cours');
+      pre.classList.toggle('err', !d.ok);
+      if (verbEl) verbEl.textContent = d.ok ? 'Exécuté' : 'Échec';
+      if (icoEl) icoEl.replaceChildren(icoSvg('play'));
+    }
     if (zone) {
       const txt = [d.stdout, d.stderr].filter(Boolean).join('\n') || (d.ok ? '(sortie vide — code 0)' : '(échec)');
       zone.textContent = couperTeteQueue(txt, 4000);
@@ -4660,9 +4733,15 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
     }
     if (statutEl) {
       const ms = d.duree_ms != null ? (d.duree_ms < 1000 ? d.duree_ms + ' ms' : (d.duree_ms / 1000).toFixed(1) + ' s') : '';
-      statutEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
-      if (ms) statutEl.appendChild(document.createTextNode(' ' + ms));
-      statutEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
+      if (estShTerm) {
+        const codeTxt = d.code != null ? 'code ' + d.code : (d.ok ? 'code 0' : 'err');
+        statutEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'), document.createTextNode(' ' + codeTxt + (ms ? ' · ' + ms : '')));
+        statutEl.className = 'outil-statut sh-term__badge ' + (d.ok ? 'ok' : 'err');
+      } else {
+        statutEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
+        if (ms) statutEl.appendChild(document.createTextNode(' ' + ms));
+        statutEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
+      }
     }
     try { if (codeEl) ajouterTraceActivite(codeEl, d); } catch (_) {}
     try { memoriserTraceActivite(commande, d, convoId); } catch (_) {}
@@ -5302,6 +5381,7 @@ function autoFileBlocs(bulleEl, opts) {
         }
         if (sb && sb.vfs) {
           const vp = sb.vfs.patch(demande, spec.recherche, spec.remplacement, spec.tous);
+        if (vp && vp.ok) rafraichirArbreFichiersSiOuvert();
           if (vp && vp.ok) {
             okPatch = true;
             contenuFinal = vp.contenu;
@@ -5329,7 +5409,7 @@ function autoFileBlocs(bulleEl, opts) {
       }
 
       const contenu = carte._contenuComplet != null ? carte._contenuComplet : '';
-      if (sb && sb.vfs) sb.vfs.write(demande, contenu);
+      if (sb && sb.vfs) { sb.vfs.write(demande, contenu); rafraichirArbreFichiersSiOuvert(); }
       const lint = sb ? sb.verifierSyntaxe(demande, contenu) : { ok: true, erreurs: [] };
 
       if (vfsSeul) {
@@ -8107,6 +8187,7 @@ function ajusterSaisie() {
   /* v20260926l : le miroir suit le scroll du champ (au-delà de 424 px le
      champ défile sous un miroir figé — caret détaché du texte). */
   if (saisieMirrorEl) saisieMirrorEl.scrollTop = saisieEl.scrollTop;
+  if (typeof majLayoutComposeur === 'function') majLayoutComposeur();
 }
 /* v1.2 (anti-bâclage, item 17) : 8000 = borne `question` du sidecar (au-delà,
    la passerelle garde la queue). */
@@ -8207,6 +8288,7 @@ saisieEl.addEventListener('keydown', (e) => {
     if (indexSaisie > 0) {
       indexSaisie--;
       saisieEl.value = saisies[indexSaisie];
+      ajusterSaisie();
       saisieEl.setSelectionRange(saisieEl.value.length, saisieEl.value.length);
     }
   } else if (e.key === 'ArrowDown') {
@@ -8219,6 +8301,7 @@ saisieEl.addEventListener('keydown', (e) => {
     } else {
       saisieEl.value = saisies[indexSaisie];
     }
+    ajusterSaisie();
     saisieEl.setSelectionRange(saisieEl.value.length, saisieEl.value.length);
   }
 });
@@ -8405,6 +8488,11 @@ function construireFileTree(fichiers, onSelect) {
   return tree;
 }
 
+function rafraichirArbreFichiersSiOuvert() {
+  try {
+    if (panneauFichiersEl && !panneauFichiersEl.hidden) rendrePanneauFichiers();
+  } catch (_) {}
+}
 function rendrePanneauFichiers() {
   if (!panneauFichiersEl) return;
   panneauFichiersEl.textContent = '';
