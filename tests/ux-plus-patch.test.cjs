@@ -91,7 +91,27 @@ async function testerLocalAgentPatchEtReadOnly() {
       body: JSON.stringify({ chemin: 'demo.txt', recherche: 'INEXISTANT', remplacement: 'x' }),
     });
     assert.strictEqual(r409.status, 409, 'motif absent doit renvoyer 409');
-    console.log('  OK  local-agent /patch (428 + diff -> 200 + 409)');
+
+    // Batch lecture : 2 opérations en 1 aller-retour (read + list) + 1 chemin bloqué (403)
+    const rBatch = await fetch('http://127.0.0.1:3020/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-athena-token': token },
+      body: JSON.stringify({
+        requetes: [
+          { action: 'read', chemin: 'demo.txt' },
+          { action: 'list', chemin: '.' },
+          { action: 'read', chemin: 'C:\\Windows\\win.ini' },
+        ],
+      }),
+    });
+    assert.strictEqual(rBatch.status, 200, '/batch doit renvoyer 200');
+    const jBatch = await rBatch.json();
+    assert.strictEqual(jBatch.count, 3);
+    assert.strictEqual(jBatch.resultats[0].ok, true);
+    assert.ok(jBatch.resultats[0].texte.includes('valeur = 42'));
+    assert.strictEqual(jBatch.resultats[1].ok, true);
+    assert.strictEqual(jBatch.resultats[2].status, 403, '/batch doit bloquer les zones système');
+    console.log('  OK  local-agent /patch (428 + diff -> 200 + 409) et /batch');
   } finally {
     await arreterAgent(pConfirm);
   }
@@ -130,6 +150,7 @@ function testerUxPlusJsdom() {
 
   assert.ok(dom.window.AthenaUX, 'window.AthenaUX exposé');
   assert.ok(dom.window.AthenaRuns, 'window.AthenaRuns exposé');
+  assert.ok(dom.window.document.getElementById('btn-palette-pill'), 'pilule Ctrl+K montée dans #chat-tete');
 
   // Ctrl+K ouvre la palette et liste "Discussion Alpha" + "Ouvrir le journal"
   dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
@@ -138,9 +159,13 @@ function testerUxPlusJsdom() {
   assert.ok(pal.textContent.includes('Discussion Alpha'), 'palette liste les discussions');
   assert.ok(pal.textContent.includes('Ouvrir le journal'), 'palette répare l’accès au journal');
 
-  // Ouvrir le journal
+  // Escape ferme la palette, puis ouvre et ferme le journal via Escape unifié
+  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.strictEqual(pal.hidden, true, 'Escape doit fermer la palette');
   dom.window.AthenaUX.ouvrirHudJournal();
   assert.strictEqual(dom.window.document.getElementById('hud-journal').hidden, false);
+  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.strictEqual(dom.window.document.getElementById('hud-journal').hidden, true, 'Escape unifié doit fermer #hud-journal');
 
   // rendreDiff est sans XSS
   const diffEl = dom.window.AthenaUX.rendreDiff('--- a/x\n+++ b/x\n- <img src=x onerror=alert(1)>\n+ safe', 'patch');

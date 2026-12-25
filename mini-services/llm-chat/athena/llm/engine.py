@@ -21,11 +21,37 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
 from contextvars import ContextVar
 from typing import Any
+
+try:
+    import httpx as _httpx
+except Exception:
+    _httpx = None
+
+_URLOPEN_NATIF = urllib.request.urlopen
+_HTTPX_LOCK = threading.Lock()
+_HTTPX_CLIENT: Any = None
+
+
+def _client_keepalive() -> Any:
+    """Client HTTP keep-alive persistant (httpx) — court-circuité si un test
+    monkeypatche urllib.request.urlopen pour conserver 100 % de compatibilité."""
+    global _HTTPX_CLIENT
+    if _httpx is None or urllib.request.urlopen is not _URLOPEN_NATIF:
+        return None
+    if _HTTPX_CLIENT is None:
+        with _HTTPX_LOCK:
+            if _HTTPX_CLIENT is None:
+                _HTTPX_CLIENT = _httpx.Client(
+                    limits=_httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                    timeout=_httpx.Timeout(60.0, connect=5.0),
+                )
+    return _HTTPX_CLIENT
 
 # v1.3 — mode "sec" déterministe : quand ce ContextVar est True (positionné par
 # l'executor pendant l'exécution d'un outil en mode sec), AUCUN chemin ne doit
@@ -84,13 +110,20 @@ class MoteurLLM:
         ok = False
         llm_dispo = False
         try:
-            req_sante = urllib.request.Request(f"{self.base}/sante", headers=self._entetes())
-            with urllib.request.urlopen(req_sante, timeout=3) as r:
-                data = json.loads(r.read().decode())
-                ok = (r.status == 200)
-                # v20260926d (kimi) : champ absent = on ne sait pas — défaut
-                # False (avant : True via `ok`, un /sante 200 menteur).
+            client = _client_keepalive()
+            if client is not None:
+                r_hx = client.get(f"{self.base}/sante", headers=self._entetes(), timeout=3.0)
+                data = r_hx.json() if r_hx.status_code == 200 else {}
+                ok = (r_hx.status_code == 200)
                 llm_dispo = bool(data.get("llm_disponible", False))
+            else:
+                req_sante = urllib.request.Request(f"{self.base}/sante", headers=self._entetes())
+                with urllib.request.urlopen(req_sante, timeout=3) as r:
+                    data = json.loads(r.read().decode())
+                    ok = (r.status == 200)
+                    # v20260926d (kimi) : champ absent = on ne sait pas — défaut
+                    # False (avant : True via `ok`, un /sante 200 menteur).
+                    llm_dispo = bool(data.get("llm_disponible", False))
         except Exception:
             ok = False
         self._sante = ok
@@ -167,8 +200,29 @@ class MoteurLLM:
             req = urllib.request.Request(f"{self.base}/complete", data=corps,
                                          headers=self._entetes(), method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=timeout_effort) as r:
-                    data = json.loads(r.read().decode())
+                client = _client_keepalive()
+                if client is not None:
+                    r_hx = client.post(f"{self.base}/complete", content=corps,
+                                       headers=self._entetes(), timeout=timeout_effort)
+                    if r_hx.status_code >= 400:
+                        try:
+                            corps_erreur = r_hx.json()
+                        except Exception:
+                            corps_erreur = {}
+                        code = str(corps_erreur.get("code") or "UPSTREAM_ERREUR")
+                        brut = f"HTTP {r_hx.status_code} depuis le pont ({code})"
+                        dernier = {"erreur": LIBELLE_INDISPONIBLE, "code": code,
+                                   "detail_interne": brut,
+                                   "duree_ms": int((time.time() - debut) * 1000)}
+                        if code in ("RATE_LIMITED", "CIRCUIT_OUVERT", "QUEUE_SATUREE", "JETON_REQUIS", "ORIGINE_REFUSEE"):
+                            break
+                        if 400 <= r_hx.status_code < 500 and r_hx.status_code not in (408, 429):
+                            break
+                        continue
+                    data = r_hx.json()
+                else:
+                    with urllib.request.urlopen(req, timeout=timeout_effort) as r:
+                        data = json.loads(r.read().decode())
                 data["duree_ms"] = data.get("duree_ms") or int((time.time() - debut) * 1000)
                 if on_token is not None and data.get("texte"):
                     try:

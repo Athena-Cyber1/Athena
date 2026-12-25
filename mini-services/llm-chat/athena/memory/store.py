@@ -77,6 +77,12 @@ def _ouvrir_connexion() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    conn.execute("PRAGMA cache_size=-16000")
+    try:
+        conn.execute("PRAGMA mmap_size=268435456")
+    except sqlite3.OperationalError:
+        pass
     _CONNEXIONS.append(conn)
     return conn
 
@@ -118,6 +124,32 @@ def _initialiser(conn: sqlite3.Connection) -> None:
         "DELETE FROM erreurs WHERE id NOT IN "
         "(SELECT MAX(id) FROM erreurs GROUP BY question, source)"
     )
+    # v20261225 (perf) : index plein texte FTS5 sur chunks + triggers auto-sync.
+    try:
+        conn.execute(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5("
+            "texte, content='chunks', content_rowid='id', tokenize='unicode61')"
+        )
+        conn.execute(
+            "CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN "
+            "INSERT INTO chunks_fts(rowid, texte) VALUES (new.id, new.texte); END;"
+        )
+        conn.execute(
+            "CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN "
+            "INSERT INTO chunks_fts(chunks_fts, rowid, texte) VALUES ('delete', old.id, old.texte); END;"
+        )
+        conn.execute(
+            "CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN "
+            "INSERT INTO chunks_fts(chunks_fts, rowid, texte) VALUES ('delete', old.id, old.texte); "
+            "INSERT INTO chunks_fts(rowid, texte) VALUES (new.id, new.texte); END;"
+        )
+        nb_c = conn.execute("SELECT COUNT(*) c FROM chunks").fetchone()["c"]
+        if nb_c > 0:
+            nb_f = conn.execute("SELECT COUNT(*) c FROM chunks_fts").fetchone()["c"]
+            if nb_f != nb_c:
+                conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+    except sqlite3.OperationalError:
+        pass  # SQLite compilé sans FTS5 : repli transparent sur BM25 Python
     conn.commit()
 
 
@@ -460,8 +492,9 @@ def _tok(s: str) -> list[str]:
     return re.findall(r"[a-zA-Z_àâäéèêëîïôöùûüç][\wàâäéèêëîïôöùûüç]*", s.lower())
 
 
-def _bm25(requete: str, docs: list[tuple[int, str]], k1: float = 1.2, b: float = 0.75) -> list[tuple[float, int]]:
-    n = len(docs) or 1
+def _bm25(requete: str, docs: list[tuple[int, str]], k1: float = 1.2, b: float = 0.75,
+          n_total: int | None = None) -> list[tuple[float, int]]:
+    n = max(len(docs) or 1, n_total or 0)
     freqs, longueurs = [], []
     for _, texte in docs:
         tks = _tok(texte)
@@ -561,21 +594,48 @@ def chercher_fichiers(requete: str, limite: int = 6) -> list[dict[str, Any]]:
                 resultats.setdefault(f["file_id"], {"file_id": f["file_id"], "nom": f["nom"],
                                                     "rangée": "nom_fichier", "score": 80})
 
-        # 3) chunks : fixtures EXCLUES dans le SQL, ordre déterministe + borne
-        if fixtures:
-            placeholders = ",".join("?" * len(fixtures))
-            rows_docs = conn.execute(
-                f"SELECT id, texte FROM chunks WHERE file_id NOT IN ({placeholders}) "
-                "ORDER BY id ASC LIMIT ?",
-                (*sorted(fixtures), _RAG_LIMITE_CHUNKS)).fetchall()
-        else:
-            rows_docs = conn.execute(
-                "SELECT id, texte FROM chunks ORDER BY id ASC LIMIT ?",
-                (_RAG_LIMITE_CHUNKS,)).fetchall()
+        # 3) chunks : pré-filtre FTS5 rapide si disponible, sinon scan borné BM25
+        rows_docs = []
+        fts_utilise = False
+        termes_fts = [t for t in _tok(req) if t not in _MOTS_VIDES and len(t) >= 3][:8]
+        if termes_fts:
+            try:
+                match_expr = " OR ".join(f'"{t}"' for t in termes_fts)
+                if fixtures:
+                    placeholders = ",".join("?" * len(fixtures))
+                    rows_docs = conn.execute(
+                        f"SELECT c.id, c.texte FROM chunks_fts f "
+                        f"JOIN chunks c ON c.id = f.rowid "
+                        f"WHERE chunks_fts MATCH ? AND c.file_id NOT IN ({placeholders}) "
+                        f"ORDER BY bm25(chunks_fts) ASC LIMIT ?",
+                        (match_expr, *sorted(fixtures), 250)).fetchall()
+                else:
+                    rows_docs = conn.execute(
+                        "SELECT c.id, c.texte FROM chunks_fts f "
+                        "JOIN chunks c ON c.id = f.rowid "
+                        "WHERE chunks_fts MATCH ? "
+                        "ORDER BY bm25(chunks_fts) ASC LIMIT ?",
+                        (match_expr, 250)).fetchall()
+                fts_utilise = bool(rows_docs)
+            except sqlite3.OperationalError:
+                rows_docs = []
+        if not rows_docs:
+            if fixtures:
+                placeholders = ",".join("?" * len(fixtures))
+                rows_docs = conn.execute(
+                    f"SELECT id, texte FROM chunks WHERE file_id NOT IN ({placeholders}) "
+                    "ORDER BY id ASC LIMIT ?",
+                    (*sorted(fixtures), _RAG_LIMITE_CHUNKS)).fetchall()
+            else:
+                rows_docs = conn.execute(
+                    "SELECT id, texte FROM chunks ORDER BY id ASC LIMIT ?",
+                    (_RAG_LIMITE_CHUNKS,)).fetchall()
         docs = [(r["id"], r["texte"]) for r in rows_docs]
         if docs:
-            bm = _bm25(req, docs)
-            rank = {cid: sc for sc, cid in bm[: limite * 3] if sc > 2.0}
+            n_corpus = conn.execute("SELECT COUNT(*) c FROM chunks").fetchone()["c"] if fts_utilise else len(docs)
+            bm = _bm25(req, docs, n_total=max(n_corpus, 10) if fts_utilise else None)
+            seuil = 1.0 if fts_utilise else 2.0
+            rank = {cid: sc for sc, cid in bm[: limite * 3] if sc > seuil}
             ids = list(rank.keys())[:30]
             rows = conn.execute(
                 f"SELECT id, file_id, idx, texte, symboles FROM chunks WHERE id IN ({','.join('?' * len(ids))})",

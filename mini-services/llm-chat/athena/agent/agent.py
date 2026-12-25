@@ -85,7 +85,7 @@ def _resume_observations(state: AgentState) -> str:
                 texte = str(res.get("texte", res.get("nom", ""))).replace("\n", " ")[:220]
                 lignes.append(f"- [document mémoire «{res.get('nom', '?')}»] {texte}")
             continue
-        lignes.append(f"- [{obs.outil}] {str(obs.resultat)[:400]}")
+        lignes.append(f"- [{obs.outil}] {observer.compresser_observation(str(obs.resultat), max_chars=600)}")
     for f in state.faits[:4]:
         if f.get("source") == "table_faits_stables":
             # v10.9 (N2) — les faits canoniques de la table stable sont une

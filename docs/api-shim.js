@@ -3452,6 +3452,10 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
       if (method === 'POST') return gererPatch(body, signal);
       return json({ erreur: 'méthode' }, 405);
     }
+    if (path === '/api/batch') {
+      if (method === 'POST') return agentLocalLecture('/batch', { method: 'POST', body: body }, signal);
+      return json({ erreur: 'méthode' }, 405);
+    }
     if (path === '/api/health') {
       if (method === 'GET') {
         return json({

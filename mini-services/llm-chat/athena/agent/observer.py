@@ -7,6 +7,42 @@ from ..agent.state import AgentState, Claim, Observation
 from ..llm.engine import MODE_SEC, MOTEUR
 
 
+def compresser_observation(texte: str, max_chars: int = 2400) -> str:
+    """Compresseur déterministe d'observations d'outils (perf tokens) :
+    dédoublonne les lignes consécutives identiques, tasse les lignes vides
+    répétées et conserve tête + queue si le texte dépasse max_chars."""
+    if not texte:
+        return ""
+    lignes = str(texte).splitlines()
+    out: list[str] = []
+    prec: str | None = None
+    rep = 0
+    vides = 0
+    for l in lignes:
+        if not l.strip():
+            vides += 1
+            if vides > 1:
+                continue
+        else:
+            vides = 0
+        if l == prec:
+            rep += 1
+            continue
+        if rep > 0:
+            out.append(f"... (x{rep + 1} lignes identiques)")
+            rep = 0
+        out.append(l)
+        prec = l
+    if rep > 0:
+        out.append(f"... (x{rep + 1} lignes identiques)")
+    joint = "\n".join(out)
+    if len(joint) <= max_chars:
+        return joint
+    tete = int(max_chars * 0.65)
+    queue = max_chars - tete - 40
+    return joint[:tete] + f"\n... [{len(joint) - tete - max(0, queue)} car. omis] ...\n" + (joint[-queue:] if queue > 0 else "")
+
+
 def observer(obs: Observation, state: AgentState) -> None:
     """Observation → claims : l'outil d'autorité crée des claims VERIFIED ; le LLM jamais."""
     if obs.outil in ("solveur_math", "simulateur_code", "verificateur_grammaire", "analyseur_devinette",

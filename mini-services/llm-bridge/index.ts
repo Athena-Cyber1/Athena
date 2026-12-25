@@ -198,9 +198,14 @@ function sauverCassette(cle: string, entree: EntreeCassette): void {
   }
 }
 
-// ---- Télémétrie EWMA & routage dynamique par intention ----------------------
+// ---- Télémétrie EWMA, hedged requests & routage dynamique par intention -----
 type RouteIntention = 'fast' | 'reasoning' | 'code' | 'vision';
 const ROUTES_INTENTION = new Set<RouteIntention>(['fast', 'reasoning', 'code', 'vision']);
+const HEDGE_DELAI_MS = (() => {
+  const n = Number(Bun.env.ATHENA_BRIDGE_HEDGE_MS);
+  return Number.isFinite(n) && n >= 200 ? Math.min(n, 15_000) : 2_500;
+})();
+const hedgeStats = { lances: 0, gagnes: 0 };
 const ewmaParProvider = new Map<string, { latence_ms: number; n: number; succes: number; echecs: number }>();
 function noterLatence(providerId: string, dureeMs: number, ok: boolean): void {
   const prev = ewmaParProvider.get(providerId) ?? { latence_ms: dureeMs, n: 0, succes: 0, echecs: 0 };
@@ -1446,6 +1451,7 @@ type ParamsCompletion = {
   effort: string | null;
   noCache: boolean;
   route?: RouteIntention | null;
+  hedge?: boolean;
   tools?: unknown[];
   tool_choice?: unknown;
 };
@@ -1831,14 +1837,50 @@ async function executerCompletion(params: ParamsCompletion): Promise<
   const modeleEffectif = (params.modeleChoisi && params.modeleChoisi !== "auto")
     ? params.modeleChoisi
     : resoudreModeleParIntention(params.route ?? null);
+  const activerHedge = (params.hedge === true || params.route === "fast") && !params.tools;
   if (modeleEffectif && modeleEffectif !== "auto") {
     const t0 = performance.now();
-    const direct = await modeleDirect(modeleEffectif, params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
-    if (direct.ok) {
-      noterLatence(direct.provider, Math.round(performance.now() - t0), true);
-      return { ok: true, texte: direct.texte, provider: direct.provider, model: modeleEffectif, fin: direct.fin, repli: false, duree_ms: Date.now() - depart, ...(direct.tool_calls ? { tool_calls: direct.tool_calls } : {}) };
+    if (activerHedge) {
+      const pPrimaire = modeleDirect(modeleEffectif, params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
+      const hedge = await new Promise<
+        | { gagnant: 'primaire'; r: ResultatDirect }
+        | { gagnant: 'secondaire'; r: Resultat }
+      >((resolve) => {
+        let fini = false;
+        const timer = setTimeout(() => {
+          if (fini) return;
+          hedgeStats.lances += 1;
+          void cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance).then((rSec) => {
+            if (!fini && rSec.ok) {
+              fini = true;
+              hedgeStats.gagnes += 1;
+              resolve({ gagnant: 'secondaire', r: rSec });
+            }
+          });
+        }, HEDGE_DELAI_MS);
+        void pPrimaire.then((rPrim) => {
+          clearTimeout(timer);
+          if (!fini) {
+            fini = true;
+            resolve({ gagnant: 'primaire', r: rPrim });
+          }
+        });
+      });
+      if (hedge.gagnant === 'secondaire' && hedge.r.ok) {
+        return { ok: true, texte: hedge.r.texte, provider: hedge.r.provider, model: hedge.r.model, fin: hedge.r.fin, repli: true, duree_ms: Date.now() - depart };
+      }
+      if (hedge.gagnant === 'primaire' && hedge.r.ok) {
+        noterLatence(hedge.r.provider, Math.round(performance.now() - t0), true);
+        return { ok: true, texte: hedge.r.texte, provider: hedge.r.provider, model: modeleEffectif, fin: hedge.r.fin, repli: false, duree_ms: Date.now() - depart, ...(hedge.r.tool_calls ? { tool_calls: hedge.r.tool_calls } : {}) };
+      }
+    } else {
+      const direct = await modeleDirect(modeleEffectif, params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
+      if (direct.ok) {
+        noterLatence(direct.provider, Math.round(performance.now() - t0), true);
+        return { ok: true, texte: direct.texte, provider: direct.provider, model: modeleEffectif, fin: direct.fin, repli: false, duree_ms: Date.now() - depart, ...(direct.tool_calls ? { tool_calls: direct.tool_calls } : {}) };
+      }
     }
-    console.error(`[llm-bridge] /complete modèle choisi indisponible → cascade (${direct.code})`);
+    console.error(`[llm-bridge] /complete modèle choisi indisponible → cascade`);
     const r = await cascadeComplete(params.msgs, params.temperature, params.max_tokens, params.effort, echeance, params.tools, params.tool_choice);
     if (r.ok) return { ok: true, texte: r.texte, provider: r.provider, model: r.model, fin: r.fin, repli: true, duree_ms: r.duree_ms, ...(r.tool_calls ? { tool_calls: r.tool_calls } : {}) };
     return { ok: false, code: r.code, detail: r.detail };
@@ -1958,6 +2000,7 @@ const serveur = Bun.serve({
           service: 'llm-bridge',
           version: VERSION,
           cassette: { mode: CASSETTE_MODE || 'off', entrees: cassetteData.size },
+          hedge: { delai_ms: HEDGE_DELAI_MS, ...hedgeStats },
           cache: { entrees: cache.size, taille_max: CACHE_TAILLE, hit_ratio: cacheHitRatio },
           ewma: Object.fromEntries(
             Array.from(ewmaParProvider.entries()).map(([id, m]) => [
@@ -2036,10 +2079,11 @@ const serveur = Bun.serve({
             : null;
         const tools = Array.isArray(corps.tools) ? corps.tools.slice(0, 32) : undefined;
         const tool_choice = corps.tool_choice;
+        const hedge = corps.hedge === true;
         compteurs.dernier_effort = effort && effort.length ? effort : compteurs.dernier_effort;
         compteurs.dernier_effort_appel = effort ?? '';
         const msgs = corps.messages as Message[];
-        const params: ParamsCompletion = { msgs, temperature, max_tokens, modeleChoisi, effort, noCache, route, tools, tool_choice };
+        const params: ParamsCompletion = { msgs, temperature, max_tokens, modeleChoisi, effort, noCache, route, hedge, tools, tool_choice };
 
         const cleModele = modeleChoisi && modeleChoisi !== 'auto' ? modeleChoisi : (route ? `route:${route}` : 'auto');
         const cle = cleCache(cleModele, msgs, temperature, max_tokens, effort ?? '');

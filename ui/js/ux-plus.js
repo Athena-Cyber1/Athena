@@ -161,12 +161,23 @@
     return { ok: r.ok, status: r.status, data: data };
   }
 
+  async function batchLecture(requetes) {
+    var r = await fetch('/api/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requetes: Array.isArray(requetes) ? requetes : [] }),
+    });
+    var data = await r.json().catch(function () { return {}; });
+    return { ok: r.ok, status: r.status, data: data };
+  }
+
   window.AthenaRuns = {
     demarrerRun: demarrerRun,
     reprendreRun: reprendreRun,
     annulerRun: annulerRun,
     approuverRun: approuverRun,
     appliquerPatch: appliquerPatch,
+    batchLecture: batchLecture,
     lireRunActif: lireRunActif,
   };
 
@@ -603,12 +614,42 @@
     } catch (_) {}
   }
 
-  /* ---- 7. Raccourci global Ctrl+K / Cmd+K -------------------------------- */
+  /* ---- 7. Pilule Ctrl+K visible + Raccourci global Ctrl+K & Escape ------ */
+  function monterPilulePalette() {
+    var tete = document.getElementById('chat-tete') || document.querySelector('.chat-tete');
+    if (!tete || document.getElementById('btn-palette-pill')) return;
+    var btn = el('button', 'btn-palette-pill');
+    btn.id = 'btn-palette-pill';
+    btn.type = 'button';
+    btn.setAttribute('aria-label', 'Ouvrir la palette de commandes (Ctrl+K)');
+    btn.title = 'Palette de commandes (Ctrl+K)';
+    btn.appendChild(el('span', '', 'Commandes'));
+    btn.appendChild(el('kbd', '', 'Ctrl+K'));
+    btn.addEventListener('click', function () { ouvrirPalette(); });
+    tete.appendChild(btn);
+  }
+
+  function fermerPanneauActif() {
+    if (paletteEl && !paletteEl.hidden) { fermerPalette(); return true; }
+    var ids = ['hud-journal', 'hud-fichier', 'hud-navigateur', 'interpreteur'];
+    for (var i = 0; i < ids.length; i++) {
+      var p = document.getElementById(ids[i]);
+      if (p && !p.hidden && (p.classList.contains('ouvert') || p.style.display !== 'none')) {
+        p.hidden = true;
+        p.classList.remove('ouvert');
+        return true;
+      }
+    }
+    return false;
+  }
+
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'k') {
       e.preventDefault();
       if (paletteEl && !paletteEl.hidden) fermerPalette();
       else ouvrirPalette();
+    } else if (e.key === 'Escape') {
+      fermerPanneauActif();
     }
   });
 
@@ -616,17 +657,25 @@
     ouvrirPalette: ouvrirPalette,
     fermerPalette: fermerPalette,
     ouvrirHudJournal: ouvrirHudJournal,
+    fermerPanneauActif: fermerPanneauActif,
     rendreDiff: rendreDiff,
     actualiserSanteStack: actualiserSanteStack,
   };
 
+  var initFait = false;
   function init() {
+    if (initFait) return;
+    initFait = true;
+    monterPilulePalette();
     brancherComposeur();
     brancherFil();
     actualiserSanteStack(false);
     verifierRunEnCours();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  if (document.readyState !== 'loading' || document.getElementById('chat-tete') || document.getElementById('msgs')) {
+    init();
+  } else {
+    document.addEventListener('DOMContentLoaded', init);
+  }
 })();

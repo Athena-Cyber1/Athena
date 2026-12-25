@@ -2888,6 +2888,86 @@ const serveur = http.createServer(async (req, res) => {
        de /exec — résultats BORNÉS, déterministes et sûrs : le modèle lit du
        code sans shell (pas d'accident, pas d'interprétation de ligne de
        commande). Lecture seule : aucun `confirme` exigé. */
+    /* ==== v1.4.1 : POST /batch — lot de lectures parallèles (≤16 read/list) ==== */
+    if (req.method === 'POST' && chemin === '/batch') {
+      const t0B = Date.now();
+      let brutB;
+      try { brutB = await lireCorps(req, 64 * 1024); }
+      catch (eB) {
+        json(res, (eB && eB.code) || 400, { erreur: (eB && eB.message) || 'corps illisible' }, origin, req);
+        return;
+      }
+      let corpsB = {};
+      try { corpsB = JSON.parse(brutB || '{}'); } catch (_) {}
+      const items = Array.isArray(corpsB.requetes) ? corpsB.requetes : null;
+      if (!items || items.length === 0 || items.length > 16) {
+        json(res, 400, { erreur: 'requetes doit être un tableau de 1 à 16 opérations (read|list)' }, origin, req);
+        return;
+      }
+      const resultats = items.map((op) => {
+        const action = String((op && op.action) || '').trim().toLowerCase();
+        const brutL = String((op && (op.chemin || op.path)) || '').trim();
+        if (!['read', 'list'].includes(action) || !brutL || brutL.length > 500 || brutL.includes('\0')) {
+          return { ok: false, status: 400, erreur: 'action (read|list) et chemin valide requis' };
+        }
+        const absL = path.resolve(process.cwd(), brutL);
+        const reelL = cheminReel(absL) || cheminReelApprox(absL);
+        if (DENY_WRITE.some((re) => re.test(absL) || re.test(reelL))) {
+          return { ok: false, status: 403, erreur: 'lecture bloquee : dossier systeme', chemin: absL };
+        }
+        if (!dansAllowDir(absL) || !dansAllowDir(reelL)) {
+          return { ok: false, status: 403, erreur: 'hors zone autorisee (--allow)', chemin: absL };
+        }
+        if (lectureBloquee(absL) || lectureBloquee(reelL)) {
+          return { ok: false, status: 403, erreur: 'lecture bloquee : fichier sensible', chemin: absL };
+        }
+        try {
+          if (action === 'list') {
+            if (!estDossier(absL)) return { ok: false, status: 400, erreur: 'pas un dossier', chemin: absL };
+            const noms = fs.readdirSync(absL).slice(0, 200);
+            const entrees = [];
+            for (const nom of noms) {
+              const p = path.join(absL, nom);
+              let reelP = null;
+              try { reelP = fs.realpathSync(p); } catch (_) {}
+              if (lectureBloquee(p) || (reelP && (lectureBloquee(reelP) || DENY_WRITE.some((re) => re.test(reelP))))) continue;
+              try {
+                const st = fs.lstatSync(p);
+                entrees.push({ nom, type: st.isDirectory() ? 'd' : 'f', taille: st.isFile() ? st.size : null });
+              } catch (_) {}
+            }
+            return { ok: true, status: 200, action: 'list', chemin: absL, entrees };
+          }
+          if (!estFichier(absL)) return { ok: false, status: 400, erreur: 'pas un fichier', chemin: absL };
+          const stR = fs.statSync(absL);
+          if (stR.size > 4 * 1024 * 1024) return { ok: false, status: 413, erreur: 'fichier trop volumineux (>4 Mo)', chemin: absL };
+          const octetsR = fs.readFileSync(absL);
+          if (octetsR.includes(0)) return { ok: false, status: 415, erreur: 'fichier binaire', chemin: absL };
+          const lignesR = octetsR.toString('utf8').split('\n');
+          const debutR = Math.max(1, parseInt(op.debut, 10) || 1);
+          const finR = debutR - 1 + Math.max(1, parseInt(op.fin, 10) || 200);
+          const maxR = Math.min(32000, Math.max(500, parseInt(op.max, 10) || 12000));
+          const fenetreR = lignesR.slice(debutR - 1, finR).join('\n');
+          const tronqueR = fenetreR.length > maxR;
+          return {
+            ok: true,
+            status: 200,
+            action: 'read',
+            chemin: absL,
+            lignes_total: lignesR.length,
+            debut: debutR,
+            fin: Math.min(finR, lignesR.length),
+            texte: tronqueR ? fenetreR.slice(0, maxR) : fenetreR,
+            tronque: tronqueR,
+          };
+        } catch (eOp) {
+          return { ok: false, status: 500, erreur: String((eOp && eOp.message) || eOp).slice(0, 120) };
+        }
+      });
+      json(res, 200, { ok: true, count: resultats.length, duree_ms: Date.now() - t0B, resultats }, origin, req);
+      return;
+    }
+
     if (req.method === 'GET' && (chemin === '/read' || chemin === '/list')) {
       const brutL = String(url.searchParams.get('chemin') || url.searchParams.get('path') || '').trim();
       if (!brutL || brutL.length > 500 || brutL.includes('\0')) {
