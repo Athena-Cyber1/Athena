@@ -11,9 +11,46 @@ télémétrie.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 CHARS_PAR_JETON = 4
+_RE_FICHIERS = re.compile(r"\b[\w./\\-]+\.(?:py|ts|tsx|js|cjs|mjs|css|html|json|yaml|yml|md|sql)\b")
+
+
+def _construire_fiche_travail(retires: list[dict[str, Any]], max_chars: int = 1200) -> str:
+    """Working Memory Card : résume de façon déterministe les tours évincés
+    (objectif initial, fichiers/symboles mentionnés, erreurs croisées) sans
+    toucher au préfixe système (KV-cache friendly)."""
+    if not retires:
+        return ""
+    premier_user = next(
+        (str(m.get("content") or "").strip() for m in retires if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content") or "").strip()),
+        "",
+    )
+    fichiers: list[str] = []
+    erreurs: list[str] = []
+    for m in retires:
+        if not isinstance(m, dict):
+            continue
+        txt = str(m.get("content") or "")
+        for f in _RE_FICHIERS.findall(txt):
+            if f not in fichiers:
+                fichiers.append(f)
+        for ligne in txt.splitlines():
+            if any(k in ligne.lower() for k in ("erreur", "error", "echec", "échec", "traceback", "403", "409", "428")):
+                propre = ligne.strip()[:140]
+                if propre and propre not in erreurs:
+                    erreurs.append(propre)
+    lignes = ["[MEMOIRE_TRAVAIL — résumé des tours compacts]"]
+    if premier_user:
+        lignes.append(f"- Objectif initial : {premier_user[:240]}")
+    if fichiers:
+        lignes.append(f"- Fichiers évoqués : {', '.join(fichiers[:12])}")
+    if erreurs:
+        lignes.append(f"- Incidents/contraintes rencontrés : {' | '.join(erreurs[:4])}")
+    lignes.append(f"- Tours antérieurs compactés : {len(retires)}")
+    return "\n".join(lignes)[:max_chars]
 
 
 def estimer_tokens_texte(texte: str) -> int:
@@ -89,22 +126,39 @@ def appliquer_budget(
         reste -= 4 + estimer_tokens_texte(str(m.get("content") or ""))
 
     # Du plus récent au plus ancien : on garde la fin de la conversation.
+    # On réserve une marge dédiée pour la Working Memory Card dès que la
+    # compaction est nécessaire (plus de 2 messages non-système).
+    reserve_fiche = min(140, reste // 4) if len(autres) > 2 and reste >= 240 else 0
+    budget_tours = reste - reserve_fiche
     gardes: list[dict[str, Any]] = []
+    retires: list[dict[str, Any]] = []
     for m in reversed(autres):
-        if reste <= 8:
+        if budget_tours <= 8:
             info["messages_retires"] += 1
+            retires.append(m)
             continue
         contenu = str(m.get("content") or "") if isinstance(m, dict) else ""
-        max_chars = max(0, (reste - 4) * CHARS_PAR_JETON)
+        max_chars = max(0, (budget_tours - 4) * CHARS_PAR_JETON)
         if len(contenu) > max_chars:
             m2 = {**m, "content": _tronquer_milieu(contenu, max_chars)}
             info["messages_tronques"] += 1
         else:
             m2 = m
         gardes.append(m2)
-        reste -= 4 + estimer_tokens_texte(str(m2.get("content") or ""))
+        cout = 4 + estimer_tokens_texte(str(m2.get("content") or ""))
+        budget_tours -= cout
+        reste -= cout
     gardes.reverse()
-    resultat = systeme_garde + gardes
+    retires.reverse()
+
+    fiche_msg: list[dict[str, Any]] = []
+    if len(retires) >= 2 and reste >= 60:
+        fiche = _construire_fiche_travail(retires, max_chars=min(1200, (reste - 8) * CHARS_PAR_JETON))
+        if fiche:
+            fiche_msg = [{"role": "user", "content": fiche}]
+            info["fiche_travail"] = True
+
+    resultat = systeme_garde + fiche_msg + gardes
     apres = estimer_tokens_messages(resultat)
     info.update({
         "compresse": True,

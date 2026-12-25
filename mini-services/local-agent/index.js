@@ -2573,7 +2573,34 @@ const serveur = http.createServer(async (req, res) => {
       const parts = avant.split(recherche);
       const nbMatches = parts.length - 1;
       if (nbMatches === 0) {
-        json(res, 409, { erreur: 'motif recherche introuvable dans le fichier', chemin: abs, occurrences: 0 }, origin, req);
+        /* Error-as-Guidance : renvoie les 5 lignes les plus proches du motif
+           pour permettre au modèle de corriger son patch au tour suivant. */
+        const cibleLigne = (recherche.split(/\r?\n/).find((l) => l.trim().length > 0) || recherche).trim().toLowerCase();
+        const jetonsCible = new Set((cibleLigne.match(/[a-z0-9_]{2,}/g) || []));
+        const lignesAvant = avant.split(/\r?\n/);
+        const proches = [];
+        for (let i = 0; i < lignesAvant.length; i++) {
+          const l = lignesAvant[i];
+          const low = l.trim().toLowerCase();
+          if (!low) continue;
+          let sc = 0;
+          if (low.includes(cibleLigne) || cibleLigne.includes(low)) sc += 5;
+          if (jetonsCible.size > 0) {
+            const jL = new Set((low.match(/[a-z0-9_]{2,}/g) || []));
+            let comm = 0;
+            for (const t of jetonsCible) if (jL.has(t)) comm++;
+            sc += (comm / jetonsCible.size) * 4;
+          }
+          if (sc > 0.5) proches.push({ ligne: i + 1, texte: l.slice(0, 180), score: Number(sc.toFixed(2)) });
+        }
+        proches.sort((a, b) => b.score - a.score || a.ligne - b.ligne);
+        json(res, 409, {
+          erreur: 'motif recherche introuvable dans le fichier',
+          chemin: abs,
+          occurrences: 0,
+          lignes_proches: proches.slice(0, 5),
+          hint: proches.length ? 'Vérifiez l’indentation ou le texte exact parmi lignes_proches.' : 'Lisez le fichier avec /read avant de réessayer.',
+        }, origin, req);
         return;
       }
       if (nbMatches > 1 && !tous) {

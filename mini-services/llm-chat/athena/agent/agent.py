@@ -65,10 +65,28 @@ def _contexte_memoire(state: AgentState) -> None:
 
 
 def _resume_observations(state: AgentState) -> str:
-    """Résumé des observations : les OUTILS d'autorité d'abord (rendus lisibles,
-    ex. les résultats web nommés titre+url+extrait), puis la mémoire — qui
-    reste INDICATIVE (≠ vérité), puis FILE_DATA."""
-    lignes = []
+    """Résumé des observations (ordonnancement anti Lost-in-the-Middle) :
+    mémoire indicative & pièges passés (Negative Few-Shot) d'abord, puis
+    observations d'outils d'autorité et FILE_DATA EN FIN de bloc (au plus près
+    de la question utilisateur)."""
+    lignes_memoire: list[str] = []
+    lignes_autorite: list[str] = []
+    for f in state.faits[:4]:
+        if f.get("source") == "table_faits_stables":
+            # v10.9 (N2) — les faits canoniques de la table stable sont une autorité.
+            lignes_autorite.append(f"- [fait stable canonique ✓] {f['contenu'][:160]}")
+        else:
+            lignes_memoire.append(f"- [mémoire — INDICATIF, ≠ vérité{' ✓' if f.get('verifie') else ' (non vérifié)'}] {f['contenu'][:160]}")
+    # Negative Few-Shot : injection préventive d'erreurs passées similaires.
+    try:
+        pieges = memoire.chercher_erreurs_similaires(state.but, limite=2)
+    except Exception:
+        pieges = []
+    for p in pieges:
+        attendu = str(p.get("attendu") or "").strip()[:140]
+        err_t = str(p.get("type_erreur") or "erreur passée")[:80]
+        if attendu:
+            lignes_memoire.append(f"- [PIÈGE PASSÉ ({err_t}) — à éviter] attendu sur cas proche : {attendu}")
     for obs in state.observations:
         if not obs.succes:
             continue
@@ -78,21 +96,15 @@ def _resume_observations(state: AgentState) -> str:
                 url = str(res.get("url", ""))[:140]
                 extrait = str(res.get("extrait", "")).replace("\n", " ")[:180]
                 frais = res.get("frais", "")
-                lignes.append(f"- [web{' · ' + frais if frais else ''}] {titre} — {url} : {extrait}")
+                lignes_autorite.append(f"- [web{' · ' + frais if frais else ''}] {titre} — {url} : {extrait}")
             continue
         if obs.outil == "recherche_fichiers":
             for res in (obs.resultat.get("resultats") or [])[:3]:
                 texte = str(res.get("texte", res.get("nom", ""))).replace("\n", " ")[:220]
-                lignes.append(f"- [document mémoire «{res.get('nom', '?')}»] {texte}")
+                lignes_autorite.append(f"- [document mémoire «{res.get('nom', '?')}»] {texte}")
             continue
-        lignes.append(f"- [{obs.outil}] {observer.compresser_observation(str(obs.resultat), max_chars=600)}")
-    for f in state.faits[:4]:
-        if f.get("source") == "table_faits_stables":
-            # v10.9 (N2) — les faits canoniques de la table stable sont une
-            # autorité (pas une mémoire indicative) : étiquette dédiée.
-            lignes.append(f"- [fait stable canonique ✓] {f['contenu'][:160]}")
-        else:
-            lignes.append(f"- [mémoire — INDICATIF, ≠ vérité{' ✓' if f.get('verifie') else ' (non vérifié)'}] {f['contenu'][:160]}")
+        lignes_autorite.append(f"- [{obs.outil}] {observer.compresser_observation(str(obs.resultat), max_chars=600)}")
+    lignes = lignes_memoire + lignes_autorite
     bloc_fichiers = _bloc_file_data(state)
     if bloc_fichiers:
         lignes.append(bloc_fichiers)
@@ -522,8 +534,15 @@ def run_agent(question: str, historique: list[dict[str, str]] | None = None,
                 _trace(state, "progress", "final", "Réponse finalisée après vérification", {"statut": state.statut})
                 break
             if avis["action"] == "recompute" and state.replans < state.max_replans:
+                # Escalade qualité : un rejet du critic élève l'effort et la route
+                # vers un modèle spécialisé (code / reasoning) sur la replanification.
+                route_esc = "code" if state.type_tache == "CODE" else "reasoning"
+                setattr(state, "_escalade_route", route_esc)
+                if getattr(state, "effort", None) in (None, "low", "medium"):
+                    state.effort = "high"
                 _trace(state, "progress", "replanification",
-                       "Incohérence détectée → replanification ciblée", {"erreurs": avis["erreurs"][:2]})
+                       f"Incohérence détectée → replanification ciblée (escalade {route_esc})",
+                       {"erreurs": avis["erreurs"][:2], "escalade_route": route_esc})
                 planner.replanifier(state)
             else:
                 # v10.9 — le critic n'émet plus de refus : échec_honnete = cran

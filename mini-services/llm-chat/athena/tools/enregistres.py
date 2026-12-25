@@ -238,3 +238,97 @@ def navigateur(requete: str) -> dict[str, Any]:
     return {"statut": "ERREUR",
             "raison": f"agent local {st} : "
                       + str(corps.get("erreur") or corps.get("aide") or "")[:300]}
+
+
+def _extrait_autour(code: str, ligne: int, rayon: int = 3) -> str:
+    lignes = (code or "").splitlines()
+    if not lignes or ligne < 1:
+        return ""
+    debut = max(1, ligne - rayon)
+    fin = min(len(lignes), ligne + rayon)
+    return "\n".join(
+        f"{'>>' if i == ligne else '  '} {i:4d} | {lignes[i - 1]}"
+        for i in range(debut, fin + 1)
+    )
+
+
+@outil("verifier_code", "Oracle statique rapide (AST Python, JSON, syntaxe JS via node --check) : "
+       "valide la syntaxe sans exécuter et retourne la ligne fautive + contexte ±3 lignes.",
+       {"code": "str", "langue": "str"}, risque="faible", autorite=True)
+def verifier_code(code: str, langue: str = "python") -> dict[str, Any]:
+    import ast
+    import json as _json
+    import os as _os
+    import subprocess as _sp
+    import tempfile as _tf
+
+    lang = (langue or "python").strip().lower()
+    src = code or ""
+    if not src.strip():
+        return {"statut": "ERREUR", "erreurs": [{"ligne": 1, "message": "code vide"}], "extrait_fautif": ""}
+
+    if lang in ("py", "python"):
+        try:
+            ast.parse(src)
+            return {"statut": "VERIFIED", "langue": "python", "erreurs": [], "resultat": "syntaxe Python valide"}
+        except SyntaxError as e:
+            ln = int(e.lineno or 1)
+            return {
+                "statut": "ERREUR",
+                "langue": "python",
+                "erreurs": [{"ligne": ln, "col": e.offset, "message": str(e.msg)}],
+                "extrait_fautif": _extrait_autour(src, ln),
+                "raison": f"SyntaxError ligne {ln} : {e.msg}",
+            }
+
+    if lang == "json":
+        try:
+            _json.loads(src)
+            return {"statut": "VERIFIED", "langue": "json", "erreurs": [], "resultat": "JSON valide"}
+        except _json.JSONDecodeError as e:
+            ln = int(e.lineno or 1)
+            return {
+                "statut": "ERREUR",
+                "langue": "json",
+                "erreurs": [{"ligne": ln, "col": e.colno, "message": str(e.msg)}],
+                "extrait_fautif": _extrait_autour(src, ln),
+                "raison": f"JSONDecodeError ligne {ln} : {e.msg}",
+            }
+
+    if lang in ("js", "javascript", "cjs", "mjs"):
+        ext = ".mjs" if lang == "mjs" else ".cjs"
+        tmp_path = None
+        try:
+            with _tf.NamedTemporaryFile("w", suffix=ext, encoding="utf-8", delete=False) as tf:
+                tf.write(src)
+                tmp_path = tf.name
+            proc = _sp.run(["node", "--check", tmp_path], capture_output=True, text=True, timeout=5)
+            if proc.returncode == 0:
+                return {"statut": "VERIFIED", "langue": lang, "erreurs": [], "resultat": "syntaxe JS valide"}
+            err_txt = (proc.stderr or proc.stdout or "syntaxe JS invalide").strip()[:600]
+            return {"statut": "ERREUR", "langue": lang, "erreurs": [{"ligne": 1, "message": err_txt}], "raison": err_txt}
+        except FileNotFoundError:
+            return {"statut": "UNKNOWN", "langue": lang, "raison": "node indisponible pour --check"}
+        except Exception as e:
+            return {"statut": "ERREUR", "langue": lang, "raison": f"{type(e).__name__}: {e}"}
+        finally:
+            if tmp_path:
+                try:
+                    _os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+    return {"statut": "UNKNOWN", "langue": lang, "raison": f"oracle statique non supporté pour {lang}"}
+
+
+@outil("repo_map", "Génère une carte compacte des fichiers et symboles indexés (~800 tokens max) "
+       "pour localiser immédiatement classes et fonctions sans lire tout le dépôt.",
+       {"limite_fichiers": "int", "max_chars": "int"}, risque="faible", autorite=False)
+def repo_map(limite_fichiers: int = 40, max_chars: int = 3200) -> dict[str, Any]:
+    carte = memoire.generer_repo_map(limite_fichiers=limite_fichiers, max_chars=max_chars)
+    return {
+        "statut": "SUPPORTED",
+        "carte": carte,
+        "chars": len(carte),
+        "preuve": "index symboles SQLite (repo_map)",
+    }

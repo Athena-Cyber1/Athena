@@ -408,6 +408,12 @@ def sante() -> dict:
             "llm": MOTEUR.disponible(), "memoire": memoire.stat()}
 
 
+@app.get("/telemetrie/scorecard")
+def telemetrie_scorecard() -> dict:
+    """Scorecard de performance réelle par type de tâche (taux de succès, durée)."""
+    return memoire.scorecard_modeles()
+
+
 @app.get("/skills")
 def skills_liste() -> dict:
     """v10.10 — registre de skills (playbooks du planner) : lecture seule.

@@ -88,11 +88,15 @@ async function testerLocalAgentPatchEtReadOnly() {
     const r409 = await fetch('http://127.0.0.1:3020/patch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-athena-token': token },
-      body: JSON.stringify({ chemin: 'demo.txt', recherche: 'INEXISTANT', remplacement: 'x' }),
+      body: JSON.stringify({ chemin: 'demo.txt', recherche: 'valeur = 999', remplacement: 'x' }),
     });
     assert.strictEqual(r409.status, 409, 'motif absent doit renvoyer 409');
+    const j409 = await r409.json();
+    assert.ok(Array.isArray(j409.lignes_proches) && j409.lignes_proches.length >= 1, '409 /patch doit fournir lignes_proches (fuzzy hint)');
+    assert.ok(j409.lignes_proches[0].texte.includes('valeur = 42'), 'ligne la plus proche attendue');
 
     // Batch lecture : 2 opérations en 1 aller-retour (read + list) + 1 chemin bloqué (403)
+    const cheminBloque = process.platform === 'win32' ? 'C:\\Windows\\win.ini' : '/etc/passwd';
     const rBatch = await fetch('http://127.0.0.1:3020/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-athena-token': token },
@@ -100,7 +104,7 @@ async function testerLocalAgentPatchEtReadOnly() {
         requetes: [
           { action: 'read', chemin: 'demo.txt' },
           { action: 'list', chemin: '.' },
-          { action: 'read', chemin: 'C:\\Windows\\win.ini' },
+          { action: 'read', chemin: cheminBloque },
         ],
       }),
     });

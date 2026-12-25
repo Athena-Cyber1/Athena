@@ -58,5 +58,53 @@ def test_sqlite_fts5_index_et_recherche():
     try:
         res = memoire.chercher_fichiers("optimisation latence harness fts5", limite=5)
         assert any(r.get("file_id") == fid for r in res), f"FTS5/BM25 doit retrouver {fid}, obtenu: {res}"
+        carte = reg.executer("repo_map", {"limite_fichiers": 20, "max_chars": 2000})
+        assert carte["statut"] == "SUPPORTED"
+        assert "architecture_cache.py" in carte["carte"]
+        assert "calculer_ewma" in carte["carte"]
     finally:
         memoire.supprimer_fichier(fid)
+
+
+def test_oracle_verifier_code_python_et_json():
+    ok_py = reg.executer("verifier_code", {"code": "def f(x):\n    return x + 1\n", "langue": "python"})
+    assert ok_py["statut"] == "VERIFIED"
+    ko_py = reg.executer("verifier_code", {"code": "def f(x)\n    return x\n", "langue": "python"})
+    assert ko_py["statut"] == "ERREUR"
+    assert ">>" in ko_py["extrait_fautif"]
+    ok_js = reg.executer("verifier_code", {"code": '{"a": 1}', "langue": "json"})
+    assert ok_js["statut"] == "VERIFIED"
+    ko_js = reg.executer("verifier_code", {"code": '{"a": }', "langue": "json"})
+    assert ko_js["statut"] == "ERREUR"
+
+
+def test_contradiction_faits_et_working_memory_card_et_scorecard():
+    from fastapi.testclient import TestClient
+    import serveur
+    from athena.llm.budget import appliquer_budget
+
+    # 1) Résolution de contradiction sur faits
+    old_id = memoire.memoriser_fait("Le port API AthenaV99 est 8888", source="test")
+    new_id = memoire.remplacer_fait(old_id, "Le port API AthenaV99 est 9999", source="test")
+    assert new_id > old_id
+    faits = memoire.chercher_faits("port AthenaV99")
+    assert any("9999" in f["contenu"] for f in faits)
+    assert not any("8888" in f["contenu"] for f in faits)
+
+    # 2) Working Memory Card lors de la compaction
+    msgs = [{"role": "system", "content": "Tu es Athéna."}]
+    msgs.append({"role": "user", "content": "Corrige le bug dans src/app/api/health/route.ts (erreur 403)"})
+    for i in range(12):
+        msgs.append({"role": "assistant" if i % 2 else "user", "content": f"Tour {i} " + ("x" * 600)})
+    msgs.append({"role": "user", "content": "Quelle est la suite ?"})
+    compacts, info = appliquer_budget(msgs, max_tokens=900, reserve_sortie=200)
+    assert info["compresse"] is True
+    assert info.get("fiche_travail") is True
+    assert compacts[0]["content"] == "Tu es Athéna."  # préfixe système intact (KV-cache)
+    assert any("[MEMOIRE_TRAVAIL" in str(m.get("content", "")) for m in compacts)
+
+    # 3) Endpoint /telemetrie/scorecard
+    client = TestClient(serveur.app)
+    r = client.get("/telemetrie/scorecard")
+    assert r.status_code == 200
+    assert "par_tache" in r.json()

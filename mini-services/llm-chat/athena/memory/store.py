@@ -107,6 +107,11 @@ def _initialiser(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE telemetrie_sorties ADD COLUMN variante TEXT DEFAULT ''")
     if not _colonne_existe(conn, "telemetrie_sorties", "empreinte"):
         conn.execute("ALTER TABLE telemetrie_sorties ADD COLUMN empreinte TEXT DEFAULT ''")
+    # v20261225 — résolution de contradictions en mémoire (faits obsolètes)
+    if not _colonne_existe(conn, "faits", "obsolete"):
+        conn.execute("ALTER TABLE faits ADD COLUMN obsolete INTEGER DEFAULT 0")
+    if not _colonne_existe(conn, "faits", "remplace_par"):
+        conn.execute("ALTER TABLE faits ADD COLUMN remplace_par INTEGER")
 
     # v10.6 (F14) : purge des entrées binaires existantes (PE/ELF) + chunks.
     n = conn.execute(
@@ -326,22 +331,121 @@ def _est_fixture(nom: str | None) -> bool:
 
 def chercher_faits(requete: str, limite: int = 4) -> list[dict[str, Any]]:
     """v10.7 : ne retourne un fait QUE s'il matche au moins un jeton
-    SIGNIFICATIF de la question (≥ 3 car., hors mots vides)."""
+    SIGNIFICATIF de la question (≥ 3 car., hors mots vides), en excluant les
+    faits marqués obsolètes (résolution de contradictions)."""
     significatifs = jetons_significatifs(requete)
     if not significatifs:
         return []
     with _transaction() as conn:
         rows = conn.execute(
-            "SELECT contenu, source, confiance, verifie, maj_ts FROM faits ORDER BY id DESC LIMIT 400"
+            "SELECT id, contenu, source, confiance, verifie, maj_ts FROM faits "
+            "WHERE COALESCE(obsolete, 0) = 0 ORDER BY id DESC LIMIT 400"
         ).fetchall()
     scores = []
     for r in rows:
         contenu = r["contenu"].lower()
         score = sum(1 for m in significatifs if m in contenu)
         if score:
-            scores.append((score, dict(r)))
+            # Bonus léger aux faits vérifiés pour éviter qu'un fait bruité les éclipse
+            bonus = 0.5 if r["verifie"] else 0.0
+            scores.append((score + bonus, dict(r)))
     scores.sort(key=lambda x: -x[0])
-    return [{**s, "verifie": bool(s["verifie"]), "score": sc} for sc, s in scores[:limite]]
+    return [{**s, "verifie": bool(s["verifie"]), "score": round(sc, 2)} for sc, s in scores[:limite]]
+
+
+def remplacer_fait(ancien_id: int, nouveau_contenu: str, source: str = "utilisateur",
+                   confiance: float = 0.8, verifie: bool = True, scope: str = "conversation",
+                   preuves: list[str] | None = None) -> int:
+    """Résolution de contradiction : insère le nouveau fait et marque l'ancien obsolète."""
+    with _transaction() as conn:
+        cur = conn.execute(
+            "INSERT INTO faits (contenu, source, confiance, verifie, scope, preuves, maj_ts, obsolete) "
+            "VALUES (?,?,?,?,?,?,?,0)",
+            (nouveau_contenu[:4000], source, confiance, int(verifie), scope, json.dumps(preuves or []), time.time()))
+        nouveau_id = int(cur.lastrowid)
+        conn.execute(
+            "UPDATE faits SET obsolete=1, remplace_par=? WHERE id=?",
+            (nouveau_id, int(ancien_id)))
+    return nouveau_id
+
+
+def chercher_erreurs_similaires(requete: str, limite: int = 3) -> list[dict[str, Any]]:
+    """Negative Few-Shot : retrouve des erreurs passées pertinentes pour prévenir les récidives."""
+    significatifs = jetons_significatifs(requete)
+    if not significatifs:
+        return []
+    with _transaction() as conn:
+        rows = conn.execute(
+            "SELECT question, prediction, attendu, type_erreur, tache, ts FROM erreurs "
+            "ORDER BY id DESC LIMIT 200"
+        ).fetchall()
+    scores = []
+    for r in rows:
+        cible = (str(r["question"] or "") + " " + str(r["type_erreur"] or "")).lower()
+        sc = sum(1 for m in significatifs if m in cible)
+        if sc >= 1 and (sc >= 2 or len(significatifs) == 1):
+            scores.append((sc, dict(r)))
+    scores.sort(key=lambda x: -x[0])
+    return [d for _, d in scores[:limite]]
+
+
+def generer_repo_map(limite_fichiers: int = 40, max_chars: int = 3200) -> str:
+    """Carte compacte (fichiers + symboles AST) des fichiers indexés hors fixtures."""
+    with _transaction() as conn:
+        rows = conn.execute(
+            "SELECT nom, langue, lignes, symboles FROM fichiers "
+            "WHERE COALESCE(statut, 'indexed') = 'indexed' ORDER BY nom ASC LIMIT ?",
+            (max(1, min(200, int(limite_fichiers) * 2)),),
+        ).fetchall()
+    lignes_out: list[str] = []
+    total = 0
+    compteur = 0
+    for r in rows:
+        if _est_fixture(r["nom"]):
+            continue
+        if compteur >= limite_fichiers:
+            break
+        try:
+            syms = json.loads(r["symboles"] or "[]")
+        except Exception:
+            syms = []
+        syms_str = ", ".join(str(s) for s in syms[:14]) if syms else "(aucun symbole)"
+        ligne = f"- {r['nom']} ({r['langue'] or '?'}, {r['lignes'] or 0}L): {syms_str}"
+        if total + len(ligne) + 1 > max_chars:
+            break
+        lignes_out.append(ligne)
+        total += len(ligne) + 1
+        compteur += 1
+    return "\n".join(lignes_out)
+
+
+def scorecard_modeles() -> dict[str, Any]:
+    """Agrège les performances réelles par type de tâche depuis telemetrie_sorties."""
+    with _transaction() as conn:
+        rows = conn.execute(
+            "SELECT type_tache, classe, duree_ms, non_reponse FROM telemetrie_sorties "
+            "ORDER BY id DESC LIMIT 1000"
+        ).fetchall()
+    par_tache: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        t = str(r["type_tache"] or "INCONNU")
+        acc = par_tache.setdefault(t, {"total": 0, "duree_somme": 0, "non_reponses": 0, "classes": {}})
+        acc["total"] += 1
+        acc["duree_somme"] += int(r["duree_ms"] or 0)
+        if (r["non_reponse"] or "").strip():
+            acc["non_reponses"] += 1
+        c = str(r["classe"] or "?")
+        acc["classes"][c] = acc["classes"].get(c, 0) + 1
+    resume = {}
+    for t, acc in par_tache.items():
+        n = acc["total"] or 1
+        resume[t] = {
+            "total": acc["total"],
+            "duree_moy_ms": round(acc["duree_somme"] / n, 1),
+            "taux_succes": round(1.0 - (acc["non_reponses"] / n), 4),
+            "classes": acc["classes"],
+        }
+    return {"par_tache": resume, "echantillon": len(rows)}
 
 
 # ------------------------------------------------------------------- corpus erreurs
