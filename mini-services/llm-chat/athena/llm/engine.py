@@ -163,7 +163,6 @@ class MoteurLLM:
         messages_compacts, _info_budget = appliquer_budget(
             messages, max_tokens=max_ctx, reserve_sortie=max_tokens)
         corps_envoye: dict[str, Any] = {"messages": messages_compacts,
-                                        "temperature": temperature,
                                         "max_tokens": max_tokens}
         if model_id and model_id.strip() and model_id.strip().lower() != "auto":
             # v20260926d (kimi) : format validé — un id arbitraire ne part

@@ -142,11 +142,16 @@ async function testerLocalAgentPatchEtReadOnly() {
 
 function testerUxPlusJsdom() {
   const dom = new JSDOM(`<!doctype html><html><body>
-    <div id="chat-tete"></div>
+    <div id="chat-tete" class="chat-tete">
+      <div class="tete-droite">
+        <button id="btn-outils-menu" aria-expanded="false"></button>
+        <div id="menu-outils-pop" hidden></div>
+      </div>
+    </div>
     <div id="liste-conversations"><div class="convo-ligne"><span class="convo-titre">Discussion Alpha</span></div></div>
     <div id="msgs"></div>
     <form id="form"><textarea id="saisie"></textarea></form>
-    <div id="hud-journal" hidden><button id="jclose">X</button></div>
+    <div id="interpreteur" hidden></div>
   </body></html>`, { url: 'https://athena-cyber1.github.io/Athena/', runScripts: 'outside-only' });
 
   const code = fs.readFileSync(path.join(ROOT, 'docs', 'ux-plus.js'), 'utf8');
@@ -154,28 +159,27 @@ function testerUxPlusJsdom() {
 
   assert.ok(dom.window.AthenaUX, 'window.AthenaUX exposé');
   assert.ok(dom.window.AthenaRuns, 'window.AthenaRuns exposé');
-  assert.ok(dom.window.document.getElementById('btn-palette-pill'), 'pilule Ctrl+K montée dans #chat-tete');
+  assert.strictEqual(dom.window.document.getElementById('btn-palette-pill'), null, 'la palette de commandes est retirée');
 
-  // Ctrl+K ouvre la palette et liste "Discussion Alpha" + "Ouvrir le journal"
-  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
-  const pal = dom.window.document.getElementById('palette-cmd');
-  assert.ok(pal && !pal.hidden, 'Ctrl+K doit ouvrir #palette-cmd');
-  assert.ok(pal.textContent.includes('Discussion Alpha'), 'palette liste les discussions');
-  assert.ok(pal.textContent.includes('Ouvrir le journal'), 'palette répare l’accès au journal');
+  // Menu Outils s'ouvre au clic et se ferme avec Escape
+  const btnOutils = dom.window.document.getElementById('btn-outils-menu');
+  const popOutils = dom.window.document.getElementById('menu-outils-pop');
+  btnOutils.click();
+  assert.strictEqual(popOutils.hidden, false, 'clic sur Outils ouvre #menu-outils-pop');
+  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.strictEqual(popOutils.hidden, true, 'Escape unifié doit fermer #menu-outils-pop');
 
-  // Escape ferme la palette, puis ouvre et ferme le journal via Escape unifié
+  // Escape ferme aussi l'interpréteur
+  const interp = dom.window.document.getElementById('interpreteur');
+  interp.hidden = false;
   dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.strictEqual(pal.hidden, true, 'Escape doit fermer la palette');
-  dom.window.AthenaUX.ouvrirHudJournal();
-  assert.strictEqual(dom.window.document.getElementById('hud-journal').hidden, false);
-  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.strictEqual(dom.window.document.getElementById('hud-journal').hidden, true, 'Escape unifié doit fermer #hud-journal');
+  assert.strictEqual(interp.hidden, true, 'Escape unifié doit fermer #interpreteur');
 
   // rendreDiff est sans XSS
   const diffEl = dom.window.AthenaUX.rendreDiff('--- a/x\n+++ b/x\n- <img src=x onerror=alert(1)>\n+ safe', 'patch');
   assert.strictEqual(diffEl.querySelectorAll('img').length, 0, 'rendreDiff ne doit injecter aucun HTML');
   assert.ok(diffEl.textContent.includes('<img src=x onerror=alert(1)>'), 'texte littéral conservé');
-  console.log('  OK  ux-plus.js (Ctrl+K, journal, rendreDiff anti-XSS, AthenaRuns)');
+  console.log('  OK  ux-plus.js (Outils, Escape unifié, rendreDiff anti-XSS, AthenaRuns)');
 }
 
 (async () => {

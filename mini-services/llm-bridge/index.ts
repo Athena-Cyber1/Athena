@@ -892,7 +892,7 @@ async function appelPollinations(
     const reponse = await fetch(`${POLLINATIONS_BASE}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: modele, messages, temperature, max_tokens }),
+      body: JSON.stringify({ model: modele, messages, max_tokens }),
       signal: AbortSignal.timeout(Math.max(500, Math.floor(timeout_ms))),
     });
     if (reponse.status === 429) {
@@ -985,7 +985,6 @@ async function appelNvidia(
       body: JSON.stringify({
         model: modele,
         messages,
-        temperature,
         max_tokens: Math.min(max_tokens, 32_768),
         stream: false,
         ...(envoieEffort ? { reasoning_effort: effortValide } : {}),
@@ -1055,7 +1054,6 @@ async function appelOpenRouter(
       body: JSON.stringify({
         model: modele,
         messages,
-        temperature,
         max_tokens: Math.min(max_tokens, 32_768),
         stream: false,
         ...(effortValide ? { reasoning: { effort: effortValide === 'xhigh' ? 'high' : effortValide } } : {}),
@@ -1112,7 +1110,6 @@ async function appelZai(
     const completion = await avecDelai(
       zai.chat.completions.create({
         messages: messages as unknown as Parameters<typeof zai.chat.completions.create>[0]['messages'],
-        temperature,
         max_tokens,
         thinking: { type: 'disabled' },
         ...(provider.model ? { model: provider.model } : {}),
@@ -1155,7 +1152,7 @@ async function appelLocal(
     const reponse = await fetch(`${base}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: nomLocal, messages, temperature, max_tokens }),
+      body: JSON.stringify({ model: nomLocal, messages, max_tokens }),
       signal: AbortSignal.timeout(timeoutMs), // borné par le budget global
     });
     if (!reponse.ok) {
@@ -1556,7 +1553,6 @@ async function appelNvidiaStream(
       body: JSON.stringify({
         model: modele,
         messages,
-        temperature,
         max_tokens: Math.min(max_tokens, 32_768),
         stream: true,
         ...(envoieEffort ? { reasoning_effort: effortValide } : {}),
@@ -1601,7 +1597,6 @@ async function appelOpenRouterStream(
       body: JSON.stringify({
         model: modele,
         messages,
-        temperature,
         max_tokens: Math.min(max_tokens, 32_768),
         stream: true,
         ...(effortValide ? { reasoning: { effort: effortValide === "xhigh" ? "high" : effortValide } } : {}),
@@ -1636,7 +1631,7 @@ async function appelPollinationsStream(
     const reponse = await fetch(`${POLLINATIONS_BASE}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modele, messages, temperature, max_tokens, stream: true }),
+      body: JSON.stringify({ model: modele, messages, max_tokens, stream: true }),
       signal: signalAvecDelai(POLLINATIONS_TIMEOUT_MS, signalExt),
     });
     if (reponse.status === 429) return { ok: false, code: CODE.RATE_LIMITED, detail: "pollinations : rate-limit" };

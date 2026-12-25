@@ -356,9 +356,7 @@ function afficherParametres(ongletActif = 'Apparence') {
         creerInterrupteur('outilsWeb', 'Outils web', 'Recherche internet, curl et lecture de pages quand la question le demande.'),
         /* v20261007 (ex) : l'interrupteur « Raisonnement visible » a ete retire
            avec le panneau. Il ne pilotait plus rien — le panneau n'etait deja
-           plus cree, et la case restait cochee sans effet. */
-        creerCurseurTemperature(),
-        creerInterrupteur('executionAuto', 'Exécution automatique des commandes', 'Les blocs athena-exec partent seuls sur l’agent local (127.0.0.1:3020) — sans modale « Exécuter sur ce PC ? ». Décocher pour reprendre la confirmation manuelle.'),
+           plus cree, et la case restait cochee sans effet. */        creerInterrupteur('executionAuto', 'Exécution automatique des commandes', 'Les blocs athena-exec partent seuls sur l’agent local (127.0.0.1:3020) — sans modale « Exécuter sur ce PC ? ». Décocher pour reprendre la confirmation manuelle.'),
         creerLigneChamp('dossierTravail', 'Dossier de travail (fichiers créés)', 'Dossier du PC où le modèle enregistre les fichiers (chemins relatifs). Vide = dossier de l’agent. Ex. C:\\Users\\moi\\Documents\\Athena',
           'C:\\Users\\moi\\Documents\\Athena'),
         creerLigneNombre('contexteLocal', 'Contexte des modèles locaux (tokens)', 'num_ctx RÉEL de votre modèle local (Ollama stock = 4096 ; 16384 si configuré). Sert la jauge et la compression auto.'),

@@ -238,7 +238,7 @@
            v20261001 : max_tokens 16384 → 32768 — 16 384 coupait les réponses
            longues (finish_reason 'length') alors que la fenêtre de sortie
            réelle des modèles NVIDIA free est 32 768. */
-        return { temperature: 1, max_tokens: 32768, seed: 0, reasoning_effort: effortNvidia(entry) };
+        return { max_tokens: 32768, seed: 0, reasoning_effort: effortNvidia(entry) };
       },
     },
   };
@@ -349,12 +349,12 @@
     { provider: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'nemotron-3-ultra 550b · nvidia' },
     { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'nemotron-3.5-lightning · nvidia' },
     { provider: 'nvidia', model: 'nvidia/ising-calibration-1.5-31b', name: 'ising-calibration-31b · nvidia' },
-    { provider: 'nvidia', model: 'meta/llama-3.2-11b-vision-instruct', name: 'llama-3.2-11b vision · nvidia', payload: { temperature: 1, max_tokens: 16384, seed: 0 } },
+    { provider: 'nvidia', model: 'meta/llama-3.2-11b-vision-instruct', name: 'llama-3.2-11b vision · nvidia', payload: { max_tokens: 16384, seed: 0 } },
     /* spécialisés : en ligne, mais réponses non conversationnelles */
-    { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v1.1', name: 'riva-translate v1.1 · nvidia (trad.)', payload: { temperature: 1, max_tokens: 4096, seed: 0 }, chat: false },
-    { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v2', name: 'riva-translate v2 · nvidia (trad.)', payload: { temperature: 1, max_tokens: 2048, seed: 0 }, chat: false },
+    { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v1.1', name: 'riva-translate v1.1 · nvidia (trad.)', payload: { max_tokens: 4096, seed: 0 }, chat: false },
+    { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v2', name: 'riva-translate v2 · nvidia (trad.)', payload: { max_tokens: 2048, seed: 0 }, chat: false },
     { provider: 'nvidia', model: 'nvidia/llama-3.1-nemotron-safety-guard-8b-v3', name: 'nemotron-safety-guard · nvidia (garde)', chat: false },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-content-safety', name: 'nemotron-content-safety · nvidia (garde)', payload: { temperature: 1, max_tokens: 16384, seed: 0 }, chat: false },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-content-safety', name: 'nemotron-content-safety · nvidia (garde)', payload: { max_tokens: 16384, seed: 0 }, chat: false },
   ];
 
   function keyFor(provider) {
@@ -1938,7 +1938,6 @@
     function corpsPour(liste, enFlux, et) {
       var c = {
         messages: messages,
-        temperature: 0.6,
         stream: !!enFlux,
         /* v20261006 : plafond d'entrée = 16384 si personne ne l'impose
            (voir ci-dessous — banc flemme V0/V2). L'ancien « aucun
@@ -2011,28 +2010,9 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       if (enFlux && pk !== 'pollinations' && !c.stream_options) {
         c.stream_options = { include_usage: true };
       }
-      /* v20261001 (HUD) : ordre de température = corps de la requête
-         (réglage HUD) > payload provider (ex. NVIDIA temperature 1) >
-         localStorage > 0.6. Avant, le payload écrasait le réglage du HUD
-         sur NVIDIA — la voie principale restait donc insensible. */
-      var etatL = et || etatDefaut;
-      if (etatL.temperature !== null) {
-        c.temperature = etatL.temperature;
-      } else if (!opts || opts.temperature === undefined) {
-        var tPref = null;
-        try {
-          var prefs = JSON.parse(localStorage.getItem('chat-preferences') || '{}');
-          if (prefs && typeof prefs.temperature === 'number' && Number.isFinite(prefs.temperature)) {
-            tPref = Math.max(0, Math.min(2, prefs.temperature));
-          }
-        } catch (e) {}
-        if (tPref !== null) c.temperature = tPref;
-      }
-      /* §8.6-4 (opencode : strip temperature des modèles reasoning) — un
-         modèle raisonneur l'IGNORE au mieux, y RÉPOND 400 au pire ( Copilot
-         opencode retire temperature/top_p sur les modèles reasoning). On ne
-         l'envoie donc plus aux entries qui déclarent `efforts`. */
-      if (entry && Array.isArray(entry.efforts)) delete c.temperature;
+      /* Température retirée de toutes les requêtes API : chaque modèle garde
+         son réglage natif (évite les 400 sur les modèles raisonneurs). */
+      delete c.temperature;
       if (liste) c.models = liste;
       else c.model = entry.model;
       /* v1.2 (langue, proximité) : rappel collé au DERNIER message user —
@@ -2768,16 +2748,11 @@ function saturation(err) {
        chaîne d'outils réarmait le plafond à chaque tour et le garde-fou ne
        protégeait rien. */
     debutDeTour(typeof body.tour_id === 'string' ? body.tour_id : '', et);
-    if (body && body.temperature !== undefined && body.temperature !== null
-        && Number.isFinite(+body.temperature)) {
-      et.temperature = Math.max(0, Math.min(2, +body.temperature));
-    }
     /* P0 (audit fainéant) : effort de la requête (low/medium/high/max) →
        effortNvidia → reasoning_effort ; valeur inconnue → null (HUD). */
     et.effort = (body && typeof body.effort === 'string'
       && EFFORTS_HUD.indexOf(body.effort) >= 0) ? body.effort : null;
     /* Miroir pour l'écran de diagnostic (/api/sante hors requête). */
-    etatDefaut.temperature = et.temperature;
     etatDefaut.effort = et.effort;
     etatDefaut.cleTour = et.cleTour;
     etatDefaut.posts = et.posts;

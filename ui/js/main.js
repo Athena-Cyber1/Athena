@@ -1519,7 +1519,7 @@ publierHooks('__atelierProjets', {
   titres: () => trierPourAffichage().filter((c) => c.epingle).map((c) => c.titre),
 }); /* hook QA — non utilisé par l'interface */
 
-const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: false, dossierTravail: '', theme: 'dark', temperature: 0.6, contexteLocal: 32768 };
+const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: false, dossierTravail: '', theme: 'dark', contexteLocal: 32768 };
 let preferences = { ...preferencesParDefaut };
 try {
   preferences = { ...preferencesParDefaut, ...JSON.parse(localStorage.getItem('chat-preferences') || '{}') };
@@ -1608,9 +1608,7 @@ function creerCurseurTemperature() {
   const appliquer = () => {
     const v = Math.max(0, Math.min(2, Math.round(Number(curseur.value) * 10) / 10));
     pastille.textContent = v.toFixed(1);
-    enregistrerPreference('temperature', v);
-    majBadgeTemp();
-  };
+    enregistrerPreference('temperature', v);  };
   curseur.addEventListener('input', () => { pastille.textContent = Number(curseur.value).toFixed(1); });
   curseur.addEventListener('change', appliquer);
   zone.append(curseur, pastille);
@@ -5122,9 +5120,7 @@ function corpsChat(historique, attachments, stream) {
   /* Champs optionnels envoyés seulement si VALIDES : la route Next valide au
      strict (fil nul / modèle inconnu / joint vide = 400 « corps invalide » dès
      qu'un skill forçait l'envoi au moteur). */
-  const plan = planActif();
-  const t = Number(temperatureChoisie());
-  /* v20261224 : identifiant d'idempotence + trace par appel HTTP. Unique par
+  const plan = planActif();  /* v20261224 : identifiant d'idempotence + trace par appel HTTP. Unique par
      requête (la chaîne d'outils enchaîne plusieurs appels légitimes dans le
      même tour) ; le moteur déduplique les relances réseau sur message_id. */
   const appelId = 'm' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
@@ -5146,9 +5142,7 @@ function corpsChat(historique, attachments, stream) {
     ...(typeof idConversation === 'string' && idConversation ? { conversation_id: idConversation } : {}),
     /* §8.7-4 (plan réinjecté) : le plan visible du HUD repart à CHAQUE tour. */
     ...(plan.length ? { plan } : {}),
-    /* v1.2 (anti-bâclage, item 12) : température préférée → route.ts → moteur. */
-    temperature: (Number.isFinite(t) ? Math.min(2, Math.max(0, t)) : 0.6),
-    /* P0 (audit fainéant) : effort du HUD → route.ts → sidecar → moteur →
+    /* v1.2 (anti-bâclage, item 12) : température préférée → route.ts → moteur. */    /* P0 (audit fainéant) : effort du HUD → route.ts → sidecar → moteur →
        pont (reasoning_effort). */
     effort: effortChoisi,
     /* v10.9.4 (HUD) : modèle choisi (sinon cascade par défaut). */
@@ -7519,9 +7513,7 @@ async function chargerModelesHud(rafraichir = false) {
   const bouton = boutonReglages();
   const panneau = panneauReglages();
   if (!bouton || !panneau) return;
-  majBadgeModele();
-  majBadgeTemp();
-  /* Modèle restauré depuis localStorage : effort cas par cas ré-appliqué
+  majBadgeModele();  /* Modèle restauré depuis localStorage : effort cas par cas ré-appliqué
      dès le chargement (sinon un vieux réglage global perdurait). DANS L'ORDRE
      des listeners : le try/catch garantit que l'abonnement au clic du bouton
      (ci-dessous) est TOUJOURS posé, quoi qu'il arrive à l'effort. */
@@ -7533,9 +7525,7 @@ async function chargerModelesHud(rafraichir = false) {
     fermerHud();
     /* Les trois sections sont toujours rendues : effort et température ne
        dépendent pas du catalogue, seul le modèle peut manquer (chargement). */
-    rendreHudEffort();
-    rendreHudTemp();
-    panneau.hidden = false;
+    rendreHudEffort();    panneau.hidden = false;
     bouton.setAttribute('aria-expanded', 'true');
     if (!hudCharge) chargerModelesHud(false);
   });
@@ -7687,9 +7677,7 @@ function itemTempHud(e) {
   }
   item.addEventListener('click', (ev) => {
     ev.stopPropagation();
-    enregistrerPreference('temperature', e.v);
-    majBadgeTemp();
-    fermerHudTemp();
+    enregistrerPreference('temperature', e.v);    fermerHudTemp();
   });
   return item;
 }

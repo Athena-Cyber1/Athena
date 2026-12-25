@@ -1,7 +1,7 @@
 /* ============================================================================
- * Athéna — ux-plus.js (Lot 3 : Ctrl+K, composeur respirant, paste image,
- * drag&drop global, rappel bas de fil, erreurs actionnables, diff inline,
- * santé stack /api/health, et client runs reprenables /api/runs + HITL).
+ * Athéna — ux-plus.js (composeur respirant, paste image, drag&drop global,
+ * rappel bas de fil, erreurs actionnables, diff inline, santé stack
+ * /api/health, menu Outils, accueil Hero, et client runs /api/runs + HITL).
  *
  * Zéro dépendance externe, 100 % DOM sûr (textContent uniquement, zéro XSS),
  * compatible GitHub Pages, stack local Next et tests jsdom.
@@ -181,239 +181,9 @@
     lireRunActif: lireRunActif,
   };
 
-  /* ---- 3. Palette de commandes globale (Ctrl+K / Cmd+K) ------------------ */
-  var paletteEl = null;
-  var paletteInput = null;
-  var paletteListe = null;
-  var paletteItems = [];
-  var paletteIndex = 0;
-  var skillsCache = null;
-
-  async function chargerSkillsPalette() {
-    if (skillsCache !== null) return skillsCache;
-    try {
-      var r = await fetch('/api/skills');
-      if (!r.ok) { skillsCache = []; return skillsCache; }
-      var d = await r.json();
-      skillsCache = Array.isArray(d && d.skills) ? d.skills : [];
-    } catch (_) {
-      skillsCache = [];
-    }
-    return skillsCache;
-  }
-
-  function ouvrirHudJournal() {
-    var hud = document.getElementById('hud-journal');
-    if (!hud) return;
-    if (hud.parentNode !== document.body) {
-      try { document.body.appendChild(hud); } catch (_) {}
-    }
-    if (typeof window.__athenaRendreJournal === 'function') {
-      try { window.__athenaRendreJournal(); } catch (_) {}
-    }
-    if (!hud.children.length) {
-      var dbg = window.__athenaDebug || { traces: [], journal: [] };
-      var head = el('div', 'journal-vide-tete');
-      head.appendChild(el('span', '', 'Journal des requêtes'));
-      var closeBtn = el('button', 'err-btn', '×');
-      closeBtn.type = 'button';
-      closeBtn.setAttribute('aria-label', 'Fermer le journal');
-      closeBtn.addEventListener('click', function () { hud.hidden = true; hud.classList.remove('ouvert'); });
-      head.appendChild(closeBtn);
-      hud.appendChild(head);
-      var nb = (dbg.traces ? dbg.traces.length : 0) + (dbg.journal ? dbg.journal.length : 0);
-      hud.appendChild(el('div', 'journal-vide-msg', nb ? (nb + ' entrée(s) enregistrée(s).') : 'Aucune requête enregistrée dans cette session.'));
-    }
-    hud.hidden = false;
-    hud.classList.add('ouvert');
-    var btn = hud.querySelector('button, [tabindex]');
-    if (btn) try { btn.focus(); } catch (_) {}
-  }
-
-  function basculerTheme() {
-    var cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-    var next = cur === 'light' ? 'dark' : 'light';
-    document.documentElement.dataset.theme = next;
-    try {
-      var p = JSON.parse(localStorage.getItem('chat-preferences') || '{}');
-      p.theme = next;
-      localStorage.setItem('chat-preferences', JSON.stringify(p));
-    } catch (_) {}
-    /* Synchronise les boutons Clair/Sombre si la vue Paramètres est ouverte. */
-    var btns = document.querySelectorAll('.settings-view button, .hud-parametres button');
-    for (var i = 0; i < btns.length; i++) {
-      var txt = norm(btns[i].textContent).trim();
-      if (txt === 'clair' || txt === 'sombre') {
-        var actif = (txt === 'clair' && next === 'light') || (txt === 'sombre' && next === 'dark');
-        btns[i].classList.toggle('actif', actif);
-        btns[i].classList.toggle('active', actif);
-        btns[i].setAttribute('aria-pressed', actif ? 'true' : 'false');
-      }
-    }
-  }
-
   function cliquerSiPresent(id) {
     var n = document.getElementById(id);
     if (n && typeof n.click === 'function') n.click();
-  }
-
-  function collecterCommandes() {
-    var actions = [
-      { groupe: 'Actions', titre: 'Nouvelle discussion', raccourci: '', run: function () { cliquerSiPresent('nouvelle-discussion'); } },
-      { groupe: 'Actions', titre: 'Ouvrir le journal des requêtes', raccourci: 'HUD', run: ouvrirHudJournal },
-      { groupe: 'Actions', titre: 'Basculer thème clair / sombre', raccourci: '', run: basculerTheme },
-      { groupe: 'Actions', titre: 'Ouvrir les réglages', raccourci: '', run: function () { cliquerSiPresent('nav-personnaliser'); } },
-      { groupe: 'Actions', titre: 'Ouvrir les projets', raccourci: '', run: function () { cliquerSiPresent('nav-projets'); } },
-      { groupe: 'Actions', titre: 'Joindre un fichier', raccourci: 'Alt+A', run: function () { cliquerSiPresent('attacher'); } },
-      { groupe: 'Actions', titre: 'Afficher / masquer la barre latérale', raccourci: 'Ctrl+B', run: function () { cliquerSiPresent('bascule-sidebar'); } },
-      { groupe: 'Actions', titre: 'Actualiser la santé du stack', raccourci: '/api/health', run: function () { actualiserSanteStack(true); } },
-    ];
-
-    var convs = document.querySelectorAll('#liste-conversations .convo-ligne');
-    for (var i = 0; i < convs.length && i < 40; i++) {
-      (function (ligne) {
-        var titreEl = ligne.querySelector('.convo-titre, span') || ligne;
-        var t = (titreEl.textContent || '').trim();
-        if (!t) return;
-        actions.push({
-          groupe: 'Discussions',
-          titre: t,
-          raccourci: '',
-          run: function () { ligne.click(); },
-        });
-      })(convs[i]);
-    }
-
-    if (Array.isArray(skillsCache)) {
-      for (var k = 0; k < skillsCache.length; k++) {
-        (function (sk) {
-          var id = sk.id || sk.nom || '';
-          if (!id) return;
-          actions.push({
-            groupe: 'Skills',
-            titre: '/' + id + (sk.description ? ' — ' + sk.description : ''),
-            raccourci: 'Skill',
-            run: function () {
-              var s = document.getElementById('saisie');
-              if (s) {
-                s.value = '/' + id + ' ' + (s.value || '');
-                s.dispatchEvent(new Event('input', { bubbles: true }));
-                s.focus();
-              }
-            },
-          });
-        })(skillsCache[k]);
-      }
-    }
-    return actions;
-  }
-
-  function rendreListePalette(filtre) {
-    if (!paletteListe) return;
-    var q = norm(filtre).trim();
-    var tous = collecterCommandes();
-    paletteItems = q ? tous.filter(function (it) {
-      return norm(it.titre + ' ' + it.groupe).indexOf(q) >= 0;
-    }) : tous;
-    paletteIndex = 0;
-    paletteListe.textContent = '';
-    if (!paletteItems.length) {
-      paletteListe.appendChild(el('div', 'palette-vide', 'Aucun résultat'));
-      return;
-    }
-    for (var i = 0; i < paletteItems.length && i < 30; i++) {
-      (function (idx, item) {
-        var row = el('button', 'palette-item' + (idx === 0 ? ' actif' : ''));
-        row.type = 'button';
-        row.setAttribute('role', 'option');
-        row.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
-        row.appendChild(el('span', 'palette-grp', item.groupe));
-        row.appendChild(el('span', 'palette-lbl', item.titre));
-        if (item.raccourci) row.appendChild(el('kbd', 'palette-kbd', item.raccourci));
-        row.addEventListener('click', function () {
-          fermerPalette();
-          try { item.run(); } catch (_) {}
-        });
-        paletteListe.appendChild(row);
-      })(i, paletteItems[i]);
-    }
-  }
-
-  function majSelectionPalette(delta) {
-    var nodes = paletteListe ? paletteListe.querySelectorAll('.palette-item') : [];
-    if (!nodes.length) return;
-    paletteIndex = (paletteIndex + delta + nodes.length) % nodes.length;
-    for (var i = 0; i < nodes.length; i++) {
-      var actif = i === paletteIndex;
-      nodes[i].classList.toggle('actif', actif);
-      nodes[i].setAttribute('aria-selected', actif ? 'true' : 'false');
-      if (actif && typeof nodes[i].scrollIntoView === 'function') {
-        nodes[i].scrollIntoView({ block: 'nearest' });
-      }
-    }
-  }
-
-  function creerPalette() {
-    if (paletteEl) return paletteEl;
-    var voile = el('div', 'palette-voile');
-    voile.id = 'palette-cmd';
-    voile.hidden = true;
-    voile.setAttribute('role', 'dialog');
-    voile.setAttribute('aria-modal', 'true');
-    voile.setAttribute('aria-label', 'Palette de commandes');
-
-    var boite = el('div', 'palette-boite');
-    paletteInput = el('input', 'palette-saisie');
-    paletteInput.type = 'search';
-    paletteInput.placeholder = 'Rechercher une discussion, une action, un skill…';
-    paletteInput.setAttribute('aria-label', 'Rechercher dans la palette de commandes');
-    paletteInput.autocomplete = 'off';
-
-    paletteListe = el('div', 'palette-liste');
-    paletteListe.setAttribute('role', 'listbox');
-
-    var pied = el('div', 'palette-pied', '↑↓ naviguer · Entrée exécuter · Échap fermer');
-
-    boite.appendChild(paletteInput);
-    boite.appendChild(paletteListe);
-    boite.appendChild(pied);
-    voile.appendChild(boite);
-    document.body.appendChild(voile);
-
-    voile.addEventListener('click', function (e) {
-      if (e.target === voile) fermerPalette();
-    });
-    paletteInput.addEventListener('input', function () {
-      rendreListePalette(paletteInput.value);
-    });
-    paletteInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { e.preventDefault(); fermerPalette(); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); majSelectionPalette(1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); majSelectionPalette(-1); }
-      else if (e.key === 'Enter') {
-        e.preventDefault();
-        var item = paletteItems[paletteIndex];
-        if (item) { fermerPalette(); try { item.run(); } catch (_) {} }
-      }
-    });
-
-    paletteEl = voile;
-    return voile;
-  }
-
-  function ouvrirPalette() {
-    creerPalette();
-    paletteEl.hidden = false;
-    paletteInput.value = '';
-    rendreListePalette('');
-    try { paletteInput.focus(); } catch (_) {}
-    chargerSkillsPalette().then(function () {
-      if (paletteEl && !paletteEl.hidden) rendreListePalette(paletteInput.value);
-    });
-  }
-
-  function fermerPalette() {
-    if (paletteEl) paletteEl.hidden = true;
   }
 
   /* ---- 4. Composeur respirant + Paste image + Drag & Drop global --------- */
@@ -644,7 +414,7 @@
     } catch (_) {}
   }
 
-  /* ---- 7. Pilule Ctrl+K + Menu Outils + Hero Empty State + Escape -------- */
+  /* ---- 7. Menu Outils + Hero Empty State + Sidebar mobile + Escape ------- */
   function brancherMenuOutils() {
     var btn = document.getElementById('btn-outils-menu');
     var pop = document.getElementById('menu-outils-pop');
@@ -665,13 +435,6 @@
         fermerMenu();
       }
     });
-    var btnJournal = document.getElementById('btn-journal-outil');
-    if (btnJournal) {
-      btnJournal.addEventListener('click', function () {
-        fermerMenu();
-        ouvrirHudJournal();
-      });
-    }
     var btnNav = document.getElementById('btn-navigateur');
     if (btnNav) {
       btnNav.addEventListener('click', function () { fermerMenu(); });
@@ -707,20 +470,7 @@
     }
   }
 
-  function monterPilulePalette() {
-    var cibleTete = document.querySelector('.tete-droite') || document.getElementById('chat-tete') || document.querySelector('.chat-tete');
-    if (cibleTete && !document.getElementById('btn-palette-pill')) {
-      var btn = el('button', 'btn-palette-pill');
-      btn.id = 'btn-palette-pill';
-      btn.type = 'button';
-      btn.setAttribute('aria-label', 'Ouvrir la palette de commandes (Ctrl+K)');
-      btn.title = 'Palette de commandes (Ctrl+K)';
-      btn.appendChild(el('span', 'palette-pill-txt', 'Commandes'));
-      btn.appendChild(el('kbd', '', 'Ctrl+K'));
-      btn.addEventListener('click', function () { ouvrirPalette(); });
-      cibleTete.appendChild(btn);
-    }
-    /* Bouton de fermeture dans la sidebar pour les écrans mobiles/tablettes */
+  function monterBoutonSidebarMobile() {
     var brand = document.querySelector('#sidebar .side-brand');
     if (brand && !document.getElementById('btn-fermer-sidebar-mobile')) {
       var closeSb = el('button', 'btn-fermer-sidebar-mobile', '×');
@@ -730,17 +480,9 @@
       closeSb.addEventListener('click', function () { cliquerSiPresent('bascule-sidebar'); });
       brand.appendChild(closeSb);
     }
-    /* Rendre #titre-conversation réactif au clic (ouvre la palette rapide) */
-    var titreConv = document.getElementById('titre-conversation');
-    if (titreConv && !titreConv.dataset.uxWired) {
-      titreConv.dataset.uxWired = '1';
-      titreConv.style.cursor = 'pointer';
-      titreConv.addEventListener('click', function () { ouvrirPalette(); });
-    }
   }
 
   function fermerPanneauActif() {
-    if (paletteEl && !paletteEl.hidden) { fermerPalette(); return true; }
     var popOutils = document.getElementById('menu-outils-pop');
     if (popOutils && !popOutils.hidden) {
       popOutils.hidden = true;
@@ -760,7 +502,7 @@
       else { navHud.hidden = true; navHud.classList.remove('ouvert'); }
       return true;
     }
-    var ids = ['hud-journal', 'hud-fichier', 'interpreteur'];
+    var ids = ['hud-fichier', 'interpreteur'];
     for (var i = 0; i < ids.length; i++) {
       var p = document.getElementById(ids[i]);
       if (p && !p.hidden && (p.classList.contains('ouvert') || p.style.display !== 'none')) {
@@ -783,19 +525,12 @@
   }
 
   document.addEventListener('keydown', function (e) {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === 'k') {
-      e.preventDefault();
-      if (paletteEl && !paletteEl.hidden) fermerPalette();
-      else ouvrirPalette();
-    } else if (e.key === 'Escape') {
+    if (e.key === 'Escape') {
       fermerPanneauActif();
     }
   });
 
   window.AthenaUX = {
-    ouvrirPalette: ouvrirPalette,
-    fermerPalette: fermerPalette,
-    ouvrirHudJournal: ouvrirHudJournal,
     fermerPanneauActif: fermerPanneauActif,
     rendreDiff: rendreDiff,
     actualiserSanteStack: actualiserSanteStack,
@@ -805,7 +540,7 @@
   function init() {
     if (initFait) return;
     initFait = true;
-    monterPilulePalette();
+    monterBoutonSidebarMobile();
     brancherMenuOutils();
     brancherHeroAccueil();
     brancherComposeur();

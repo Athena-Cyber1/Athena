@@ -319,10 +319,7 @@ function versSidecar(corps: z.infer<typeof schemaCorps>) {
   // v10.10 — skill forcé (playbook du planner) transmis au sidecar.
   const skillId = (corps as { skill?: string }).skill;
   if (skillId) payload.skill = skillId;
-  // v1.2 (anti-bâclage, item 12) : température préférée de l'UI (0..2,
-  // validée par le schéma) → RequeteChat.temperature → moteur.
-  const temperature = (corps as { temperature?: number }).temperature;
-  if (typeof temperature === "number") payload.temperature = temperature;
+  // Température retirée des requêtes : chaque modèle garde son réglage natif.
   // P0 (audit fainéant) : effort du HUD validé par le schéma →
   // RequeteChat.effort → run_agent → raisonner_llm → pont (reasoning_effort).
   const effort = (corps as { effort?: string }).effort;

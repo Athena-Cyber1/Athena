@@ -1815,18 +1815,16 @@ function fermerMenusConvo() {
 function placerMenuConvo(actions, bouton) {
   const r = bouton.getBoundingClientRect();
   actions.style.position = 'fixed';
-  actions.style.top = (r.bottom + 4) + 'px';
   document.body.appendChild(actions);
-  const w = actions.offsetWidth || 130;
-  /* Décale le panneau à GAUCHE du bouton, de façon à dégager la colonne des
-     boutons « trois points ». Aligné sur le bord droit du bouton (ce qui est
-     tentant), il recouvrait exactement le bouton de la ligne suivante : le
-     clic tombait sur le panneau et aucun second menu ne pouvait s'ouvrir —
-     constaté au navigateur, pas à la lecture du code. */
-  let left = r.left - w - 6;
-  if (left < 8) left = Math.min(r.right + 6, window.innerWidth - w - 8);
+  const w = actions.offsetWidth || 176;
+  const h = actions.offsetHeight || 168;
+  let left = r.right + 6;
+  if (left + w > window.innerWidth - 8) left = r.left - w - 6;
   if (left < 8) left = 8;
+  let top = r.top;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
   actions.style.left = left + 'px';
+  actions.style.top = top + 'px';
 }
 function basculerMenuConvo(ligne, bouton, actions) {
   const ouvert = ligne.classList.contains('ouvert');
@@ -1993,7 +1991,7 @@ publierHooks('__atelierProjets', {
   titres: () => trierPourAffichage().filter((c) => c.epingle).map((c) => c.titre),
 }); /* hook QA — non utilisé par l'interface */
 
-const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: false, dossierTravail: '', theme: 'dark', temperature: 0.6, contexteLocal: 32768 };
+const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: false, dossierTravail: '', theme: 'dark', contexteLocal: 32768 };
 let preferences = { ...preferencesParDefaut };
 try {
   preferences = { ...preferencesParDefaut, ...JSON.parse(localStorage.getItem('chat-preferences') || '{}') };
@@ -2061,34 +2059,6 @@ function creerInterrupteur(cle, titre, description) {
   check.checked = Boolean(preferences[cle]);
   check.addEventListener('change', () => enregistrerPreference(cle, check.checked));
   return creerLigneOption(titre, description, check);
-}
-/* v1.2 : curseur de température (0 = précis, 2 = audacieux). */
-function creerCurseurTemperature() {
-  const zone = document.createElement('span');
-  zone.className = 'setting-curseur-zone';
-  const curseur = document.createElement('input');
-  curseur.type = 'range';
-  curseur.min = '0';
-  curseur.max = '2';
-  curseur.step = '0.1';
-  curseur.className = 'setting-curseur';
-  const valeur = (typeof preferences.temperature === 'number' && Number.isFinite(preferences.temperature))
-    ? Math.max(0, Math.min(2, preferences.temperature)) : 0.6;
-  curseur.value = String(valeur);
-  curseur.setAttribute('aria-label', 'Température des modèles');
-  const pastille = document.createElement('span');
-  pastille.className = 'setting-curseur-valeur';
-  pastille.textContent = Number(curseur.value).toFixed(1);
-  const appliquer = () => {
-    const v = Math.max(0, Math.min(2, Math.round(Number(curseur.value) * 10) / 10));
-    pastille.textContent = v.toFixed(1);
-    enregistrerPreference('temperature', v);
-    majBadgeTemp();
-  };
-  curseur.addEventListener('input', () => { pastille.textContent = Number(curseur.value).toFixed(1); });
-  curseur.addEventListener('change', appliquer);
-  zone.append(curseur, pastille);
-  return creerLigneOption('Température', 'Créativité des réponses : 0 précis, 0,6 équilibré, 2 audacieux. Certains modèles gardent leur réglage.', zone);
 }
 /* v1.2 (anti-bâclage, item 15) : ligne de réglage numérique (contexte local). */
 function creerLigneNombre(cle, titre, description) {
@@ -2275,7 +2245,6 @@ function afficherParametres(ongletActif = 'Apparence') {
         /* v20261007 (ex) : l'interrupteur « Raisonnement visible » a ete retire
            avec le panneau. Il ne pilotait plus rien — le panneau n'etait deja
            plus cree, et la case restait cochee sans effet. */
-        creerCurseurTemperature(),
         creerInterrupteur('executionAuto', 'Exécution automatique des commandes', 'Les blocs athena-exec partent seuls sur l’agent local (127.0.0.1:3020) — sans modale « Exécuter sur ce PC ? ». Décocher pour reprendre la confirmation manuelle.'),
         creerLigneChamp('dossierTravail', 'Dossier de travail (fichiers créés)', 'Dossier du PC où le modèle enregistre les fichiers (chemins relatifs). Vide = dossier de l’agent. Ex. C:\\Users\\moi\\Documents\\Athena',
           'C:\\Users\\moi\\Documents\\Athena'),
@@ -2951,14 +2920,23 @@ function creerBlocCode(langage, code) {
     codeEl.className = 'hljs language-' + (LANGAGES_BLOC[String(langage || '').trim().toLowerCase()] || langage || 'plaintext');
     codeEl.innerHTML = codeColore;
   }
+  const tete = document.createElement('div');
+  tete.className = 'code-tete';
+  const actionsBloc = document.createElement('div');
+  actionsBloc.className = 'code-actions';
   const copier = document.createElement('button');
   copier.type = 'button';
   copier.className = 'code-copier';
   copier.title = 'Copier le code';
   copier.setAttribute('aria-label', 'Copier le code');
   copier.appendChild(icoSvg('copy'));
+  const copierLbl = document.createElement('span');
+  copierLbl.textContent = 'Copier';
+  copier.appendChild(copierLbl);
   copier.addEventListener('click', () => copierTexte(code, copier));
-  pre.append(etiquette, codeEl, copier);
+  actionsBloc.appendChild(copier);
+  tete.append(etiquette, actionsBloc);
+  pre.append(tete, codeEl);
   if ((langage || '').toLowerCase() === 'athena-exec') {
     pre.classList.add('exec-bloc');
     const executer = document.createElement('button');
@@ -2983,7 +2961,7 @@ function creerBlocCode(langage, code) {
       /* v1.2 (suite) : clic manuel → la suite continue dans la même bulle. */
       if (d) enchainerApresExec(c, [d], codeEl.closest ? (codeEl.closest('.bubble') || null) : null);
     });
-    pre.appendChild(executer);
+    actionsBloc.insertBefore(executer, copier);
   }
   /* §8.7-2 : outils de lecture dédiés (read_file / grep / list_dir) —
      bouton « Lire », lecture seule SÛRE (aucun shell, aucun effet), résultat
@@ -3002,7 +2980,7 @@ function creerBlocCode(langage, code) {
       const d = await lancerLectureLocale(code, lire, codeEl, {});
       if (d) enchainerApresExec(c, [d], codeEl.closest ? (codeEl.closest('.bubble') || null) : null);
     });
-    pre.appendChild(lire);
+    actionsBloc.insertBefore(lire, copier);
   }
   /* §8.7-4 : le bloc ```athena-plan n'est PAS exécuté — il met à jour le
      HUD « Plan » (état visible, réinjecté à chaque tour via body.plan). */
@@ -3028,7 +3006,7 @@ function creerBlocCode(langage, code) {
       const d = await lancerActionNavigateur(code, lancer, codeEl);
       if (d) enchainerApresExec(c, [d], codeEl.closest ? (codeEl.closest('.bubble') || null) : null);
     });
-    pre.appendChild(lancer);
+    actionsBloc.insertBefore(lancer, copier);
   }
   /* v20261001 : HTML/SVG → bouton « Interpréter » (rendu immédiat dans le
      HUD à droite, iframe sandboxée + console des erreurs). */
@@ -3042,7 +3020,7 @@ function creerBlocCode(langage, code) {
       const ext = /^svg$/i.test((langage || '').trim()) ? 'svg' : 'html';
       ouvrirInterpreteur('code.' + ext, code);
     });
-    pre.appendChild(interp);
+    actionsBloc.insertBefore(interp, copier);
   }
   return pre;
 }
@@ -5897,7 +5875,6 @@ function corpsChat(historique, attachments, stream) {
      strict (fil nul / modèle inconnu / joint vide = 400 « corps invalide » dès
      qu'un skill forçait l'envoi au moteur). */
   const plan = planActif();
-  const t = Number(temperatureChoisie());
   /* v20261224 : identifiant d'idempotence + trace par appel HTTP. Unique par
      requête (la chaîne d'outils enchaîne plusieurs appels légitimes dans le
      même tour) ; le moteur déduplique les relances réseau sur message_id. */
@@ -5920,8 +5897,6 @@ function corpsChat(historique, attachments, stream) {
     ...(typeof idConversation === 'string' && idConversation ? { conversation_id: idConversation } : {}),
     /* §8.7-4 (plan réinjecté) : le plan visible du HUD repart à CHAQUE tour. */
     ...(plan.length ? { plan } : {}),
-    /* v1.2 (anti-bâclage, item 12) : température préférée → route.ts → moteur. */
-    temperature: (Number.isFinite(t) ? Math.min(2, Math.max(0, t)) : 0.6),
     /* P0 (audit fainéant) : effort du HUD → route.ts → sidecar → moteur →
        pont (reasoning_effort). */
     effort: effortChoisi,
@@ -7497,17 +7472,11 @@ $('telecharger-conversations')?.addEventListener('click', () => exporterToutesCo
    le bouton. `afficherJournal()` n'est PLUS appelé ici : c'était le clic qui
    ouvrait la vue, et l'appeler au chargement aurait forcé l'ouverture du
    journal au démarrage. La fonction reste appelée depuis le HUD journal. */
-$('rechercher-conversations')?.addEventListener('click', () => {
+$('filtre-discussions')?.addEventListener('click', () => {
   const zone = document.querySelector('.side-recherche');
   if (!zone) return;
   zone.classList.toggle('ouverte');
   if (zone.classList.contains('ouverte')) rechercheConversationsEl?.focus();
-});
-$('filtre-discussions')?.addEventListener('click', () => {
-  const zone = document.querySelector('.side-recherche');
-  if (!zone) return;
-  zone.classList.add('ouverte');
-  rechercheConversationsEl?.focus();
 });
 /* v20261007 (dq) : l'écouteur #ajouter-projet part avec le bloc « Projets ». */
 ouvrirCompteEl.addEventListener('click', () => {
@@ -8301,7 +8270,6 @@ function majBadgeModele() {
       if (bouton) bouton.setAttribute('aria-expanded', 'false');
     }
     fermerHudContexte();
-    fermerHudJournal();
     /* Le navigateur est un HUD DOCKÉ (comme le rendu) : il ne ferme pas au clic
        extérieur, sinon on ne pourrait plus cliquer la conversation en naviguant.
        Il se ferme par son bouton, le bouton d'en-tête, ou Échap. */
@@ -8388,8 +8356,9 @@ function memoriserSectionReplie(cle, replie) {
     localStorage.setItem(CLE_HUD_REPLIE, JSON.stringify(v));
   } catch (_) { /* quota plein ou stockage interdit : sans consequence */ }
 }
-function sectionPliable(panneau, cle, nom) {
-  const replie = sectionsReplies().indexOf(cle) >= 0;
+function sectionPliable(panneau, cle, nom, replieParDefaut = false) {
+  const mem = sectionsReplies();
+  const replie = replieParDefaut ? mem.indexOf('open:' + cle) < 0 : mem.indexOf(cle) >= 0;
   const titre = document.createElement('button');
   titre.type = 'button';
   titre.className = 'hud-section-titre';
@@ -8411,7 +8380,8 @@ function sectionPliable(panneau, cle, nom) {
     const ouvert = titre.getAttribute('aria-expanded') === 'true';
     titre.setAttribute('aria-expanded', ouvert ? 'false' : 'true');
     corps.hidden = ouvert;
-    memoriserSectionReplie(cle, ouvert);
+    if (replieParDefaut) memoriserSectionReplie('open:' + cle, !ouvert);
+    else memoriserSectionReplie(cle, ouvert);
   });
   panneau.append(titre, corps);
   return corps;
@@ -8431,22 +8401,28 @@ function rendreHud(modeles, dispo) {
   majBadgeEffort();
   const selectionCourante = modeleChoisi ? modeleChoisi.id : 'auto';
 
-  const corpsActif = sectionPliable(panneau, 'actif', 'Actif');
-  corpsActif.appendChild(itemModeleHud({ id: 'auto', name: 'auto (sans relais)', provider: 'meilleur dispo, un seul essai', up: true, local: false, active: false }, selectionCourante));
+  const corpsActif = sectionPliable(panneau, 'actif', 'Auto');
+  corpsActif.appendChild(itemModeleHud({ id: 'auto', name: 'Auto', provider: 'Meilleur modèle disponible', up: true, local: false, active: false }, selectionCourante));
 
   /* chat:false (garde, traduction) = jamais un modèle de conversation —
      retirés du HUD (sélection morte = réponse « flemmard » instantanée).
      Un ancien choix mémorisé reste visible (sinon sélection fantôme). */
   const visible = (m) => m.chat !== false || (modeleChoisi && m.id === modeleChoisi.id);
   const cloud = modeles.filter((m) => !m.local && visible(m));
+  const cloudDispo = cloud.filter((m) => m.up || m.pause || m.id === selectionCourante);
+  const cloudIndispo = cloud.filter((m) => !m.up && !m.pause && m.id !== selectionCourante);
   const locaux = modeles.filter((m) => m.local && visible(m));
-  if (cloud.length) {
-    const corpsCloud = sectionPliable(panneau, 'cloud', 'Cloud');
-    for (const m of cloud) corpsCloud.appendChild(itemModeleHud(m, selectionCourante));
+  if (cloudDispo.length) {
+    const corpsCloud = sectionPliable(panneau, 'cloud', 'Disponibles');
+    for (const m of cloudDispo) corpsCloud.appendChild(itemModeleHud(m, selectionCourante));
   }
   if (locaux.length) {
     const corpsLocal = sectionPliable(panneau, 'local', 'Local');
     for (const m of locaux) corpsLocal.appendChild(itemModeleHud(m, selectionCourante));
+  }
+  if (cloudIndispo.length) {
+    const corpsIndispo = sectionPliable(panneau, 'indispo', 'Clé requise (' + cloudIndispo.length + ')', true);
+    for (const m of cloudIndispo) corpsIndispo.appendChild(itemModeleHud(m, selectionCourante));
   }
   if (!cloud.length && !locaux.length) {
     const vide = document.createElement('p');
@@ -8496,7 +8472,6 @@ async function chargerModelesHud(rafraichir = false) {
   const panneau = panneauReglages();
   if (!bouton || !panneau) return;
   majBadgeModele();
-  majBadgeTemp();
   /* Modèle restauré depuis localStorage : effort cas par cas ré-appliqué
      dès le chargement (sinon un vieux réglage global perdurait). DANS L'ORDRE
      des listeners : le try/catch garantit que l'abonnement au clic du bouton
@@ -8510,7 +8485,6 @@ async function chargerModelesHud(rafraichir = false) {
     /* Les trois sections sont toujours rendues : effort et température ne
        dépendent pas du catalogue, seul le modèle peut manquer (chargement). */
     rendreHudEffort();
-    rendreHudTemp();
     panneau.hidden = false;
     bouton.setAttribute('aria-expanded', 'true');
     if (!hudCharge) chargerModelesHud(false);
@@ -8568,37 +8542,19 @@ function fermerHudEffort() { /* panneau commun : la sélection ne le ferme plus 
 function itemEffortHud(e) {
   const item = document.createElement('button');
   item.type = 'button';
-  item.className = 'hud-item' + (e.v === effortChoisi ? ' actif' : '');
-  const point = document.createElement('span');
-  point.className = 'hud-point';
-  point.setAttribute('aria-hidden', 'true');
-  const infos = document.createElement('span');
-  infos.className = 'hud-item-infos';
-  const nom = document.createElement('span');
-  nom.className = 'hud-item-nom';
-  nom.textContent = e.nom;
-  const aide = document.createElement('span');
-  aide.className = 'hud-item-provider';
-  aide.textContent = e.aide;
-  infos.append(nom, aide);
-  item.append(point, infos);
-  if (e.v === effortChoisi) {
-    const badge = document.createElement('span');
-    badge.className = 'hud-badge actif';
-    badge.textContent = 'actif';
-    item.appendChild(badge);
-  }
+  item.className = 'hud-effort-pill' + (e.v === effortChoisi ? ' actif' : '');
+  item.textContent = e.nom;
+  item.title = e.aide;
+  item.setAttribute('aria-pressed', e.v === effortChoisi ? 'true' : 'false');
   item.addEventListener('click', (ev) => {
     ev.stopPropagation();
     effortChoisi = e.v;
     try { localStorage.setItem(CLE_EFFORT, e.v); } catch { /* stockage optionnel */ }
-    /* Cas par cas : mémorisé AUSSI pour le modèle courant — le retour sur
-       ce modèle ré-applique ce choix (plutôt que la recommandation). */
     if (modeleChoisi && !modeleChoisi.local) {
       try { localStorage.setItem(CLE_EFFORT_MODELE + ':' + modeleChoisi.id, e.v); } catch { /* stockage optionnel */ }
     }
     majBadgeEffort();
-    fermerHudEffort();
+    rendreHudEffort();
   });
   return item;
 }
@@ -8608,83 +8564,23 @@ function rendreHudEffort() {
   if (!panneau) return;
   panneau.replaceChildren();
   const titre = document.createElement('div');
-  titre.className = 'hud-section-titre';
-  titre.textContent = 'Effort de raisonnement';
+  titre.className = 'hud-section-titre hud-section-statique';
+  titre.textContent = 'Raisonnement';
   panneau.appendChild(titre);
-  for (const e of EFFORTS) panneau.appendChild(itemEffortHud(e));
-  const note = document.createElement('div');
-  note.className = 'hud-note';
-  note.textContent = 'Cas par cas : recommandation par modèle au changement, choix manuel mémorisé par modèle. Sans effet sur les modèles qui n’annoncent pas `efforts`.';
-  panneau.appendChild(note);
-}
-
-/* ---------- Température rapide (pied de page) ---------- */
-const TEMPS = [
-  { v: 0.2, nom: 'Précis', aide: 'Factuel, peu de fantaisie.' },
-  { v: 0.6, nom: 'Équilibré', aide: 'Valeur par défaut recommandée.' },
-  { v: 1.0, nom: 'Créatif', aide: 'Plus de variété et d’idées.' },
-  { v: 1.5, nom: 'Audacieux', aide: 'Très créatif, inexactitudes possibles.' },
-  { v: 2.0, nom: 'Maximum', aide: 'Chaos contrôlé.' },
-];
-function temperatureChoisie() {
-  const v = preferences.temperature;
-  return (typeof v === 'number' && Number.isFinite(v)) ? Math.max(0, Math.min(2, v)) : 0.6;
-}
-function majBadgeTemp() {
-  const el = document.getElementById('temp-actif-nom');
-  if (el) el.textContent = temperatureChoisie().toFixed(1);
-  const partie = document.querySelector('.reglage-partie-temp');
-  if (partie) partie.title = `Température des modèles : ${temperatureChoisie().toFixed(1)}`;
-}
-/* v20261007 (dh) : voir fermerHudEffort — panneau commun. */
-function fermerHudTemp() { /* panneau commun : la sélection ne le ferme plus */ }
-function itemTempHud(e) {
-  const item = document.createElement('button');
-  item.type = 'button';
-  item.className = 'hud-item' + (e.v === temperatureChoisie() ? ' actif' : '');
-  const point = document.createElement('span');
-  point.className = 'hud-point';
-  point.setAttribute('aria-hidden', 'true');
-  const infos = document.createElement('span');
-  infos.className = 'hud-item-infos';
-  const nom = document.createElement('span');
-  nom.className = 'hud-item-nom';
-  nom.textContent = e.v.toFixed(1) + ' · ' + e.nom;
-  const aide = document.createElement('span');
-  aide.className = 'hud-item-provider';
-  aide.textContent = e.aide;
-  infos.append(nom, aide);
-  item.append(point, infos);
-  if (e.v === temperatureChoisie()) {
-    const badge = document.createElement('span');
-    badge.className = 'hud-badge actif';
-    badge.textContent = 'actif';
-    item.appendChild(badge);
+  const grille = document.createElement('div');
+  grille.className = 'hud-efforts-grille';
+  grille.setAttribute('role', 'group');
+  grille.setAttribute('aria-label', 'Effort de raisonnement');
+  for (const e of EFFORTS) grille.appendChild(itemEffortHud(e));
+  panneau.appendChild(grille);
+  const actif = EFFORTS.find((e) => e.v === effortChoisi);
+  if (actif) {
+    const note = document.createElement('div');
+    note.className = 'hud-note';
+    note.textContent = actif.aide;
+    panneau.appendChild(note);
   }
-  item.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    enregistrerPreference('temperature', e.v);
-    majBadgeTemp();
-    fermerHudTemp();
-  });
-  return item;
 }
-function rendreHudTemp() {
-  const panneau = document.getElementById('hud-temp');
-  if (!panneau) return;
-  panneau.replaceChildren();
-  const titre = document.createElement('div');
-  titre.className = 'hud-section-titre';
-  titre.textContent = 'Température des modèles';
-  panneau.appendChild(titre);
-  for (const e of TEMPS) panneau.appendChild(itemTempHud(e));
-  const note = document.createElement('div');
-  note.className = 'hud-note';
-  note.textContent = '0 = précis, 2 = audacieux. Certains modèles gardent leur réglage propre (ex. NVIDIA).';
-  panneau.appendChild(note);
-}
-/* v20261007 (dh) : l'initialisation de la température est faite par
-   initHudReglages — un seul bouton pour modèle + effort + température. */
 
 /* ---------- Contexte (tokens de la discussion) ---------- */
 /* LIMITES_CTX déclarées près de CLE_MODELE (anti-TDZ à l'init). */
@@ -8842,104 +8738,7 @@ function rendreHudContexte() {
   tacheFond(() => { try { majBadgeContexte(); } catch (_) {} }, 5000);
 })();
 
-/* ---------- v banc 20261006 — HUD journal debug (§3) ----------
-   Le HUD lui-même est conservé : traces (modèle servi, fin, usage, latence,
-   payload) et erreurs de cascade, toujours local.
-   v20261007 (dq) : le badge #journal-actif-nom et le bouton #btn-journal du
-   pied du composeur sont retirés ; la fonction ne faisait QUE peindre ce badge
-   et mettre à jour son title. Le HUD s'ouvre désormais par #ouvrir-journal,
-   dans la barre latérale. */
-/* v20261007 (dw) : #ouvrir-journal retire sur demande — c'est le DERNIER
-   point d'entree du HUD journal (le #btn-journal du pied avait deja disparu
-   en dq). Le panneau #hud-journal reste dans le DOM et rendreHudJournal()
-   fonctionne toujours : il n'a plus de declencheur, il n'est donc plus mort,
-   seulement inatteignable. On ne supprime pas le rendu : le retirer aussi
-   ferait perdre les traces de debug a la moindre reprise.
-   Consequence : plus rien n'ecrit plus le title du declencheur, donc
-   majBadgeJournal() n'a plus d'effet observable et ne pouvait plus que
-   planter sur un element absent. */
-function majBadgeJournal() {
-  /* plus de declencheur : le compteur de traces reste consultable dans
-     window.__athenaDebug, et le HUD affiche deja chaque appel. */
-}
-function fermerHudJournal() {
-  const panneau = document.getElementById('hud-journal');
-  if (!panneau || panneau.hidden) return;
-  panneau.hidden = true;
-}
-window.__athenaRendreJournal = rendreHudJournal;
-function rendreHudJournal() {
-  const panneau = document.getElementById('hud-journal');
-  if (!panneau) return;
-  panneau.replaceChildren();
-  const dbg = window.__athenaDebug || { traces: [], journal: [] };
-  majBadgeJournal();
-  const titre = document.createElement('div');
-  titre.className = 'hud-section-titre';
-  titre.textContent = 'Journal debug — appels récents';
-  panneau.appendChild(titre);
-  const vider = document.createElement('button');
-  vider.type = 'button';
-  vider.className = 'settings-tab';
-  vider.textContent = 'Vider le journal';
-  vider.addEventListener('click', () => {
-    dbg.traces.length = 0;
-    dbg.journal.length = 0;
-    dernierTracer = null;
-    rendreHudJournal();
-  });
-  panneau.appendChild(vider);
-  if (dbg.journal.length) {
-    const he = document.createElement('div');
-    he.className = 'hud-note';
-    he.textContent = 'Erreurs de cascade (' + dbg.journal.length + ') :';
-    panneau.appendChild(he);
-    dbg.journal.slice(-8).forEach((l) => {
-      const r = document.createElement('div');
-      r.className = 'hud-note';
-      r.textContent = '✗ ' + l;
-      panneau.appendChild(r);
-    });
-  }
-  const traces = dbg.traces.slice(-40).reverse();
-  if (!traces.length) {
-    const vide = document.createElement('div');
-    vide.className = 'hud-note';
-    vide.textContent = 'Aucun appel enregistré pour l\'instant.';
-    panneau.appendChild(vide);
-    return;
-  }
-  traces.forEach((t) => {
-    const r = document.createElement('div');
-    r.className = 'hud-note';
-    const hh = new Date(t.t).toLocaleTimeString('fr-FR');
-    const u = t.usage;
-    r.textContent = (t.erreur ? '✗ ' : '✓ ') + hh + ' · ' + (t.provider || '?')
-      + ' · ' + (t.servi || '?')
-      + (t.fin ? ' · fin=' + t.fin : '')
-      + (u ? ' · p' + u.prompt + '/c' + u.complet + ' (r' + u.raison + ')' : '')
-      + ' · ' + (Math.round((t.ms || 0) / 100) / 10) + ' s'
-      + (t.payload && t.payload.max_tokens ? ' · mt' + t.payload.max_tokens : '')
-      + (t.erreur ? ' · ' + t.erreur : '');
-    r.title = JSON.stringify(t.payload || {});
-    panneau.appendChild(r);
-  });
-}
-(function initHudJournal() {
-  /* v20261007 (dw) : #ouvrir-journal retire, et avec lui le dernier
-     declencheur. Ce bloc ne cable donc plus rien ; le panneau #hud-journal et
-     rendreHudJournal() restent en place pour qu'une reactivation future soit
-     un simple re-bouton, pas une reecriture. */
-  const panneau = document.getElementById('hud-journal');
-  if (!panneau) return;
-panneau.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); fermerHudJournal(); }
-  });
-  panneau.addEventListener('click', (e) => e.stopPropagation());
-})();
-
-/* v20261007 (dh) : l'initialisation de l'effort est faite par
-   initHudReglages — un seul bouton pour modèle + effort + température. */
+function majBadgeJournal() {}
 
 /* ---------- HUD — NAVIGATEUR DU MODÈLE (v1.3, surface interactive) ----------
    Le panneau EST le navigateur : une image de la page que la personne peut
