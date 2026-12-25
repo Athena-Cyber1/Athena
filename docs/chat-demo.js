@@ -9902,14 +9902,59 @@ function limiteDiscussion() {
   return LIMITE_DEFAUT_CTX;
 }
 function formatK(n) {
-  const x = Math.round(n);
+  const x = Math.max(0, Math.round(n));
+  if (x >= 1000000) {
+    const m = x / 1000000;
+    return (Math.abs(m - Math.round(m)) < 0.08 ? String(Math.round(m)) : m.toFixed(1).replace('.', ',')) + 'M';
+  }
   if (x < 1000) return String(x);
   return (x / 1000).toFixed(x < 10000 ? 1 : 0).replace('.', ',') + 'k';
+}
+function calculerDetailContexte() {
+  const c = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
+  const msgs = (c && c.messages) || [];
+  const systemTok = 1200;
+  let toolsTok = 750;
+  let convoTok = 0;
+  for (const m of msgs) {
+    if (!m) continue;
+    const txt = String(m.content || '');
+    const t = Math.ceil(txt.length / 3.5) + 4;
+    if (txt.includes('<resultat_commande>') || txt.includes('<resultat_lecture>') || txt.includes('<resultat_navigateur>')) {
+      toolsTok += t;
+    } else {
+      convoTok += t;
+    }
+  }
+  const rBase = typeof jetonsParRole === 'function' ? jetonsParRole() : { fichiers: 0 };
+  let filesTok = rBase.fichiers || 0;
+  const fichiersDetails = [];
+  for (const m of msgs) {
+    if (!m || !Array.isArray(m.attachments)) continue;
+    for (const a of m.attachments) {
+      if (!a || !a.name) continue;
+      const t = String(a.texte || a.contenu || a.text || '');
+      fichiersDetails.push({ nom: a.name, tok: t ? Math.ceil(t.length / 3.5) : 24 });
+    }
+  }
+  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
+    const allVfs = window.AthenaSandbox.vfs.all();
+    for (const [k, v] of Object.entries(allVfs)) {
+      const tk = Math.ceil(String(v || '').length / 3.5);
+      filesTok += tk;
+      fichiersDetails.push({ nom: k, tok: tk });
+    }
+  }
+  const planTxt = (typeof planEtapes !== 'undefined' && Array.isArray(planEtapes)) ? planEtapes.join('\n') : '';
+  const memTok = planTxt ? Math.ceil(planTxt.length / 3.5) + 40 : 0;
+  const totalTok = systemTok + toolsTok + filesTok + convoTok + memTok;
+  return { systemTok, toolsTok, filesTok, convoTok, memTok, totalTok, fichiersDetails };
 }
 function majBadgeContexte() {
   const el = document.getElementById('contexte-actif-nom');
   if (!el) return;
-  const u = jetonsDiscussion();
+  const det = calculerDetailContexte();
+  const u = det.totalTok;
   const lim = limiteDiscussion();
   el.textContent = lim ? formatK(u) + '/' + formatK(lim) : formatK(u);
   const bouton = document.getElementById('btn-contexte');
@@ -9962,50 +10007,8 @@ function rendreHudContexte() {
   const c = conversationOuverte();
   const msgs = (c && c.messages) || [];
   const lim = limiteDiscussion() || LIMITE_DEFAUT_CTX;
-  const fmtTok = (n) => {
-    const x = Math.max(0, Math.round(n));
-    if (x >= 1000000) return (x / 1000000).toFixed(1) + 'M';
-    if (x >= 1000) return (x / 1000).toFixed(x < 100000 ? 1 : 0) + 'K';
-    return String(x);
-  };
-
-  /* Estimation réaliste par catégorie (alignée sur la formule car./3.5 du shim) */
-  const systemTok = 1200;
-  let toolsTok = 750; /* schéma outils natifs */
-  let convoTok = 0;
-  for (const m of msgs) {
-    if (!m) continue;
-    const txt = String(m.content || '');
-    const t = Math.ceil(txt.length / 3.5) + 4;
-    if (txt.includes('<resultat_commande>') || txt.includes('<resultat_lecture>') || txt.includes('<resultat_navigateur>')) {
-      toolsTok += t;
-    } else {
-      convoTok += t;
-    }
-  }
-  const rBase = jetonsParRole();
-  let filesTok = rBase.fichiers;
-  const fichiersDetails = [];
-  for (const m of msgs) {
-    if (!m || !Array.isArray(m.attachments)) continue;
-    for (const a of m.attachments) {
-      if (!a || !a.name) continue;
-      const t = String(a.texte || a.contenu || a.text || '');
-      fichiersDetails.push({ nom: a.name, tok: t ? Math.ceil(t.length / 3.5) : 24 });
-    }
-  }
-  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
-    const allVfs = window.AthenaSandbox.vfs.all();
-    for (const [k, v] of Object.entries(allVfs)) {
-      const tk = Math.ceil(String(v || '').length / 3.5);
-      filesTok += tk;
-      fichiersDetails.push({ nom: k, tok: tk });
-    }
-  }
-  const planTxt = Array.isArray(planEtapes) ? planEtapes.join('\n') : '';
-  const memTok = planTxt ? Math.ceil(planTxt.length / 3.5) + 40 : 0;
-
-  const totalTok = systemTok + toolsTok + filesTok + convoTok + memTok;
+  const fmtTok = (n) => formatK(n).replace('k', 'K');
+  const { systemTok, toolsTok, filesTok, convoTok, memTok, totalTok, fichiersDetails } = calculerDetailContexte();
   const ratio = lim ? Math.max(0, Math.min(1, totalTok / lim)) : 0;
   const pct = Math.min(100, Math.round(ratio * 100));
 
