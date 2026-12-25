@@ -14,8 +14,9 @@ import { PAGES_INDEX_HTML } from "@/lib/pages-index-html";
    explicitement les providers LLM directs + le Worker + le relais local. */
 const CSP = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
-  "connect-src 'self' http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010 https://api.openai.com https://api.groq.com https://openrouter.ai https://api.deepseek.com https://api.mistral.ai https://api.together.xyz https://generativelanguage.googleapis.com https://api.cerebras.ai https://api.studio.nebius.ai https://api.x.ai https://api.tokenrouter.com https://text.pollinations.ai https://athena.amineelbekkai8.workers.dev https://integrate.api.nvidia.com",
+  `script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net${process.env.NODE_ENV === "production" ? " 'wasm-unsafe-eval'" : " 'unsafe-eval' 'wasm-unsafe-eval'"}`,
+  "worker-src 'self' blob:",
+  "connect-src 'self' http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010 https://cdn.jsdelivr.net https://api.openai.com https://api.groq.com https://openrouter.ai https://api.deepseek.com https://api.mistral.ai https://api.together.xyz https://generativelanguage.googleapis.com https://api.cerebras.ai https://api.studio.nebius.ai https://api.x.ai https://api.tokenrouter.com https://text.pollinations.ai https://athena.amineelbekkai8.workers.dev https://integrate.api.nvidia.com",
   "img-src 'self' data: blob: https:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",

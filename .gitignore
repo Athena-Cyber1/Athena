@@ -34,6 +34,7 @@ tests/bench-jsdom-baseline.json
 /public/chat-demo.js
 /public/ux-plus.js
 /public/completion-engine.js
+/public/sandbox-tools.js
 /public/demo/
 /public/api-shim.js
 /public/_index.html

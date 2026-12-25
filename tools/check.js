@@ -221,6 +221,7 @@ try {
   for (const [srcRel, uiRel] of [
     ['ux-plus.js', path.join('js', 'ux-plus.js')],
     ['completion-engine.js', path.join('js', 'completion-engine.js')],
+    ['sandbox-tools.js', path.join('js', 'sandbox-tools.js')],
   ]) {
     const uxA = path.join(dir, srcRel);
     const uxB = path.join(uiDir, uiRel);

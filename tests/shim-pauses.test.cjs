@@ -174,10 +174,10 @@ V(ao && typeof ao.schema === 'object' && typeof ao.ajouter === 'function'
   'window.__athenaOutils expose (schema/ajouter/accumuler/versBlocs)',
   JSON.stringify(Object.keys(ao || {})));
 const nomsOutils = (ao.schema || []).map((s) => s && s.function && s.function.name).join(',');
-V(nomsOutils === 'exec,read_file,grep,list_dir,write_file',
-  'schema function calling : 5 outils attendus', nomsOutils);
+V(nomsOutils === 'exec,read_file,grep,list_dir,write_file,patch_file,run_file',
+  'schema function calling : 7 outils attendus', nomsOutils);
 const cFc = ao.ajouter({ fc: true }, {});
-V(cFc && Array.isArray(cFc.tools) && cFc.tools.length === 5 && cFc.tool_choice === 'auto',
+V(cFc && Array.isArray(cFc.tools) && cFc.tools.length === 7 && cFc.tool_choice === 'auto',
   'entree fc -> corps porte tools + tool_choice auto',
   JSON.stringify({ n: cFc && cFc.tools && cFc.tools.length, tc: cFc && cFc.tool_choice }));
 const cNoFc = ao.ajouter({ fc: false }, {});
@@ -198,12 +198,16 @@ V(blocsLect.indexOf('```athena-read fichier="C:\\a\\b.js" debut=1 fin=20') >= 0
 const blocsSuite = ao.versBlocs([
   { name: 'grep', args: JSON.stringify({ motif: 'TODO', chemin: 'C:\\a', sous: false }) },
   { name: 'write_file', args: JSON.stringify({ chemin: 'C:\\a\\f.txt', contenu: 'salut' }) },
+  { name: 'patch_file', args: JSON.stringify({ chemin: 'a/b.js', recherche: 'x=1', remplacement: 'x=2' }) },
+  { name: 'run_file', args: JSON.stringify({ chemin: 'a/b.js', test: true }) },
   { name: 'exec', args: '{json illisible' },
 ]);
 V(blocsSuite.indexOf('```athena-grep motif="TODO" chemin="C:\\a" sous=false') >= 0
-  && blocsSuite.indexOf('```athena-file chemin="C:\\a\\f.txt"\nsalut') >= 0,
-  'tool_calls grep/write -> blocs athena-grep / athena-file (args illisible ignore)',
-  JSON.stringify(blocsSuite).slice(0, 240));
+  && blocsSuite.indexOf('```athena-file chemin="C:\\a\\f.txt"\nsalut') >= 0
+  && blocsSuite.indexOf('```athena-patch chemin="a/b.js"\n<<<OLD\nx=1\n===\nx=2\n>>>NEW\n```') >= 0
+  && blocsSuite.indexOf('```athena-run chemin="a/b.js" test=true\n```') >= 0,
+  'tool_calls grep/write/patch/run -> blocs athena-* (args illisible ignore)',
+  JSON.stringify(blocsSuite).slice(0, 320));
 const appelsAcc = ao.accumuler(ao.accumuler([], { tool_calls: [{ index: 0, function: { name: 'exe' } }] }),
   { tool_calls: [{ index: 0, function: { name: 'c', arguments: '{"commande":"ls"}' } }] });
 V(appelsAcc.length === 1 && appelsAcc[0].name === 'exec' && appelsAcc[0].args === '{"commande":"ls"}',

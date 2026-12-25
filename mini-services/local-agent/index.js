@@ -3208,7 +3208,120 @@ const serveur = http.createServer(async (req, res) => {
       return;
     }
 
-    json(res, 404, { erreur: 'route inconnue (GET /sante, GET /journal, GET /read, GET /list, POST /grep, POST /exec, POST /write, POST /browser)' }, origin, req);
+    /* ==== v1.5.0 : POST /run — exécuter / tester un fichier du workspace ==== */
+    if (req.method === 'POST' && chemin === '/run') {
+      if (READ_ONLY) {
+        json(res, 403, { erreur: 'agent en mode lecture seule (--mode read) : /run interdit' }, origin, req);
+        return;
+      }
+      let brutr;
+      try { brutr = await lireCorps(req, 32 * 1024); }
+      catch (e) {
+        json(res, (e && e.code) || 400, { erreur: (e && e.message) || 'corps illisible' }, origin, req);
+        return;
+      }
+      let corpsr = {};
+      try { corpsr = JSON.parse(brutr || '{}'); } catch (_) {}
+      if (!corpsr || typeof corpsr !== 'object') {
+        json(res, 400, { erreur: 'corps JSON objet attendu' }, origin, req);
+        return;
+      }
+      const cheminDemande = String(corpsr.chemin || corpsr.path || corpsr.file || '').trim();
+      const modeTest = corpsr.test === true;
+      if (!cheminDemande || cheminDemande.length > 500 || cheminDemande.includes('\0')) {
+        json(res, 400, { erreur: 'chemin de fichier requis (≤500 car.)' }, origin, req);
+        return;
+      }
+      const baseRacine = ALLOW_DIR || process.cwd();
+      const abs = path.resolve(baseRacine, cheminDemande);
+      if (!estDans(abs, baseRacine)) {
+        json(res, 403, { erreur: 'fichier hors de la zone de travail', chemin: abs.slice(0, 300) }, origin, req);
+        return;
+      }
+      if (!estFichier(abs)) {
+        json(res, 404, { erreur: 'fichier introuvable pour /run', chemin: abs }, origin, req);
+        return;
+      }
+      const ext = path.extname(abs).toLowerCase();
+      const q = (s) => '"' + String(s).replace(/"/g, '\\"') + '"';
+      let interpreteur = '';
+      let cmdRun = '';
+      if (ext === '.py') {
+        interpreteur = modeTest ? 'pytest' : 'python';
+        cmdRun = modeTest ? ('python -m pytest -q ' + q(abs)) : ('python ' + q(abs));
+      } else if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+        interpreteur = modeTest ? 'node --test' : 'node';
+        cmdRun = modeTest ? ('node --test ' + q(abs)) : ('node ' + q(abs));
+      } else if (ext === '.ts') {
+        interpreteur = modeTest ? 'bun test' : 'bun';
+        cmdRun = modeTest ? ('bun test ' + q(abs)) : ('bun run ' + q(abs));
+      } else if (ext === '.ps1') {
+        interpreteur = 'powershell';
+        cmdRun = 'powershell -NoProfile -ExecutionPolicy Bypass -File ' + q(abs);
+      } else if (ext === '.sh') {
+        interpreteur = 'bash';
+        cmdRun = 'bash ' + q(abs);
+      } else {
+        json(res, 400, { erreur: 'extension non exécutable via /run : ' + (ext || '(sans extension)') }, origin, req);
+        return;
+      }
+      const fpRun = empreinteAction(['run', abs, interpreteur]);
+      if (!AUTO) {
+        if (corpsr.confirme !== true) {
+          const nonce = emettreNonce(fpRun);
+          json(res, 428, {
+            erreur: 'confirmation requise',
+            besoin_confirmation: true,
+            nonce,
+            commande: cmdRun,
+            chemin: abs,
+            interpreteur,
+            pret: true,
+          }, origin, req);
+          return;
+        }
+        if (!consommerNonce(corpsr.nonce, fpRun)) {
+          const nonce = emettreNonce(fpRun);
+          json(res, 428, {
+            erreur: 'confirmation invalide ou expirée',
+            besoin_confirmation: true,
+            nonce,
+            commande: cmdRun,
+            chemin: abs,
+            interpreteur,
+            pret: true,
+          }, origin, req);
+          return;
+        }
+      }
+      let tr = Number(corpsr.timeout_ms);
+      if (!Number.isFinite(tr)) tr = TIMEOUT_MS;
+      tr = Math.max(TIMEOUT_MIN_MS, Math.min(TIMEOUT_MS, tr));
+      if (execEnVol >= EXEC_CONCURRENTS_MAX) {
+        json(res, 429, { erreur: 'trop d\'exécutions simultanées' }, origin, req);
+        return;
+      }
+      execEnVol += 1;
+      try {
+        const rr = await executer(cmdRun, path.dirname(abs), tr);
+        journaliser({ ts: Date.now(), commande: ('run ' + cheminDemande).slice(0, 200), ok: rr.ok, code: rr.code, duree_ms: rr.duree_ms });
+        json(res, 200, {
+          ok: rr.ok,
+          code: rr.code,
+          stdout: rr.stdout,
+          stderr: rr.stderr,
+          duree_ms: rr.duree_ms,
+          chemin: abs,
+          interpreteur,
+          commande: cmdRun,
+        }, origin, req);
+      } finally {
+        execEnVol = Math.max(0, execEnVol - 1);
+      }
+      return;
+    }
+
+    json(res, 404, { erreur: 'route inconnue (GET /sante, GET /journal, GET /read, GET /list, POST /grep, POST /exec, POST /run, POST /write, POST /patch, POST /batch, POST /browser)' }, origin, req);
   } catch (e) {
     /* v1.3.8 : le détail (chemins, erreurs système) reste dans les logs. */
     console.error(`[local-agent] erreur interne : ${String((e && e.stack) || e).slice(0, 500)}`);

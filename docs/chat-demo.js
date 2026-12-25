@@ -2861,8 +2861,8 @@ const LANGAGES_BLOC = {
    Les passer au coloriseur les massacrerait (le plan deviendrait illisible
    parce que ses mots seraient colories comme des mots-cles). Ils sortent
    donc en amont, avec les etiquettes inconnues. */
-const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-browser',
-  'athena-read', 'athena-grep', 'athena-list', 'athena-plan', ''];
+const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-patch', 'athena-run',
+  'athena-browser', 'athena-read', 'athena-grep', 'athena-list', 'athena-plan', ''];
 
 /* Un attribut `class` de hljs peut contenir plusieurs jetons
    ("hljs-title function_"). On retourne la liste complete. */
@@ -3008,6 +3008,58 @@ function creerBlocCode(langage, code) {
     });
     actionsBloc.insertBefore(lancer, copier);
   }
+  /* Exécution & test direct de fichier (local-agent /run OU sandbox navigateur JS/HTML/Python) */
+  if ((langage || '').toLowerCase() === 'athena-run') {
+    pre.classList.add('run-bloc');
+    const runBtn = document.createElement('button');
+    runBtn.type = 'button';
+    runBtn.className = 'code-exec code-run';
+    runBtn.title = 'Exécuter / tester ce fichier (agent local ou sandbox navigateur)';
+    runBtn.setAttribute('aria-label', 'Exécuter le fichier');
+    runBtn.textContent = 'Exécuter';
+    runBtn.addEventListener('click', async () => {
+      const c = conversationOuverte();
+      if (c && c._budgetEpuise) {
+        notifier('Budget d’exécution épuisé.');
+        return;
+      }
+      const d = await lancerExecutionFichier(code, runBtn, codeEl, {});
+      if (d) enchainerApresExec(c, [d], codeEl.closest ? (codeEl.closest('.bubble') || null) : null);
+    });
+    actionsBloc.insertBefore(runBtn, copier);
+  }
+  /* UI minimaliste 1-ligne (style screen) pour les blocs outils :
+     label doux + 1re ligne monospace tronquée + statut + chevron ▸ ; clic déplie. */
+  const langBas = (langage || '').toLowerCase();
+  const labelsOutils = {
+    'athena-exec': 'Shell',
+    'athena-read': 'Lecture',
+    'athena-grep': 'Recherche',
+    'athena-list': 'Liste',
+    'athena-run': 'Exécution',
+    'athena-browser': 'Navigateur',
+  };
+  if (labelsOutils[langBas]) {
+    pre.classList.add('outil-ligne');
+    etiquette.textContent = labelsOutils[langBas];
+    const apercu = document.createElement('span');
+    apercu.className = 'outil-apercu';
+    const premLigne = String(code || '').trim().split(/\r?\n/)[0] || '';
+    apercu.textContent = premLigne.slice(0, 140);
+    apercu.title = premLigne;
+    const statutSpan = document.createElement('span');
+    statutSpan.className = 'outil-statut';
+    const chev = document.createElement('span');
+    chev.className = 'outil-chev';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.textContent = '▸';
+    tete.insertBefore(apercu, actionsBloc);
+    tete.append(statutSpan, chev);
+    tete.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+      pre.classList.toggle('deplie');
+    });
+  }
   /* v20261001 : HTML/SVG → bouton « Interpréter » (rendu immédiat dans le
      HUD à droite, iframe sandboxée + console des erreurs). */
   if (/^(html?|xhtml|svg)$/i.test((langage || '').trim())) {
@@ -3136,59 +3188,148 @@ function creerBlocFichier(params, contenu) {
       texte = lignes.slice(1).join('\n').replace(/^\n/, '');
     }
   }
+  /* Synchronise immédiatement dans le VFS navigateur + calcule les vraies stats diff +N / -M */
+  let statsDiff = { ajouts: texte ? texte.split(/\r?\n/).length : 0, suppressions: 0 };
+  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
+    const prevRec = window.AthenaSandbox.vfs.get(chemin);
+    if (prevRec && typeof prevRec.contenu === 'string') {
+      statsDiff = window.AthenaSandbox.compterDiff(prevRec.contenu, texte);
+    }
+  }
   const carte = document.createElement('div');
   carte.className = 'file-bloc';
   carte.dataset.chemin = chemin;
   carte._contenuComplet = texte;
   const tete = document.createElement('div');
-  tete.className = 'file-tete';
-  tete.appendChild(icoSvg('file'));
+  tete.className = 'file-tete file-ouvre';
+  const extBadge = (nomBaseFichier(chemin).split('.').pop() || 'txt').slice(0, 4).toUpperCase();
+  const icoLang = document.createElement('span');
+  icoLang.className = 'file-ico-lang';
+  icoLang.textContent = extBadge;
+  const chNorm = String(chemin || '').replace(/\\/g, '/');
+  const slashIdx = chNorm.lastIndexOf('/');
+  const cheminWrap = document.createElement('span');
+  cheminWrap.className = 'file-chemin';
+  cheminWrap.title = chemin;
+  if (slashIdx >= 0) {
+    const dirSpan = document.createElement('span');
+    dirSpan.className = 'file-dir';
+    dirSpan.textContent = chNorm.slice(0, slashIdx + 1);
+    cheminWrap.appendChild(dirSpan);
+  }
   const nom = document.createElement('span');
   nom.className = 'file-nom';
   nom.textContent = nomBaseFichier(chemin);
-  nom.title = chemin;
-  const taille = document.createElement('span');
-  taille.className = 'file-taille';
-  try {
-    taille.textContent = tailleFichier(new Blob([texte]).size);
-  } catch (e) { taille.textContent = texte.length + ' car.'; }
+  cheminWrap.appendChild(nom);
+
+  const diffEl = document.createElement('span');
+  diffEl.className = 'file-diff';
+  if (statsDiff.ajouts > 0) {
+    const spP = document.createElement('span');
+    spP.className = 'file-diff-plus';
+    spP.textContent = '+' + statsDiff.ajouts;
+    diffEl.appendChild(spP);
+  }
+  if (statsDiff.suppressions > 0) {
+    const spM = document.createElement('span');
+    spM.className = 'file-diff-moins';
+    spM.textContent = '-' + statsDiff.suppressions;
+    diffEl.appendChild(spM);
+  }
+
   const statut = document.createElement('span');
   statut.className = 'file-statut';
-  statut.textContent = 'prêt';
-  tete.append(nom, taille, statut);
-  /* v20260926k : l'aperçu ne s'affiche QU'AU CLIC — dans le HUD latéral.
-     La carte reste compacte (en-tête cliquable + actions). */
-  tete.classList.add('file-ouvre');
+  statut.textContent = '';
+  tete.append(icoLang, cheminWrap, diffEl, statut);
   tete.tabIndex = 0;
   tete.setAttribute('role', 'button');
   tete.title = 'Ouvrir l’aperçu : ' + chemin;
   const ouvrir = () => {
-    /* HTML/SVG : HUD d'exécution à droite (rendu seul par défaut, la page
-       se rétracte) — les autres fichiers restent dans le HUD latéral. */
     if (/\.(html?|xhtml|svg)$/i.test(chemin) && texte) {
       ouvrirInterpreteur(nomBaseFichier(chemin), texte);
       return;
     }
     document.querySelectorAll('.file-bloc.ouvert').forEach((c) => { if (c !== carte) c.classList.remove('ouvert'); });
     carte.classList.add('ouvert');
-    ouvrirHudFichier(chemin, texte, carte);
+    ouvrirHudFichier(chemin, carte._contenuComplet != null ? carte._contenuComplet : texte, carte);
     if (document.getElementById('hud-fichier')?.hidden) carte.classList.remove('ouvert');
   };
   tete.addEventListener('click', ouvrir);
   tete.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrir(); }
   });
+
   const actions = document.createElement('div');
   actions.className = 'file-actions';
-  /* v20260926l : bouton « Enregistrer sur ce PC » retiré de l'UI (demande) —
-     l'enregistrement passe par l'auto (carte + statut conservés). */
+  /* Bouton ▶ Exécuter / Tester ce fichier directement (sandbox ou agent local) */
+  if (/\.(py|js|mjs|cjs|ts|html?|svg|ps1|sh|json)$/i.test(chemin)) {
+    const btnRun = document.createElement('button');
+    btnRun.type = 'button';
+    btnRun.className = 'file-btn-ico file-btn-run';
+    btnRun.title = 'Exécuter / tester ' + nomBaseFichier(chemin);
+    btnRun.setAttribute('aria-label', 'Exécuter ' + nomBaseFichier(chemin));
+    btnRun.textContent = '▶';
+    btnRun.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      if (window.AthenaSandbox && window.AthenaSandbox.vfs) {
+        window.AthenaSandbox.vfs.write(chemin, carte._contenuComplet != null ? carte._contenuComplet : texte);
+      }
+      const d = await lancerExecutionFichier('chemin="' + chemin + '"', btnRun, null, { carte });
+      if (d) {
+        statut.textContent = d.ok ? '✓ ' + (d.code != null ? d.code : 0) : '✕ ' + (d.code != null ? d.code : 'err');
+        statut.className = 'file-statut ' + (d.ok ? 'ok' : 'err');
+        statut.title = (d.stdout || d.stderr || '').slice(0, 500);
+        notifier((d.ok ? '✓ ' : '✕ ') + nomBaseFichier(chemin) + ' : ' + ((d.ok ? d.stdout : d.stderr) || 'terminé').slice(0, 140));
+      }
+    });
+    actions.appendChild(btnRun);
+  }
   const btnDl = document.createElement('button');
   btnDl.type = 'button';
-  btnDl.className = 'file-telecharger';
-  btnDl.textContent = 'Télécharger';
-  btnDl.addEventListener('click', () => telechargerFichier(chemin, texte, btnDl));
-  actions.append(btnDl);
+  btnDl.className = 'file-btn-ico file-telecharger';
+  btnDl.title = 'Télécharger ' + nomBaseFichier(chemin);
+  btnDl.setAttribute('aria-label', 'Télécharger ' + nomBaseFichier(chemin));
+  btnDl.textContent = '⋯';
+  btnDl.addEventListener('click', (ev) => { ev.stopPropagation(); telechargerFichier(chemin, carte._contenuComplet != null ? carte._contenuComplet : texte, btnDl); });
+  const btnOuv = document.createElement('button');
+  btnOuv.type = 'button';
+  btnOuv.className = 'file-btn-ico';
+  btnOuv.title = 'Déplier / voir le fichier';
+  btnOuv.setAttribute('aria-label', 'Voir le fichier');
+  btnOuv.textContent = '⇕';
+  btnOuv.addEventListener('click', (ev) => { ev.stopPropagation(); ouvrir(); });
+  actions.append(btnDl, btnOuv);
   carte.append(tete, actions);
+  return carte;
+}
+
+function creerBlocPatch(params, contenu) {
+  const parsed = (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.parserBlocPatch)
+    ? window.AthenaSandbox.parserBlocPatch('athena-patch ' + String(params || ''), contenu)
+    : { ok: false, erreur: 'Parseur patch indisponible' };
+  const chemin = (parsed && parsed.chemin) || analyserCheminFichier(params);
+  const carte = creerBlocFichier('chemin="' + chemin + '"', String(contenu || ''));
+  carte.classList.add('patch-bloc');
+  carte._patchSpec = parsed;
+  if (parsed && parsed.ok && window.AthenaSandbox) {
+    const diff = window.AthenaSandbox.compterDiff(parsed.recherche, parsed.remplacement);
+    const diffEl = carte.querySelector('.file-diff');
+    if (diffEl) {
+      diffEl.replaceChildren();
+      if (diff.ajouts > 0) {
+        const spP = document.createElement('span');
+        spP.className = 'file-diff-plus';
+        spP.textContent = '+' + diff.ajouts;
+        diffEl.appendChild(spP);
+      }
+      if (diff.suppressions > 0) {
+        const spM = document.createElement('span');
+        spM.className = 'file-diff-moins';
+        spM.textContent = '-' + diff.suppressions;
+        diffEl.appendChild(spM);
+      }
+    }
+  }
   return carte;
 }
 /* v20260926k (HUD fichier) : l'aperçu ne s'affiche QU'AU CLIC — dans un
@@ -4213,6 +4354,30 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
       meta: data || {},
     });
   } catch (e) {
+    const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
+    if (sb && sb.vfs) {
+      if (type === 'read') {
+        const fichier = p.fichier || p.chemin || p.path || p.file;
+        const vr = sb.vfs.read(fichier, p.debut, p.fin);
+        if (vr && vr.ok) {
+          return finir({ commande, lecture: true, type, ok: true, code: 0, stdout: vr.tranche, stderr: '', duree_ms: Date.now() - debut, meta: vr });
+        }
+      } else if (type === 'list') {
+        const vl = sb.vfs.list(p.chemin || p.dossier || p.path || '');
+        if (vl && vl.ok && vl.items.length) {
+          const out = vl.items.map((it) => it.chemin + ' (' + it.lignes + ' lignes)').join('\n');
+          return finir({ commande, lecture: true, type, ok: true, code: 0, stdout: out, stderr: '', duree_ms: Date.now() - debut, meta: vl });
+        }
+      } else if (type === 'grep') {
+        const vg = sb.vfs.grep(p.motif || p.pattern, p.chemin || p.path || '');
+        if (vg && vg.ok) {
+          const out = vg.occurrences.length
+            ? vg.occurrences.map((o) => o.fichier + ':' + o.n + ': ' + o.ligne).join('\n')
+            : '(aucune occurrence dans les fichiers de session)';
+          return finir({ commande, lecture: true, type, ok: true, code: 0, stdout: out, stderr: '', duree_ms: Date.now() - debut, meta: vg });
+        }
+      }
+    }
     return finir({ commande, lecture: true, type, ok: false, code: null, stdout: '', stderr: 'lecture impossible : ' + String((e && e.message) || e).slice(0, 300), duree_ms: Date.now() - debut, meta: {} });
   }
 }
@@ -4302,30 +4467,101 @@ const rV = await appelAgent('/api/read?chemin=' + encodeURIComponent(String(chem
    l'agent local, dans l'ordre, sans modale. Appelé UNIQUEMENT après un
    rendu neuf (genererReponse) : recharger ou rouvrir une conversation
    ne ré-exécute JAMAIS rien. */
+/* Exécution & test de fichier (double moteur : local-agent /run OU sandbox navigateur JS/HTML/Python) */
+async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
+  const brut = String(texte || '').trim();
+  const p = lireParamsBloc(brut);
+  const chemin = (p.chemin || p.path || p.file || p.fichier || brut.split(/\s+/)[0] || '').replace(/^["']|["']$/g, '');
+  const modeTest = p.test === 'true' || p.test === '1';
+  if (!chemin) return null;
+  const pre = (codeEl && codeEl.closest) ? codeEl.closest('pre') : null;
+  const statutEl = pre ? pre.querySelector('.outil-statut') : null;
+  const commande = 'run ' + chemin + (modeTest ? ' (test)' : '');
+  const convoId = idConversation;
+  const labelOrig = bouton ? bouton.textContent : '';
+  if (bouton) { bouton.disabled = true; bouton.textContent = '…'; }
+  if (statutEl) { statutEl.textContent = '…'; statutEl.className = 'outil-statut'; }
+  const zone = pre ? (pre.querySelector('.exec-sortie') || (() => {
+    const dZ = document.createElement('div');
+    dZ.className = 'exec-sortie';
+    pre.appendChild(dZ);
+    return dZ;
+  })()) : null;
+  const debut = Date.now();
+  const finir = (d) => {
+    if (zone) {
+      const txt = [d.stdout, d.stderr].filter(Boolean).join('\n') || (d.ok ? '(sortie vide — code 0)' : '(échec)');
+      zone.textContent = couperTeteQueue(txt, 4000);
+      zone.className = 'exec-sortie' + (d.ok ? '' : ' err');
+    }
+    if (statutEl) {
+      const ms = d.duree_ms != null ? ' · ' + (d.duree_ms < 1000 ? d.duree_ms + 'ms' : (d.duree_ms / 1000).toFixed(1) + 's') : '';
+      statutEl.textContent = (d.ok ? '✓ ' : '✕ ') + (d.code != null ? d.code : (d.ok ? 0 : 1)) + ms;
+      statutEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
+    }
+    try { if (codeEl) ajouterTraceActivite(codeEl, d); } catch (_) {}
+    try { memoriserTraceActivite(commande, d, convoId); } catch (_) {}
+    if (opts && opts.auto && pre) pre.dataset.execAuto = '1';
+    if (bouton) { bouton.disabled = false; bouton.textContent = labelOrig || 'Exécuter'; }
+    return d;
+  };
+  const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
+  const dansVfs = Boolean(sb && sb.vfs && sb.vfs.get(chemin));
+  const sandboxOnly = Boolean(opts && opts.sandboxOnly);
+  if (!sandboxOnly) {
+    try {
+      const rR = await appelAgent('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chemin, test: modeTest, confirme: true }),
+      }, BORNES_AGENT.exec || 30000);
+      if (rR && rR.ok) {
+        const data = await rR.json().catch(() => ({}));
+        return finir({
+          commande,
+          ok: Boolean(data.ok),
+          code: data.code != null ? data.code : (data.ok ? 0 : 1),
+          stdout: String(data.stdout || ''),
+          stderr: String(data.stderr || ''),
+          duree_ms: data.duree_ms != null ? data.duree_ms : (Date.now() - debut),
+          moteur: 'local-' + (data.interpreteur || 'run'),
+        });
+      }
+    } catch (_) { /* agent local absent -> sandbox navigateur */ }
+  }
+  if (sb && typeof sb.executerFichierSandbox === 'function' && (dansVfs || sb.estExecutableNavigateur(chemin))) {
+    const res = await sb.executerFichierSandbox(chemin);
+    return finir({
+      commande,
+      ok: Boolean(res.ok),
+      code: res.exitCode != null ? res.exitCode : (res.ok ? 0 : 1),
+      stdout: String(res.stdout || ''),
+      stderr: String(res.stderr || ''),
+      duree_ms: res.duree_ms != null ? res.duree_ms : (Date.now() - debut),
+      moteur: res.moteur || 'sandbox',
+    });
+  }
+  return finir({
+    commande,
+    ok: false,
+    code: 1,
+    stdout: '',
+    stderr: 'Impossible d’exécuter ' + chemin + ' : agent local hors-ligne et langage non supporté en sandbox navigateur.',
+    duree_ms: Date.now() - debut,
+  });
+}
+
 function autoExecBlocs(bulleEl, opts) {
-  /* v1.3 : les blocs navigateur suivent EXACTEMENT la même chaîne que les
-     commandes (même budget, même fenêtre, même restitution au modèle). */
-  /* §8.7-2 : les blocs de lecture suivent la même chaîne (résultat rendu
-     au modèle, même fenêtre, même arrêt). Lecture seule = sûr. */
-  const sel = opts && opts.lectureSeule ? '.read-bloc' : '.exec-bloc, .nav-bloc, .read-bloc';
+  const secOnly = Boolean(opts && (opts.lectureSeule || opts.securiseUniquement));
+  const sel = secOnly ? '.read-bloc, .run-bloc' : '.exec-bloc, .nav-bloc, .read-bloc, .run-bloc';
   const blocs = bulleEl ? [...bulleEl.querySelectorAll(sel)] : [];
   if (!blocs.length) return Promise.resolve([]);
-  /* v1.2 : budget d'exécution épuisé → on ne lance plus rien (une commande
-     exécutée sans personne pour la lire ferait avancer le modèle à l'aveugle). */
   const convo = conversationOuverte();
   if (convo && convo._budgetEpuise) return Promise.resolve([]);
-  /* v1.2 (anti-bâclage) : REND LES RÉSULTATS. Avant, le résultat de la
-     commande partait dans le vide : le modèle emitait une commande,
-     l'agent l'exécutait, la sortie s'affichait… et le tour s'arrêtait là
-     (le modèle ne l'a jamais lu). Le tableau alimente enchainerApresExec. */
   return (async () => {
     const resultats = [];
-    /* v20261007 : plafond de blocs PAR TOUR — au-delà, on n'exécute pas et on
-       le dit (les blocs ignorés gardent leur bouton, donc l'utilisateur peut
-       les lancer à la main). */
     let lances = 0;
     for (const pre of blocs) {
-      /* §8.7 (arrêt obligatoire) : plus rien ne se lance après l'arrêt. */
       if (chaineInterrompue) break;
       const codeEl = pre.querySelector('code');
       const bouton = pre.querySelector('.code-exec');
@@ -4334,21 +4570,36 @@ function autoExecBlocs(bulleEl, opts) {
         const suite = blocs.length - lances;
         bouton.title = 'Non exécuté (plafond de ' + MAX_BLOCS_TOUR + ' blocs par tour) — clique pour lancer';
         if (suite > 1) {
-          notifier(suite + ' bloc(s) non exécutés : plafond de ' + MAX_BLOCS_TOUR
-            + ' par tour. Lance-les à la main si tu en as besoin.');
+          notifier(suite + ' bloc(s) non exécutés : plafond de ' + MAX_BLOCS_TOUR + ' par tour.');
         }
         continue;
       }
-      lances += 1;
       const estNav = pre.classList.contains('nav-bloc');
       const estLecture = pre.classList.contains('read-bloc');
+      const estRun = pre.classList.contains('run-bloc');
+      if (secOnly && estRun) {
+        const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
+        const pR = lireParamsBloc(codeEl.textContent || '');
+        const chR = pR.chemin || pR.path || pR.file || (codeEl.textContent || '').trim().split(/\s+/)[0] || '';
+        if (!sb || !sb.estExecutableNavigateur(chR)) continue;
+      }
+      lances += 1;
       /* eslint-disable-next-line no-await-in-loop — séquentiel volontaire */
       const d = estNav
         ? await lancerActionNavigateur(codeEl.textContent, bouton, codeEl, { auto: true })
         : estLecture
           ? await lancerLectureLocale(codeEl.textContent, bouton, codeEl, { auto: true })
-          : await lancerCommandeLocale(codeEl.textContent, bouton, codeEl, { auto: true });
-      if (d) resultats.push(d);
+          : estRun
+            ? await lancerExecutionFichier(codeEl.textContent, bouton, codeEl, { auto: true, sandboxOnly: secOnly })
+            : await lancerCommandeLocale(codeEl.textContent, bouton, codeEl, { auto: true });
+      if (d) {
+        const stEl = pre.querySelector('.outil-statut');
+        if (stEl && !stEl.textContent) {
+          stEl.textContent = d.ok ? '✓' : '✕';
+          stEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
+        }
+        resultats.push(d);
+      }
     }
     return resultats;
   })();
@@ -4850,46 +5101,126 @@ const r = await appelAgent('/api/write', {
    où son fichier avait atterri (chemin absolu réel) : il devinait un chemin,
    l'exec le cherchait ailleurs, throw → code=1, tâche morte. Le retour
    alimente enchainerApresExec comme une commande. */
-function autoFileBlocs(bulleEl) {
-const cartes = bulleEl ? [...bulleEl.querySelectorAll('.file-bloc')] : [];
+function autoFileBlocs(bulleEl, opts) {
+  const cartes = bulleEl ? [...bulleEl.querySelectorAll('.file-bloc')] : [];
   if (!cartes.length) return Promise.resolve([]);
+  const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
+  const vfsSeul = Boolean(opts && opts.vfsSeul);
   return (async () => {
-  const resultats = [];
-  /* v20261007 (Q1) : même plafond que les commandes (autoExecBlocs). Un modèle
-     qui écrivait 40 blocs athena-file d'un coup déclenchait 40 écritures + 40
-     relectures dans UN seul tour de chaîne. Les cartes non traitées gardent
-     leur bouton (l'utilisateur peut les lancer). */
-  let ecrites = 0;
-  for (const carte of cartes) {
-      /* §8.7 (arrêt obligatoire) : plus rien ne s'écrit après l'arrêt. */
+    const resultats = [];
+    let ecrites = 0;
+    for (const carte of cartes) {
       if (chaineInterrompue) break;
-if (carte.dataset.fileAuto === '1') continue;
-    if (ecrites >= MAX_BLOCS_TOUR) {
-      const reste = cartes.length - ecrites;
-      notifier(reste + ' fichier(s) non écrits : plafond de ' + MAX_BLOCS_TOUR
-        + ' par tour (ils restent enregistrables à la main).');
-      break;
-    }
-    ecrites += 1;
-    const contenu = carte._contenuComplet != null ? carte._contenuComplet : '';
-      /* eslint-disable-next-line no-await-in-loop — séquentiel volontaire */
-      const d = await enregistrerFichierLocal(carte.dataset.chemin || '', contenu, null, carte, { auto: true });
+      if (carte.dataset.fileAuto === '1') continue;
+      if (ecrites >= MAX_BLOCS_TOUR) {
+        const reste = cartes.length - ecrites;
+        notifier(reste + ' fichier(s) non traités : plafond de ' + MAX_BLOCS_TOUR + ' par tour.');
+        break;
+      }
+      ecrites += 1;
       const demande = String(carte.dataset.chemin || '');
+      const statutEl = carte.querySelector('.file-statut');
+
+      if (carte.classList.contains('patch-bloc')) {
+        const spec = carte._patchSpec;
+        if (!spec || !spec.ok) {
+          if (statutEl) { statutEl.textContent = '✕ format'; statutEl.className = 'file-statut err'; }
+          resultats.push({ commande: 'patch ' + demande, ok: false, code: 1, stdout: '', stderr: (spec && spec.erreur) || 'Patch invalide', duree_ms: null });
+          continue;
+        }
+        let okPatch = false, errPatch = '', contenuFinal = null;
+        if (!vfsSeul) {
+          try {
+            const rp = await appelAgent('/api/patch', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chemin: demande, recherche: spec.recherche, remplacement: spec.remplacement, tous: spec.tous, confirme: true }),
+            }, BORNES_AGENT.ecriture || 15000);
+            if (rp && rp.ok) okPatch = true;
+            else if (rp) { const jp = await rp.json().catch(() => ({})); errPatch = jp.erreur || ('HTTP ' + rp.status); }
+          } catch (_) { /* fallback VFS */ }
+        }
+        if (sb && sb.vfs) {
+          const vp = sb.vfs.patch(demande, spec.recherche, spec.remplacement, spec.tous);
+          if (vp && vp.ok) {
+            okPatch = true;
+            contenuFinal = vp.contenu;
+            carte._contenuComplet = vp.contenu;
+          } else if (!okPatch && vp && vp.erreur) {
+            errPatch = vp.erreur;
+          }
+        }
+        carte.dataset.fileAuto = '1';
+        const lint = (okPatch && contenuFinal != null && sb) ? sb.verifierSyntaxe(demande, contenuFinal) : { ok: true, erreurs: [] };
+        if (statutEl) {
+          statutEl.textContent = !okPatch ? '✕ patch' : (!lint.ok ? '⚠ syntaxe' : '✓ patché');
+          statutEl.className = 'file-statut ' + (okPatch && lint.ok ? 'ok' : 'err');
+        }
+        resultats.push({
+          commande: 'patch ' + demande,
+          ok: okPatch && lint.ok,
+          code: okPatch && lint.ok ? 0 : 1,
+          stdout: okPatch ? ('Patch appliqué sur ' + demande + (lint.ok ? ' (syntaxe OK)' : '')) : '',
+          stderr: !okPatch ? ('Échec patch : ' + (errPatch || 'inapplicable')) : (!lint.ok ? ('ERREUR SYNTAXE après patch : ' + lint.erreurs.join(' ; ')) : ''),
+          duree_ms: null,
+        });
+        continue;
+      }
+
+      const contenu = carte._contenuComplet != null ? carte._contenuComplet : '';
+      if (sb && sb.vfs) sb.vfs.write(demande, contenu);
+      const lint = sb ? sb.verifierSyntaxe(demande, contenu) : { ok: true, erreurs: [] };
+
+      if (vfsSeul) {
+        carte.dataset.fileAuto = '1';
+        if (statutEl) {
+          statutEl.textContent = lint.ok ? '' : '⚠ syntaxe';
+          statutEl.className = 'file-statut ' + (lint.ok ? 'ok' : 'err');
+          if (!lint.ok) statutEl.title = lint.erreurs.join(' ; ');
+        }
+        if (!lint.ok) {
+          resultats.push({
+            commande: 'lint ' + demande,
+            ok: false,
+            code: 1,
+            stdout: '',
+            stderr: 'ERREUR SYNTAXE détectée dans ' + demande + ' : ' + lint.erreurs.join(' ; ') + ' — corrige avec athena-patch.',
+            duree_ms: null,
+          });
+        }
+        continue;
+      }
+
+      /* eslint-disable-next-line no-await-in-loop — séquentiel volontaire */
+      const d = await enregistrerFichierLocal(demande, contenu, null, carte, { auto: true });
       if (d && d.chemin) {
-        /* §8.7-5 : écriture → RELECTURE automatique (preuve observée par le
-           harnais, jamais une affirmation du modèle). */
         const verif = await lirePourVerification(d.chemin);
-        resultats.push({ commande: 'enregistrer ' + demande, ok: true, code: 0,
-          stdout: 'Fichier enregistré : ' + String(d.chemin) + (d.ecrase ? ' (remplacé)' : ''),
-          stderr: '', duree_ms: null, verificationEcriture: verif });
+        resultats.push({
+          commande: 'enregistrer ' + demande,
+          ok: lint.ok,
+          code: lint.ok ? 0 : 1,
+          stdout: 'Fichier enregistré : ' + String(d.chemin) + (d.ecrase ? ' (remplacé)' : '') + (lint.ok ? ' (syntaxe OK)' : ''),
+          stderr: lint.ok ? '' : ('ERREUR SYNTAXE dans ' + demande + ' : ' + lint.erreurs.join(' ; ')),
+          duree_ms: null,
+          verificationEcriture: verif,
+        });
+      } else if (sb && sb.vfs) {
+        carte.dataset.fileAuto = '1';
+        if (statutEl) {
+          statutEl.textContent = lint.ok ? 'session' : '⚠ syntaxe';
+          statutEl.className = 'file-statut ' + (lint.ok ? 'ok' : 'err');
+        }
+        resultats.push({
+          commande: 'enregistrer ' + demande,
+          ok: lint.ok,
+          code: lint.ok ? 0 : 1,
+          stdout: 'Fichier enregistré dans la session navigateur (' + demande + ')' + (lint.ok ? ' — syntaxe OK, exécutable via athena-run.' : ''),
+          stderr: lint.ok ? '' : ('ERREUR SYNTAXE : ' + lint.erreurs.join(' ; ')),
+          duree_ms: null,
+        });
       } else {
-        /* v1.2 (audit 14:27) : la VRAIE raison part au modèle (chemin hors
-           zone, dossier système, agent injoignable…), pas un « échec » sec —
-           sinon il ne peut pas corriger et devine un autre chemin au hasard. */
-        const carteStatut = carte.querySelector('.file-statut');
-        const raison = (carteStatut && (carteStatut.title || carteStatut.textContent) || 'raison inconnue').slice(0, 300);
-        resultats.push({ commande: 'enregistrer ' + demande, ok: false, code: null,
-          stdout: '', stderr: 'Échec d\'enregistrement : ' + raison, duree_ms: null });
+        const raison = (statutEl && (statutEl.title || statutEl.textContent) || 'raison inconnue').slice(0, 300);
+        resultats.push({ commande: 'enregistrer ' + demande, ok: false, code: null, stdout: '', stderr: 'Échec d\'enregistrement : ' + raison, duree_ms: null });
       }
     }
     return resultats;
@@ -5081,7 +5412,7 @@ function markdownVersFragment(texte) {
       const bas = langage.toLowerCase();
       /* §8.7-2 : outils de lecture dédiés + plan. Les arguments (comme
          athena-file) vivent sur la ligne d'ouverture : fichier="..." etc. */
-      ['athena-exec', 'athena-file', 'athena-browser', 'athena-read',
+      ['athena-exec', 'athena-file', 'athena-patch', 'athena-run', 'athena-browser', 'athena-read',
         'athena-grep', 'athena-list', 'athena-plan'].forEach((spec) => {
         if (bas.indexOf(spec) === 0 && langage.length > spec.length) {
           resteLigne = langage.slice(spec.length) + resteLigne;
@@ -5093,9 +5424,11 @@ function markdownVersFragment(texte) {
       if (fc >= 0) { apresBloc = resteLigne.slice(fc + 3); resteLigne = resteLigne.slice(0, fc); }
       const basBloc = langage.toLowerCase();
       const estFichier = basBloc === 'athena-file';
+      const estPatch = basBloc === 'athena-patch';
+      const estRun = basBloc === 'athena-run';
       const estLecture = basBloc === 'athena-read' || basBloc === 'athena-grep' || basBloc === 'athena-list';
       const estPlan = basBloc === 'athena-plan';
-      const params = (estFichier || estLecture ? resteLigne : '').trim();
+      const params = (estFichier || estPatch || estLecture || estRun ? resteLigne : '').trim();
       const retrait = ouverture[1].length;
       const dedenter = (l) => {
         let k = 0;
@@ -5103,19 +5436,17 @@ function markdownVersFragment(texte) {
         return l.slice(k);
       };
       const corps = [];
-      const premiere = (estFichier || estLecture) ? '' : resteLigne.replace(/\s+$/, '');
+      const premiere = (estFichier || estPatch || estLecture || estRun) ? '' : resteLigne.replace(/\s+$/, '');
       if (premiere) corps.push(dedenter(premiere));
       i++;
       while (i < lignes.length && !/^\s*```/.test(lignes[i])) { corps.push(dedenter(lignes[i])); i++; }
       i++; // sauter le ``` de fermeture (ou dépasser la fin)
-      /* v20260926b (direct) : ```athena-file → carte fichier (PC + download). */
       if (estFichier) {
         fragment.appendChild(creerBlocFichier(params, corps.join('\n')));
+      } else if (estPatch) {
+        fragment.appendChild(creerBlocPatch(params, corps.join('\n')));
       } else {
-        /* §8.7-2 : le code exécutable d'un bloc de LECTURE est la ligne
-           d'ouverture (params) — le corps reste vide ; tolérance : si le
-           modèle a mis ses arguments dans le corps, on les préfère. */
-        const codeRendu = estLecture ? ((corps.join('\n')).trim() || params)
+        const codeRendu = (estLecture || estRun) ? ((corps.join('\n')).trim() || params)
           : corps.join('\n');
         const elBloc = creerBlocCode(langage, codeRendu);
         fragment.appendChild(elBloc);
@@ -5423,35 +5754,36 @@ function detailsRaisonnementDepuisEtapes(etapes) {
    `appendChild` d'un enfant DÉJÀ attaché le déplace — d'où l'idiome. */
 /* v20261007 (ex) : raisonnementEnFin() n a plus d appelant — le panneau n est plus cree. */
 function creerPanneauRaisonnement(conteneur, gardeVue = null) {
-  /* Panneau d’activité & réflexion en direct (style Claude) :
-     visible pendant la génération (point animé + action courante + chrono + pensée live),
-     puis conservé replié en tête de la bulle finale pour inspection. */
+  /* Ligne minimaliste « Réflexion  20 s » (style screen) :
+     - zéro boîte lourde : une simple ligne discrète cliquable pour lire la pensée ;
+     - le chrono tourne UNIQUEMENT pendant la phase de réflexion et s’arrête
+       INSTANTANÉMENT dès que le modèle commence à écrire la réponse ou un outil. */
   const etapes = [];
   const t0 = performance.now();
+  let tReflDebut = null;
+  let dureeReflSec = 0;
+  let enReflexion = false;
+  let reflexionClose = false;
   let termine = false;
   let aPensee = false;
-  let dernierStatut = 'Réflexion en cours…';
+  let chrono = null;
 
   const details = document.createElement('details');
-  details.className = 'activite-live';
-  details.open = true;
+  details.className = 'activite-live en-cours';
+  details.open = false;
 
   const summary = document.createElement('summary');
   summary.className = 'activite-tete';
 
-  const dot = document.createElement('span');
-  dot.className = 'activite-dot';
-  dot.setAttribute('aria-hidden', 'true');
-
   const titre = document.createElement('span');
   titre.className = 'activite-titre';
-  titre.textContent = dernierStatut;
+  titre.textContent = 'Réflexion';
 
   const temps = document.createElement('span');
   temps.className = 'activite-temps';
-  temps.textContent = '0s';
+  temps.textContent = '';
 
-  summary.append(dot, titre, temps);
+  summary.append(titre, temps);
 
   const corps = document.createElement('div');
   corps.className = 'activite-corps';
@@ -5466,23 +5798,60 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     conteneur.appendChild(details);
   }
 
-  const formatDuree = () => {
-    const s = Math.max(0, Math.round((performance.now() - t0) / 1000));
-    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  const formatSec = (sec) => {
+    const s = Math.max(0, Math.round(sec));
+    if (s < 1) return '';
+    return s < 60 ? s + ' s' : Math.floor(s / 60) + ' m ' + (s % 60) + ' s';
   };
-  const chrono = typeof setInterval === 'function' ? setInterval(() => {
-    if (termine) return;
-    temps.textContent = formatDuree();
-  }, 1000) : null;
+  const arreterChrono = () => {
+    if (chrono) { clearInterval(chrono); chrono = null; }
+  };
+  const demarrerChrono = () => {
+    if (chrono || typeof setInterval !== 'function') return;
+    chrono = setInterval(() => {
+      if (termine || !enReflexion) { arreterChrono(); return; }
+      const base = tReflDebut != null ? tReflDebut : t0;
+      const s = Math.round((performance.now() - base) / 1000);
+      if (s >= 1) temps.textContent = formatSec(s);
+    }, 500);
+  };
+
+  function marquerReflexion() {
+    if (termine || reflexionClose) return;
+    aPensee = true;
+    if (!enReflexion) {
+      enReflexion = true;
+      tReflDebut = performance.now();
+      titre.textContent = 'Réflexion';
+      details.classList.add('en-cours');
+      demarrerChrono();
+    }
+  }
+
+  function terminerReflexion() {
+    if (reflexionClose) return;
+    reflexionClose = true;
+    enReflexion = false;
+    arreterChrono();
+    details.classList.remove('en-cours');
+    if (aPensee) {
+      const base = tReflDebut != null ? tReflDebut : t0;
+      dureeReflSec = Math.max(0, Math.round((performance.now() - base) / 1000));
+      titre.textContent = 'Réflexion';
+      temps.textContent = formatSec(dureeReflSec);
+    }
+    details.open = false;
+  }
 
   function definirActivite(texte, enregistrer = false) {
     if (!texte || termine) return;
     if (gardeVue && !gardeVue()) return;
     const msg = String(texte).trim();
     if (!msg) return;
-    dernierStatut = msg;
-    titre.textContent = msg;
-    temps.textContent = formatDuree();
+    if (enReflexion) terminerReflexion();
+    if (!aPensee) {
+      titre.textContent = msg;
+    }
     if (enregistrer) {
       const dernier = etapes[etapes.length - 1];
       if (!dernier || dernier.message !== msg) {
@@ -5494,7 +5863,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
         spMsg.textContent = msg;
         const spTs = document.createElement('span');
         spTs.className = 'activite-etape-ts';
-        spTs.textContent = formatDuree();
+        spTs.textContent = formatSec((performance.now() - t0) / 1000);
         li.append(spMsg, spTs);
         liste.appendChild(li);
         liste.hidden = false;
@@ -5502,19 +5871,9 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     }
   }
 
-  function marquerReflexion() {
-    aPensee = true;
-    if (!termine && dernierStatut === 'Réflexion en cours…') {
-      titre.textContent = 'Réflexion en cours…';
-    }
-  }
-
   function ajouter(ev) {
     if (!ev || !ev.etape) return;
-    if (ev.etape === 'reasoning') {
-      marquerReflexion();
-      return;
-    }
+    if (ev.etape === 'reasoning') { marquerReflexion(); return; }
     if (gardeVue && !gardeVue()) return;
     const msg = String(ev.message || ev.etape || '').trim();
     if (!msg) return;
@@ -5522,16 +5881,14 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     if (dernier && dernier.message === msg) return;
     etapes.push({ etape: ev.etape, message: msg });
     if (etapes.length > 24) etapes.splice(1, etapes.length - 24);
-    titre.textContent = msg;
-    dernierStatut = msg;
-    temps.textContent = formatDuree();
+    if (!aPensee && !reflexionClose) titre.textContent = msg;
     const li = document.createElement('li');
     li.className = 'activite-etape';
     const spMsg = document.createElement('span');
     spMsg.textContent = msg;
     const spTs = document.createElement('span');
     spTs.className = 'activite-etape-ts';
-    spTs.textContent = formatDuree();
+    spTs.textContent = formatSec((performance.now() - t0) / 1000);
     li.append(spMsg, spTs);
     liste.appendChild(li);
     liste.hidden = false;
@@ -5540,28 +5897,19 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   function finaliser() {
     if (termine) return;
     termine = true;
-    if (chrono) clearInterval(chrono);
-    dot.classList.add('fait');
-    const duree = formatDuree();
-    temps.textContent = duree;
-    const nb = etapes.length;
-    if (aPensee && nb > 0) {
-      titre.textContent = 'Réflexion et ' + nb + ' étape' + (nb > 1 ? 's' : '');
-    } else if (aPensee) {
-      titre.textContent = 'Réflexion terminée';
-    } else if (nb > 0) {
-      titre.textContent = nb + ' étape' + (nb > 1 ? 's' : '') + ' effectuée' + (nb > 1 ? 's' : '');
-    } else {
-      titre.textContent = 'Terminé';
+    terminerReflexion();
+    if (aPensee) {
+      titre.textContent = 'Réflexion';
+      temps.textContent = formatSec(dureeReflSec);
     }
     details.open = false;
   }
 
   function aContenu() {
-    return aPensee || etapes.length > 0;
+    return aPensee;
   }
 
-  return { el: details, corps, ajouter, definirActivite, marquerReflexion, finaliser, aContenu, etapes };
+  return { el: details, corps, ajouter, definirActivite, marquerReflexion, terminerReflexion, finaliser, aContenu, etapes };
 }
 
 /* v20260926b (direct) : compteur de diffusion (frappe + sorties live),
@@ -5630,22 +5978,28 @@ zone.className = 'diffusion';
           const h = enteteBloc;
           if (/^athena-file\b/i.test(h)) {
             const nom = h.replace(/^athena-file\s*/i, '').trim();
-            panneau.definirActivite(nom ? 'Écrit le fichier ' + nom + '…' : 'Écrit un fichier…', true);
+            panneau.definirActivite(nom ? 'Écrit ' + nom + '…' : 'Écrit un fichier…', true);
+          } else if (/^athena-patch\b/i.test(h)) {
+            const nom = h.replace(/^athena-patch\s*/i, '').trim();
+            panneau.definirActivite(nom ? 'Modifie ' + nom + '…' : 'Modifie un fichier…', true);
+          } else if (/^athena-run\b/i.test(h)) {
+            const nom = h.replace(/^athena-run\s*/i, '').trim();
+            panneau.definirActivite(nom ? 'Exécute ' + nom + '…' : 'Exécute un fichier…', true);
           } else if (/^athena-read\b/i.test(h)) {
             const nom = h.replace(/^athena-read\s*/i, '').trim();
             panneau.definirActivite(nom ? 'Lit ' + nom + '…' : 'Lit un fichier…', true);
           } else if (/^athena-list\b/i.test(h)) {
-            panneau.definirActivite('Liste les fichiers du projet…', true);
+            panneau.definirActivite('Liste les fichiers…', true);
           } else if (/^athena-grep\b/i.test(h)) {
             panneau.definirActivite('Recherche dans le code…', true);
           } else if (/^athena-exec\b/i.test(h)) {
-            panneau.definirActivite('Prépare une commande…', true);
+            panneau.definirActivite('Shell…', true);
           } else if (/^athena-browser\b/i.test(h)) {
-            panneau.definirActivite('Prépare une action navigateur…', true);
+            panneau.definirActivite('Navigateur…', true);
           } else if (h) {
-            panneau.definirActivite('Écrit du code (' + h.split(/\s+/)[0] + ')…', false);
+            panneau.definirActivite('Code (' + h.split(/\s+/)[0] + ')…', false);
           } else {
-            panneau.definirActivite('Écrit un bloc de code…', false);
+            panneau.definirActivite('Code…', false);
           }
         } else if (reponse.trim()) {
           panneau.definirActivite('Rédige la réponse…', false);
@@ -5785,6 +6139,11 @@ zone.className = 'diffusion';
          voyait « **Thinking:** … » s'écrire sous les yeux). */
       const brut = reponse + ev.texte;
       reponse = nettoyerCoT(brut);
+      /* Dès le 1er caractère réel de réponse visible, la phase Réflexion est TERMINÉE :
+         on fige son chrono et on coupe son animation immédiatement. */
+      if (reponse.trim() && panneau && typeof panneau.terminerReflexion === 'function') {
+        panneau.terminerReflexion();
+      }
       /* v banc 20261006 (§8.2) : ce que nettoyerCoT retire est de la PENSÉE —
          les blocs <thinking> complets sont routés VERS LE PANNEAU au lieu
          d'être jetés (les blocs non fermés n'apparaissent qu'au final). */
@@ -7302,48 +7661,42 @@ if (dernierTracer) { try { dernierTracer = null; } catch (_) {} }
                 (il était appelé juste après, sans await → deux générations
                 concurrentes possibles, controleurEnCours écrasé, ■ inopérant
                 sur la première). */
-          autoExecBlocs(conteneurTour)
-            .then((resExec) => autoFileBlocs(conteneurTour).then((resFich) => [resExec, resFich]))
-            .then(([resExec, resFich]) => {
-              enchainerApresExec(convo, [...resExec, ...resFich], bAssist);
-              /* v1.2 (suite) : on passe le CONTENEUR DU TOUR, pas la bulle
-                 partagée — sinon le .exec-bloc d'un tour précédent fait croire
-                 que CE tour a agi, et la relance ne part jamais. */
+          /* Fichiers & patches D’ABORD, puis commandes & exécutions (.run-bloc / .exec-bloc) :
+             un modèle qui crée app.py et lance athena-run app.py dans le même tour réussit du 1er coup. */
+          autoFileBlocs(conteneurTour)
+            .then((resFich) => autoExecBlocs(conteneurTour).then((resExec) => [resFich, resExec]))
+            .then(([resFich, resExec]) => {
+              enchainerApresExec(convo, [...resFich, ...resExec], bAssist);
               relancerSiPromesse(convo, conteneurTour);
             })
             .catch((eCh) => {
-              /* v20261007 : un échec de la chaîne ne doit pas être SILENCIEUX
-                 (avant : `.catch(() => deverrouillerChaine())` — une exception
-                 dans un bloc d'outil disparaissait, l'utilisateur ne voyait
-                 ni résultat ni message). */
               if (window.console && console.warn) console.warn('chaine d\'outils interrompue', eCh);
               deverrouillerChaine();
             })
-            /* v20261007 (dk) : tant que cette chaîne s'exécute, le verrou doit
-               être tenu — une commande peut durer des minutes. C'est ce drapeau,
-               et non un délai, qui dit à la réconciliation « ça travaille
-               encore ». */
             .finally(() => { chaineOutilsEnCours = false; });
         } else {
-          /* Mode manuel : les blocs de lecture seule (.read-bloc : read/list/grep)
-             sont sûrs et exécutés automatiquement pour que le modèle ne s’arrête
-             jamais après avoir demandé à lire un fichier. Les commandes shell
-             (.exec-bloc) restent sur clic utilisateur. */
-          const aLectures = conteneurTour && conteneurTour.querySelector && conteneurTour.querySelector('.read-bloc');
-          if (aLectures) {
+          /* Mode manuel : exécution auto UNIQUEMENT des opérations 100 % sûres :
+             - VFS + auto-lint syntaxique sur .file-bloc / .patch-bloc ;
+             - lecture seule (.read-bloc) ;
+             - exécution/test dans le sandbox navigateur isolé (.run-bloc JS/HTML/Python).
+             Les commandes shell locales (.exec-bloc) restent sur clic utilisateur. */
+          const aOutilsSurs = conteneurTour && conteneurTour.querySelector
+            && conteneurTour.querySelector('.file-bloc, .patch-bloc, .read-bloc, .run-bloc');
+          if (aOutilsSurs) {
             poserVerrouChaine();
             chaineOutilsEnCours = true;
-            autoExecBlocs(conteneurTour, { lectureSeule: true })
-              .then((resLect) => {
-                if (resLect && resLect.length) {
-                  enchainerApresExec(convo, resLect, bAssist);
+            autoFileBlocs(conteneurTour, { vfsSeul: true })
+              .then((resFich) => autoExecBlocs(conteneurTour, { securiseUniquement: true }).then((resExec) => [...resFich, ...resExec]))
+              .then((tous) => {
+                if (tous && tous.length) {
+                  enchainerApresExec(convo, tous, bAssist);
                 } else {
                   deverrouillerChaine();
                 }
                 relancerSiPromesse(convo, conteneurTour);
               })
-              .catch((eLect) => {
-                if (window.console && console.warn) console.warn('lecture auto interrompue', eLect);
+              .catch((eSur) => {
+                if (window.console && console.warn) console.warn('outils sûrs interrompus', eSur);
                 deverrouillerChaine();
               })
               .finally(() => { chaineOutilsEnCours = false; });

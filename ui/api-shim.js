@@ -334,21 +334,24 @@
        choisir) et sorti de la cascade ; `chat:false` = spécialisé, choisi à
        la main mais jamais proposé en auto. Les 8 autres répondent en
        0,9-4,7 s → ce sont eux qui TOURNENT (plus « toujours diffusiongemma »). */
-    { provider: 'nvidia', model: 'google/diffusiongemma-26b-a4b-it', name: 'diffusiongemma-26b · nvidia', ctx: 131072 },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'nemotron-3.5-lightning · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', name: 'nemotron-3.5-super 120b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
     { provider: 'nvidia', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'nemotron-3-nano omni · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'moonshotai/kimi-k3', name: 'kimi-k3 · nvidia', efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 262144, mort: true },
-    /* v20261005 : deepseek-v4.1-flash vérifié en direct (OK-D41) —
-       reasoning_effort low/high/max acceptés, medium → 400 (comme kimi) ;
-       payload NVIDIA par défaut (max_tokens 32768, seed 0). */
+    { provider: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'nemotron-3-ultra 550b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro', name: 'kimi-k3.1-pro · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 262144 },
+    { provider: 'nvidia', model: 'qwen/qwen4-35b-a3b', name: 'qwen4-35b-a3b · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 262144 },
+    { provider: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'glm-5.3-flash · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 131072 },
+    { provider: 'nvidia', model: 'poolside/laguna-xs-2.1', name: 'laguna-xs-2.1 · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'high', ctx: 262144 },
+    { provider: 'nvidia', model: 'stepfun-ai/step-5-preview', name: 'step-5-preview · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 262144 },
+    { provider: 'nvidia', model: 'minimaxai/minimax-m3.1-flash', name: 'minimax-m3.1-flash · nvidia', fc: true, ctx: 262144 },
+    { provider: 'nvidia', model: 'nvidia/ising-calibration-1.5-31b', name: 'ising-calibration-31b · nvidia', ctx: 131072 },
+    { provider: 'nvidia', model: 'google/diffusiongemma-26b-a4b-it', name: 'diffusiongemma-26b · nvidia', ctx: 131072 },
     { provider: 'nvidia', model: 'deepseek-ai/deepseek-v4.1-flash', name: 'deepseek-v4.1-flash · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 131072 },
-    { provider: 'nvidia', model: 'z-ai/glm-5.3', name: 'glm-5.3 · nvidia', ctx: 131072, mort: true },
-    { provider: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'glm-5.3-flash · nvidia', ctx: 131072, mort: true },
-    { provider: 'nvidia', model: 'google/gemma-4-31b-it', name: 'gemma-4-31b · nvidia', ctx: 262144, mort: true },
     { provider: 'nvidia', model: 'meta/muse-glimmer-30b', name: 'muse-glimmer-30b · nvidia', ctx: 131072 },
     { provider: 'nvidia', model: 'nvidia/nemotron-3-super-120b-a12b', name: 'nemotron-3-super 120b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'nemotron-3-ultra 550b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'nemotron-3.5-lightning · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
-    { provider: 'nvidia', model: 'nvidia/ising-calibration-1.5-31b', name: 'ising-calibration-31b · nvidia', ctx: 131072 },
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3', name: 'kimi-k3 · nvidia', efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 262144, mort: true },
+    { provider: 'nvidia', model: 'z-ai/glm-5.3', name: 'glm-5.3 · nvidia', ctx: 131072, mort: true },
+    { provider: 'nvidia', model: 'google/gemma-4-31b-it', name: 'gemma-4-31b · nvidia', ctx: 262144, mort: true },
     { provider: 'nvidia', model: 'meta/llama-3.2-11b-vision-instruct', name: 'llama-3.2-11b vision · nvidia', ctx: 131072, payload: { max_tokens: 16384, seed: 0 } },
     /* spécialisés : en ligne, mais réponses non conversationnelles */
     { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v1.1', name: 'riva-translate v1.1 · nvidia (trad.)', payload: { max_tokens: 4096, seed: 0 }, chat: false },
@@ -1010,12 +1013,15 @@
     '- Si la sortie est tronquée par le harnais, ce n\'est pas un échec : lis la suite par pages avec `athena-read`.';
 
   var ATHENA_SYSTEM_FICHIER =
-    'ÉCRITURE & MODIFICATION DE FICHIERS (`athena-file`) :\n' +
-    'Pour créer ou remplacer un fichier sur le poste, émets un bloc fenced exact avec le CHEMIN sur la ligne du fence :\n' +
+    'ÉCRITURE, PATCH & EXÉCUTION DE FICHIERS :\n' +
+    '1) Créer / remplacer un fichier complet :\n' +
     '```athena-file chemin="dossier/fichier.ext"\n<contenu intégral du fichier>\n```\n' +
-    '- Écris TOUJOURS le contenu complet du fichier (jamais un fragment ni un `// ... reste inchangé`).\n' +
-    '- Après écriture, le harnais enregistre le fichier, te renvoie le chemin absolu réel et une relecture disque (`VERIFICATION ECRITURE`).\n' +
-    '- Pour toute création ou correction de code : écris le fichier avec `athena-file`, puis EXÉCUTE-LE / TESTE-LE avec `athena-exec` avant de conclure.\n' +
+    '2) Modifier chirurgicalement un fichier existant (sans tout réécrire) :\n' +
+    '```athena-patch chemin="dossier/fichier.ext"\n<<<OLD\n<extrait exact à remplacer>\n===\n<nouveau code>\n>>>NEW\n```\n' +
+    '3) Exécuter et tester un fichier (fonctionne en local ET dans le sandbox navigateur JS/HTML/Python même sans agent local) :\n' +
+    '```athena-run chemin="dossier/fichier.py"\n``` (ajoute `test=true` pour pytest / node --test / bun test)\n' +
+    '- Dans `athena-file`, écris TOUJOURS le contenu intégral (jamais un fragment ni un `// ... reste inchangé`).\n' +
+    '- Chaque écriture/patch subit un contrôle syntaxique immédiat ; si une erreur survient ou si `athena-run` échoue, corrige avec `athena-patch` et re-teste jusqu’au vert.\n' +
     '- Une correction non écrite et non testée n\'est PAS terminée.';
 
   /* v1.3 (navigateur) : Firefox intégré piloté par le modèle — même
@@ -1091,7 +1097,7 @@
     'CYCLE D\'EXÉCUTION OBLIGATOIRE :\n' +
     '1. LIRE AVANT D\'AGIR — inspecte d\'abord les fichiers concernés (`athena-read`, `athena-list`, `athena-grep`). Ne devine jamais le contenu d\'un fichier.\n' +
     '2. PLAN (tâches multi-étapes) — publie un plan court dans ```athena-plan``` (`[ ]` à faire, `[x]` fait) et mets-le à jour au fil des résultats.\n' +
-    '3. AGIR & TESTER — écris/modifie avec `athena-file`, puis EXÉCUTE et TESTE immédiatement avec `athena-exec`. Si l\'API expose des outils natifs (function calling), tu peux les appeler directement ; sinon utilise les blocs `athena-*`.\n' +
+    '3. AGIR & TESTER — crée avec `athena-file`, édite chirurgicalement avec `athena-patch`, puis EXÉCUTE et TESTE immédiatement avec `athena-run` (ou `athena-exec` pour une commande shell). Si l\'API expose des outils natifs (function calling), appelle-les directement ; sinon utilise les blocs `athena-*`.\n' +
     '4. NE JAMAIS S\'ARRÊTER PRÉMATURÉMENT — ne promets jamais « je vais maintenant… » sans émettre l\'action dans le même tour. Si une commande ou un test échoue, analyse l\'erreur, change d\'approche, corrige et re-teste.\n' +
     '5. VÉRIFICATION — cite toujours les preuves réelles observées (sortie de test, relecture `VERIFICATION ECRITURE`). Conclus uniquement lorsque 100 % de la demande est accomplie et vérifiée.';
 
@@ -1251,6 +1257,38 @@
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'patch_file',
+        description: 'Modifie chirurgicalement un fichier existant (remplace un extrait exact par un nouveau texte) sans tout réécrire.',
+        parameters: {
+          type: 'object',
+          properties: {
+            chemin: { type: 'string', description: 'Chemin RELATIF du fichier à modifier' },
+            recherche: { type: 'string', description: 'Extrait exact présent dans le fichier à remplacer' },
+            remplacement: { type: 'string', description: 'Nouveau texte de remplacement' },
+            tous: { type: 'boolean', description: 'Remplacer toutes les occurrences (défaut false)' },
+          },
+          required: ['chemin', 'recherche', 'remplacement'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'run_file',
+        description: 'Exécute ou teste un fichier (.py, .js, .ts, .html, .ps1, .sh) et renvoie code de sortie, stdout et stderr.',
+        parameters: {
+          type: 'object',
+          properties: {
+            chemin: { type: 'string', description: 'Chemin RELATIF du fichier à exécuter ou tester' },
+            test: { type: 'boolean', description: 'true pour lancer en mode test (pytest / node --test / bun test)' },
+          },
+          required: ['chemin'],
+        },
+      },
+    },
   ];
   /* catalogue() recrée les entries À CHAQUE tour : le drapeau d'auto-guérison
      doit vivre ICI (module), sinon le provider rejette tools à chaque tour.
@@ -1317,6 +1355,17 @@
       } else if (nom === 'write_file') {
         var cE = String(obj.chemin || '').replace(/"/g, '');
         if (cE) morceaux.push('```athena-file chemin="' + cE + '"\n' + String(obj.contenu || '') + '\n```');
+      } else if (nom === 'patch_file') {
+        var cP = String(obj.chemin || '').replace(/"/g, '');
+        if (cP && typeof obj.recherche === 'string' && typeof obj.remplacement === 'string') {
+          morceaux.push('```athena-patch chemin="' + cP + '"' + (obj.tous ? ' tous=true' : '')
+            + '\n<<<OLD\n' + obj.recherche + '\n===\n' + obj.remplacement + '\n>>>NEW\n```');
+        }
+      } else if (nom === 'run_file') {
+        var cR = String(obj.chemin || '').replace(/"/g, '');
+        if (cR) {
+          morceaux.push('```athena-run chemin="' + cR + '"' + (obj.test ? ' test=true' : '') + '\n```');
+        }
       }
     }
     return morceaux.length ? morceaux.join('\n\n') : '';
