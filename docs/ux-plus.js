@@ -483,6 +483,13 @@
   }
 
   function fermerPanneauActif() {
+    var buiModal = document.querySelector('.bui-settings-backdrop');
+    if (buiModal) {
+      var buiClose = buiModal.querySelector('.bui-close, .hud-croix');
+      if (buiClose) buiClose.click();
+      else buiModal.remove();
+      return true;
+    }
     var popOutils = document.getElementById('menu-outils-pop');
     if (popOutils && !popOutils.hidden) {
       popOutils.hidden = true;
@@ -493,6 +500,13 @@
     var menuCompte = document.getElementById('menu-compte');
     if (menuCompte && !menuCompte.hidden) {
       menuCompte.hidden = true;
+      return true;
+    }
+    var rside = document.getElementById('sidebar-droite');
+    if (rside && !rside.hidden) {
+      var rsideClose = document.getElementById('sidebar-droite-fermer');
+      if (rsideClose) rsideClose.click();
+      else { rside.hidden = true; }
       return true;
     }
     var navHud = document.getElementById('hud-navigateur');

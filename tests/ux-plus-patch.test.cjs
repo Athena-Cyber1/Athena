@@ -144,13 +144,13 @@ function testerUxPlusJsdom() {
   const dom = new JSDOM(`<!doctype html><html><body>
     <div id="chat-tete" class="chat-tete">
       <div class="tete-droite">
-        <button id="btn-outils-menu" aria-expanded="false"></button>
-        <div id="menu-outils-pop" hidden></div>
+        <button id="btn-sidebar-droite" aria-expanded="false"></button>
       </div>
     </div>
     <div id="liste-conversations"><div class="convo-ligne"><span class="convo-titre">Discussion Alpha</span></div></div>
     <div id="msgs"></div>
     <form id="form"><textarea id="saisie"></textarea></form>
+    <aside id="sidebar-droite" hidden><button id="sidebar-droite-fermer"></button></aside>
     <div id="interpreteur" hidden></div>
   </body></html>`, { url: 'https://athena-cyber1.github.io/Athena/', runScripts: 'outside-only' });
 
@@ -161,13 +161,13 @@ function testerUxPlusJsdom() {
   assert.ok(dom.window.AthenaRuns, 'window.AthenaRuns exposé');
   assert.strictEqual(dom.window.document.getElementById('btn-palette-pill'), null, 'la palette de commandes est retirée');
 
-  // Menu Outils s'ouvre au clic et se ferme avec Escape
-  const btnOutils = dom.window.document.getElementById('btn-outils-menu');
-  const popOutils = dom.window.document.getElementById('menu-outils-pop');
-  btnOutils.click();
-  assert.strictEqual(popOutils.hidden, false, 'clic sur Outils ouvre #menu-outils-pop');
+  // Escape unifié ferme la sidebar droite
+  const rside = dom.window.document.getElementById('sidebar-droite');
+  const rsideClose = dom.window.document.getElementById('sidebar-droite-fermer');
+  rsideClose.addEventListener('click', () => { rside.hidden = true; });
+  rside.hidden = false;
   dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.strictEqual(popOutils.hidden, true, 'Escape unifié doit fermer #menu-outils-pop');
+  assert.strictEqual(rside.hidden, true, 'Escape unifié doit fermer #sidebar-droite');
 
   // Escape ferme aussi l'interpréteur
   const interp = dom.window.document.getElementById('interpreteur');
@@ -179,7 +179,7 @@ function testerUxPlusJsdom() {
   const diffEl = dom.window.AthenaUX.rendreDiff('--- a/x\n+++ b/x\n- <img src=x onerror=alert(1)>\n+ safe', 'patch');
   assert.strictEqual(diffEl.querySelectorAll('img').length, 0, 'rendreDiff ne doit injecter aucun HTML');
   assert.ok(diffEl.textContent.includes('<img src=x onerror=alert(1)>'), 'texte littéral conservé');
-  console.log('  OK  ux-plus.js (Outils, Escape unifié, rendreDiff anti-XSS, AthenaRuns)');
+  console.log('  OK  ux-plus.js (Sidebar droite, Escape unifié, rendreDiff anti-XSS, AthenaRuns)');
 }
 
 (async () => {

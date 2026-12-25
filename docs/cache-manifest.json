@@ -1,15 +1,15 @@
 {
-  "version": "20261225v",
+  "version": "20261225w",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
-    "./design/athena-demo.css": "6b42299a54093109",
+    "./design/athena-demo.css": "b1fef71ae70d1db5",
     "./keys.js": "25bf135f97d8d419",
     "./completion-engine.js": "1648b968e4c9964b",
     "./sandbox-tools.js": "b6004a655212a124",
     "./api-shim.js": "2d6c01341c8f75f2",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
-    "./chat-demo.js": "b320039e8971fd77",
-    "./ux-plus.js": "d6803397ab4d9b3f"
+    "./chat-demo.js": "e100db51d78e7d3d",
+    "./ux-plus.js": "e051e40531e06642"
   }
 }

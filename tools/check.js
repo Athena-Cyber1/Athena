@@ -108,7 +108,7 @@ if (missing.length) signaler('id appele par le JS mais absent du HTML : ' + miss
 /* v20261007 (dq) : nav-artefacts et nav-code sortent du contrat — boutons
    retirés de la barre latérale. Le contrat décrit l'interface ACTUELLE, donc
    le faire échouer ici aurait signalé une régression inexistante. */
-const uiContract = ['side-nav', 'nav-projets', 'nav-personnaliser', 'titre-conversation', 'btn-outils-menu', 'saisie-mirror'];
+const uiContract = ['side-nav', 'nav-projets', 'nav-personnaliser', 'titre-conversation', 'btn-sidebar-droite', 'sidebar-droite', 'saisie-mirror'];
 const uiMissing = uiContract.filter(i => !ids.includes(i) && !h.includes('class="' + i) && !h.includes(' ' + i + '"') && !h.includes(i + ' '));
 console.log('UI contract missing=' + JSON.stringify(uiMissing));
 if (uiMissing.length) signaler('contrat UI manquant : ' + uiMissing.join(', '));

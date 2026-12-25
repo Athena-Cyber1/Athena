@@ -136,6 +136,11 @@ const SVG_ICOS = {
   image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
   wrapText: '<line x1="3" x2="21" y1="6" y2="6" /> <path d="M3 12h15a3 3 0 1 1 0 6h-4" /> <polyline points="16 16 14 18 16 20" /> <line x1="3" x2="10" y1="18" y2="18" />',
   folderOpen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />',
+  palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />',
+  key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" /><path d="m21 2-9.6 9.6" /><circle cx="7.5" cy="15.5" r="5.5" />',
+  keyboard: '<path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -1067,16 +1072,7 @@ function rendreConversations() {
     libelle.className = 'side-item-label';
     libelle.textContent = c.titre;
     l1.appendChild(libelle);
-    const l2 = document.createElement('span');
-    l2.className = 'side-item-l2';
-    const extrait = document.createElement('span');
-    extrait.className = 'convo-extrait';
-    extrait.textContent = apercuConversation(c);
-    const horloge = document.createElement('span');
-    horloge.className = 'convo-h';
-    horloge.textContent = heureCourt(c.maj);
-    l2.append(extrait, horloge);
-    bouton.append(l1, l2);
+    bouton.append(l1);
     bouton.addEventListener('click', () => ouvrirConversation(c.id));
     /* v20261007 (dr) : les quatre boutons d'action d'une ligne sont regroupés
        derrière UN bouton « trois points ». Avant, chaque ligne portait quatre
@@ -1254,7 +1250,7 @@ function ouvrirConversation(id) {
      ferme (sinon le HUD persiste avec le code de l'ancienne discussion). */
   fermerInterpreteur();
   fermerHudFichier();
-  basculerPanneauFichiers(false);
+  setTimeout(() => rafraichirArbreFichiersSiOuvert(), 0);
   /* v20261006 (sessions) : les puces de pièces jointes NON ENVOYÉES ne
      suivent pas l'utilisateur d'une conversation à l'autre — fichiersJoints
      n'était effacé qu'à l'envoi (envoyer) : un fichier joint dans A partait
@@ -2146,38 +2142,81 @@ function afficherParametres(ongletActif = 'Apparence') {
      Monté dans `.chat-shell`, au niveau du corps : un position:fixed enchâssé
      dans l'en-tête serait prisonnier d'un ancêtre transformé. */
   fermerHud();
+  document.querySelectorAll('.bui-settings-backdrop').forEach((el) => el.remove());
   const voile = document.createElement('div');
-  voile.className = 'hud-voile';
+  voile.className = 'bui-settings-backdrop';
   voile.setAttribute('role', 'presentation');
   const vue = document.createElement('section');
-  vue.className = 'workspace-view settings-view hud-parametres';
+  vue.className = 'bui-settings-modal hud-parametres';
   vue.setAttribute('role', 'dialog');
   vue.setAttribute('aria-modal', 'true');
   vue.setAttribute('aria-label', 'Paramètres');
-  const entete = document.createElement('div');
-  entete.className = 'settings-head';
-  const titre = document.createElement('h2');
-  titre.textContent = 'Paramètres';
-  const intro = document.createElement('p');
-  intro.textContent = 'Ajustez l’espace de discussion à votre façon.';
-  entete.append(titre, intro);
-  const layout = document.createElement('div');
-  layout.className = 'settings-layout';
+
+  const sidebar = document.createElement('aside');
+  sidebar.className = 'bui-sidebar';
+  const sideTitre = document.createElement('div');
+  sideTitre.className = 'bui-sidebar-title';
+  sideTitre.textContent = 'Paramètres';
+  const searchWrap = document.createElement('div');
+  searchWrap.className = 'bui-search-wrap';
+  searchWrap.appendChild(icoSvg('search'));
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.className = 'bui-search';
+  searchInput.placeholder = 'Rechercher…';
+  searchInput.setAttribute('aria-label', 'Rechercher un paramètre');
+  searchWrap.appendChild(searchInput);
+
   const tabs = document.createElement('nav');
-  tabs.className = 'settings-tabs';
+  tabs.className = 'bui-nav';
   tabs.setAttribute('aria-label', 'Catégories de paramètres');
+
+  const mainPane = document.createElement('div');
+  mainPane.className = 'bui-main';
+  const head = document.createElement('div');
+  head.className = 'bui-head';
+  const headCopy = document.createElement('div');
+  headCopy.className = 'bui-head-copy';
+  const headH = document.createElement('h3');
+  const headDesc = document.createElement('p');
+  headCopy.append(headH, headDesc);
   const contenu = document.createElement('div');
-  contenu.className = 'settings-content';
-  const categories = ['Apparence', 'Discussion', 'Confidentialité', 'Clés API', 'Raccourcis', 'Entraînement'];
+  contenu.className = 'bui-body';
+
+  const groupesParametres = [
+    {
+      titre: 'Général',
+      items: [
+        { nom: 'Apparence', icone: 'palette', desc: 'Thème, densité et animations de l’interface.' },
+        { nom: 'Discussion', icone: 'message', desc: 'Envoi, exécution automatique et confort de lecture.' },
+        { nom: 'Raccourcis', icone: 'keyboard', desc: 'Raccourcis clavier disponibles dans Athéna.' },
+      ],
+    },
+    {
+      titre: 'Modèles & accès',
+      items: [
+        { nom: 'Clés API', icone: 'key', desc: 'Clés fournisseurs stockées localement dans le navigateur.' },
+        { nom: 'Confidentialité', icone: 'shield', desc: 'Données locales, export et réinitialisation.' },
+      ],
+    },
+    {
+      titre: 'Avancé',
+      items: [
+        { nom: 'Entraînement', icone: 'cpu', desc: 'Jeu d’exemples et suivi du fine-tuning local.' },
+      ],
+    },
+  ];
+  const metaParNom = new Map();
+  groupesParametres.forEach((g) => g.items.forEach((it) => metaParNom.set(it.nom, it)));
 
   function afficherOnglet(nom) {
     arreterSondeEntrainement();
     contenu.replaceChildren();
-    tabs.querySelectorAll('button').forEach((bouton) => bouton.classList.toggle('active', bouton.textContent === nom));
-    const h = document.createElement('h3');
-    h.textContent = nom;
-    const description = document.createElement('p');
-    contenu.append(h, description);
+    tabs.querySelectorAll('button.bui-nav-item').forEach((bouton) => bouton.classList.toggle('active', bouton.dataset.tab === nom));
+    const meta = metaParNom.get(nom);
+    headH.textContent = nom;
+    headDesc.textContent = (meta && meta.desc) || '';
+    const description = headDesc;
     if (nom === 'Apparence') {
       description.textContent = 'Réglez la densité et les mouvements de l’interface.';
       contenu.append(
@@ -2395,30 +2434,52 @@ function afficherParametres(ongletActif = 'Apparence') {
       contenu.appendChild(liste);
     }
   }
-  categories.forEach((nom) => {
-    const bouton = document.createElement('button');
-    bouton.type = 'button';
-    bouton.className = 'settings-tab';
-    bouton.textContent = nom;
-    bouton.addEventListener('click', () => afficherOnglet(nom));
-    tabs.appendChild(bouton);
-  });
-  layout.append(tabs, contenu);
-  vue.append(entete, layout);
-  /* v20261007 (dy) : fermeture par la croix, le voile, ou Échap. */
-  const fermer = () => { vue.remove(); voile.remove(); document.removeEventListener('keydown', surTouche); };
+  function rendreNavParams(filtre) {
+    tabs.replaceChildren();
+    const q = String(filtre || '').trim().toLowerCase();
+    groupesParametres.forEach((g) => {
+      const visibles = g.items.filter((it) => !q || it.nom.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q));
+      if (!visibles.length) return;
+      const lbl = document.createElement('div');
+      lbl.className = 'bui-nav-group';
+      lbl.textContent = g.titre;
+      tabs.appendChild(lbl);
+      visibles.forEach((it) => {
+        const bouton = document.createElement('button');
+        bouton.type = 'button';
+        bouton.className = 'bui-nav-item';
+        bouton.dataset.tab = it.nom;
+        if (headH.textContent === it.nom) bouton.classList.add('active');
+        bouton.append(icoSvg(it.icone), document.createTextNode(it.nom));
+        bouton.addEventListener('click', () => afficherOnglet(it.nom));
+        tabs.appendChild(bouton);
+      });
+    });
+  }
+  searchInput.addEventListener('input', () => rendreNavParams(searchInput.value));
+  rendreNavParams('');
+
+  const fermer = () => {
+    arreterSondeEntrainement();
+    voile.remove();
+    document.removeEventListener('keydown', surTouche);
+  };
   const surTouche = (e) => { if (e.key === 'Escape') { e.stopPropagation(); fermer(); } };
   const croix = document.createElement('button');
   croix.type = 'button';
-  croix.className = 'hud-croix';
+  croix.className = 'bui-close hud-croix';
   croix.setAttribute('aria-label', 'Fermer les paramètres');
   croix.appendChild(icoSvg('x'));
   croix.addEventListener('click', fermer);
-  entete.appendChild(croix);
+  head.append(headCopy, croix);
+  mainPane.append(head, contenu);
+  sidebar.append(sideTitre, searchWrap, tabs);
+  vue.append(sidebar, mainPane);
+  voile.appendChild(vue);
+  vue.addEventListener('click', (e) => e.stopPropagation());
   voile.addEventListener('click', fermer);
   document.addEventListener('keydown', surTouche);
-  const coquille = document.querySelector('.chat-shell');
-  if (coquille) { coquille.append(voile, vue); } else { document.body.append(voile, vue); }
+  document.body.appendChild(voile);
   afficherOnglet(ongletActif);
 }
 
@@ -8475,6 +8536,18 @@ function construireFileTree(fichiers, onSelect) {
         meta.textContent = f.meta;
       }
       btn.append(icoSvg(estCode ? 'fileCode' : 'file'), nm, meta);
+      if (f.contenu != null && /^(html?|xhtml|svg)$/i.test(ext)) {
+        const prevBtn = document.createElement('span');
+        prevBtn.className = 'mui-tree__preview-btn';
+        prevBtn.title = 'Prévisualiser dans le navigateur intégré';
+        prevBtn.setAttribute('role', 'button');
+        prevBtn.appendChild(icoSvg('globe'));
+        prevBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (typeof ouvrirHtmlDansNavigateur === 'function') ouvrirHtmlDansNavigateur(f.nom, f.contenu);
+        });
+        btn.appendChild(prevBtn);
+      }
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         tree.querySelectorAll('.mui-tree__file.actif').forEach((el) => el.classList.remove('actif'));
@@ -8488,9 +8561,66 @@ function construireFileTree(fichiers, onSelect) {
   return tree;
 }
 
+let rsideOngletActif = 'fichiers';
+function ouvrirSidebarDroite(onglet) {
+  const rside = document.getElementById('sidebar-droite');
+  const btnToggle = document.getElementById('btn-sidebar-droite');
+  const vueFichiers = document.getElementById('panneau-fichiers');
+  const vueNav = document.getElementById('hud-navigateur');
+  const tabFichiers = document.getElementById('liste-fichiers');
+  const tabNav = document.getElementById('btn-navigateur');
+  if (!rside) return;
+  const cible = onglet || rsideOngletActif || 'fichiers';
+  rsideOngletActif = cible;
+  fermerHud();
+  fermerInterpreteur();
+  const largeur = typeof largeurHudEnregistree === 'function' ? largeurHudEnregistree() : null;
+  if (largeur && typeof appliquerLargeurHud === 'function') appliquerLargeurHud(largeur);
+  if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
+  rside.hidden = false;
+  if (btnToggle) btnToggle.setAttribute('aria-expanded', 'true');
+  const estNav = cible === 'navigateur';
+  if (vueFichiers) vueFichiers.hidden = estNav;
+  if (vueNav) vueNav.hidden = !estNav;
+  if (tabFichiers) {
+    tabFichiers.classList.toggle('actif', !estNav);
+    tabFichiers.setAttribute('aria-selected', String(!estNav));
+    tabFichiers.setAttribute('aria-expanded', String(!estNav));
+  }
+  if (tabNav) {
+    tabNav.classList.toggle('actif', estNav);
+    tabNav.setAttribute('aria-selected', String(estNav));
+    tabNav.setAttribute('aria-expanded', String(estNav));
+  }
+  if (!estNav) {
+    hudNavArreterRafraichissement();
+    rendrePanneauFichiers();
+  } else {
+    ouvrirHudNavigateur(true);
+  }
+  if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
+}
+function fermerSidebarDroite() {
+  const rside = document.getElementById('sidebar-droite');
+  const btnToggle = document.getElementById('btn-sidebar-droite');
+  const tabFichiers = document.getElementById('liste-fichiers');
+  const tabNav = document.getElementById('btn-navigateur');
+  hudNavArreterRafraichissement();
+  if (hnavRoueTimer) { clearTimeout(hnavRoueTimer); hnavRoueTimer = null; }
+  if (hnavTamponTimer) { clearTimeout(hnavTamponTimer); hnavTamponTimer = null; }
+  if (typeof hnavCaptureVider === 'function') hnavCaptureVider();
+  if (rside) rside.hidden = true;
+  if (btnToggle) btnToggle.setAttribute('aria-expanded', 'false');
+  if (tabFichiers) tabFichiers.setAttribute('aria-expanded', 'false');
+  if (tabNav) tabNav.setAttribute('aria-expanded', 'false');
+  const interp = document.getElementById('interpreteur');
+  if (pageDemoEl && (!interp || interp.hidden)) pageDemoEl.classList.remove('hud-ouvert');
+  if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
+}
 function rafraichirArbreFichiersSiOuvert() {
   try {
-    if (panneauFichiersEl && !panneauFichiersEl.hidden) rendrePanneauFichiers();
+    const rside = document.getElementById('sidebar-droite');
+    if (rside && !rside.hidden && panneauFichiersEl && !panneauFichiersEl.hidden) rendrePanneauFichiers();
   } catch (_) {}
 }
 function rendrePanneauFichiers() {
@@ -8521,12 +8651,15 @@ function rendrePanneauFichiers() {
     return;
   }
   panneauFichiersEl.appendChild(construireFileTree(fichiers, (f) => {
-    basculerPanneauFichiers(false);
     ouvrirDepuisListeFichiers(f);
   }));
 }
 function ouvrirDepuisListeFichiers(f) {
   if (f.contenu != null && /\.(html?|xhtml|svg)$/i.test(f.nom)) {
+    if (typeof ouvrirHtmlDansNavigateur === 'function') {
+      ouvrirHtmlDansNavigateur(f.nom, f.contenu);
+      return;
+    }
     ouvrirInterpreteur(f.nom, f.contenu);
     return;
   }
@@ -8539,11 +8672,11 @@ function ouvrirDepuisListeFichiers(f) {
   if (f.attache) f.attache.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 function basculerPanneauFichiers(force) {
-  if (!panneauFichiersEl || !listeFichiersEl) return;
-  const ouvrir = typeof force === 'boolean' ? force : panneauFichiersEl.hidden;
-  if (ouvrir) rendrePanneauFichiers();
-  panneauFichiersEl.hidden = !ouvrir;
-  listeFichiersEl.setAttribute('aria-expanded', String(ouvrir));
+  const rside = document.getElementById('sidebar-droite');
+  if (!rside) return;
+  if (force === false) { fermerSidebarDroite(); return; }
+  if (force === true) { ouvrirSidebarDroite('fichiers'); return; }
+  ouvrirSidebarDroite('fichiers');
 }
 /* Pont injecté DANS le srcdoc : relais console/erreurs/chargement vers le
    parent. Concaténé en « <scr'+'ipt> » pour ne jamais fermer le script hôte. */
@@ -8839,10 +8972,7 @@ window.addEventListener('message', (e) => {
     interpreteurCadreEl.dataset.rendu = String(d.elements);
   }
 });
-if (listeFichiersEl) listeFichiersEl.addEventListener('click', () => basculerPanneauFichiers());
-document.addEventListener('click', (e) => {
-  if (panneauFichiersEl && !panneauFichiersEl.hidden && zoneFichiersEl && !zoneFichiersEl.contains(e.target)) basculerPanneauFichiers(false);
-});
+/* #liste-fichiers et #sidebar-droite sont câblés dans initHudNavigateur (panneau docké). */
 if (interpreteurExeEl) interpreteurExeEl.addEventListener('click', executerInterpreteur);
 if (interpreteurFermerEl) interpreteurFermerEl.addEventListener('click', fermerInterpreteur);
 if (interpreteurToggleEl) interpreteurToggleEl.addEventListener('click', () => {
@@ -8910,7 +9040,7 @@ if (interpreteurCodeEl) interpreteurCodeEl.addEventListener('input', () => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (interpreteurEl && !interpreteurEl.hidden) { fermerInterpreteur(); return; }
-    if (panneauFichiersEl && !panneauFichiersEl.hidden) basculerPanneauFichiers(false);
+    const rsideEsc = document.getElementById('sidebar-droite'); if (rsideEsc && !rsideEsc.hidden) fermerSidebarDroite();
     return;
   }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && interpreteurEl && !interpreteurEl.hidden) {
@@ -9630,13 +9760,11 @@ function rendreHudEffort() {
   pan.addEventListener('click', (e) => e.stopPropagation());
 })();
 
-/* coss Composer 7 — layout adaptatif (capsule 1-ligne <-> 2 étages) */
+/* Composeur structuré en 2 zones fixes (haut : saisie, bas : fonctionnalités) */
 function majLayoutComposeur() {
   const carte = document.querySelector('.composeur-carte');
-  if (!carte || !saisieEl) return;
-  const val = String(saisieEl.value || '');
-  const multi = val.includes('\n') || val.length > 48 || saisieEl.scrollHeight > 44 || fichiersJoints.length > 0;
-  carte.dataset.layout = multi ? 'stacked' : 'inline';
+  if (!carte) return;
+  carte.dataset.layout = 'stacked';
 }
 if (saisieEl) {
   saisieEl.addEventListener('input', majLayoutComposeur);
@@ -10031,9 +10159,271 @@ let hnavVersion = null;
    que le navigateur est mort. */
 let hnavPret = false;
 
+let hnavWebMode = 'lecteur';   // 'lecteur' | 'cadre'
+let hnavWebActif = false;      // true quand le navigateur intégré Web/VFS affiche une page
+let hnavWebHist = [];          // [{ url, titre, html }]
+let hnavWebIdx = -1;
+let hnavWebTexte = '';         // texte extrait pour "Envoyer au chat"
+let hnavWebUrl = '';
+let hnavWebTitre = '';
+let hnavWebHtml = null;
+
 function hudNavigateurOuvert() {
+  const rside = document.getElementById('sidebar-droite');
   const p = document.getElementById('hud-navigateur');
-  return Boolean(p && !p.hidden);
+  return Boolean((!rside || !rside.hidden) && p && !p.hidden);
+}
+
+function hnavMajOutilsWeb() {
+  const actifAgent = hnavEtat === 'pret' && !hnavWebActif;
+  const prec = document.getElementById('navigateur-precedent');
+  const suiv = document.getElementById('navigateur-suivant');
+  const rech = document.getElementById('navigateur-recharger');
+  const sess = document.getElementById('navigateur-session');
+  const btnChat = document.getElementById('navigateur-vers-chat');
+  const btnExt = document.getElementById('navigateur-externe');
+  const mLect = document.getElementById('navigateur-mode-lecteur');
+  const mCadr = document.getElementById('navigateur-mode-cadre');
+  if (prec) prec.disabled = actifAgent ? false : !(hnavWebIdx > 0);
+  if (suiv) suiv.disabled = actifAgent ? false : !(hnavWebIdx >= 0 && hnavWebIdx < hnavWebHist.length - 1);
+  if (rech) rech.disabled = actifAgent ? false : !hnavWebActif;
+  if (sess) sess.disabled = !(actifAgent || hnavWebActif);
+  if (btnChat) btnChat.hidden = !(hnavWebActif && hnavWebTexte);
+  if (btnExt) btnExt.hidden = !(hnavWebUrl && /^https?:/i.test(hnavWebUrl));
+  if (mLect) mLect.classList.toggle('actif', hnavWebMode === 'lecteur');
+  if (mCadr) mCadr.classList.toggle('actif', hnavWebMode === 'cadre');
+}
+
+function hnavRendreMarkdownLecteur(md, baseUrl) {
+  const cont = document.createElement('div');
+  cont.className = 'hnav-reader-body';
+  const lignes = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  let dansCode = false;
+  let bufCode = [];
+  const resoudreLien = (href) => {
+    try { return new URL(href, baseUrl || undefined).href; } catch (_) { return href; }
+  };
+  const peuplerInline = (el, txt) => {
+    const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(txt)) !== null) {
+      if (m.index > last) el.appendChild(document.createTextNode(txt.slice(last, m.index)));
+      const a = document.createElement('a');
+      const cible = resoudreLien(m[2]);
+      a.textContent = m[1];
+      a.href = cible;
+      a.title = cible;
+      a.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        hnavNaviguerWeb(cible, { push: true });
+      });
+      el.appendChild(a);
+      last = m.index + m[0].length;
+    }
+    if (last < txt.length) el.appendChild(document.createTextNode(txt.slice(last)));
+  };
+  for (const raw of lignes) {
+    if (/^```/.test(raw.trim())) {
+      if (dansCode) {
+        const pre = document.createElement('pre');
+        pre.textContent = bufCode.join('\n');
+        cont.appendChild(pre);
+        bufCode = [];
+        dansCode = false;
+      } else {
+        dansCode = true;
+      }
+      continue;
+    }
+    if (dansCode) { bufCode.push(raw); continue; }
+    const t = raw.trim();
+    if (!t) continue;
+    if (/^!\[/.test(t)) continue;
+    const mh = /^(#{1,3})\s+(.+)$/.exec(t);
+    if (mh) {
+      const h = document.createElement('h' + mh[1].length);
+      peuplerInline(h, mh[2]);
+      cont.appendChild(h);
+    } else {
+      const p = document.createElement('p');
+      peuplerInline(p, t);
+      cont.appendChild(p);
+    }
+  }
+  return cont;
+}
+
+function hnavRendreAccueilWeb(panneau) {
+  panneau.replaceChildren();
+  const box = document.createElement('div');
+  box.className = 'hnav-accueil';
+  const titre = document.createElement('h3');
+  titre.className = 'hnav-accueil-titre';
+  titre.textContent = 'Navigateur intégré';
+  const desc = document.createElement('p');
+  desc.className = 'hnav-accueil-desc';
+  desc.textContent = hnavEtat === 'pret'
+    ? hnavNomMoteur() + ' connecté — saisis une URL ou clique un accès rapide.'
+    : 'Mode Web intégré actif (Lecteur + Cadre). Saisis une URL, une recherche ou prévisualise un fichier HTML.';
+  const grid = document.createElement('div');
+  grid.className = 'hnav-raccourcis';
+  const raccourcis = [
+    { nom: 'MDN Web Docs', url: 'https://developer.mozilla.org/fr/' },
+    { nom: 'Wikipedia', url: 'https://fr.wikipedia.org/wiki/Wikip%C3%A9dia:Accueil_principal' },
+    { nom: 'GitHub', url: 'https://github.com/Athena-Cyber1/Athena' },
+    { nom: 'Hacker News', url: 'https://news.ycombinator.com/' },
+  ];
+  raccourcis.forEach((r) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hnav-raccourci';
+    const sp = document.createElement('span');
+    sp.textContent = r.nom;
+    const sm = document.createElement('small');
+    sm.textContent = r.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    b.append(sp, sm);
+    b.addEventListener('click', () => hnavOuvrirAdresse(r.url));
+    grid.appendChild(b);
+  });
+  box.append(titre, desc, grid);
+
+  /* Fichiers HTML locaux (VFS / conversation) prêts à prévisualiser en 1 clic */
+  const htmls = [];
+  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
+    for (const [chemin, contenu] of Object.entries(window.AthenaSandbox.vfs.all())) {
+      if (/\.(html?|xhtml|svg)$/i.test(chemin)) htmls.push({ nom: chemin, contenu });
+    }
+  }
+  if (htmls.length) {
+    const t2 = document.createElement('h3');
+    t2.className = 'hnav-accueil-titre';
+    t2.textContent = 'Aperçus HTML de la session';
+    const g2 = document.createElement('div');
+    g2.className = 'hnav-raccourcis';
+    htmls.slice(0, 6).forEach((hf) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hnav-raccourci';
+      const sp = document.createElement('span');
+      sp.textContent = hf.nom;
+      const sm = document.createElement('small');
+      sm.textContent = 'Aperçu local HTML';
+      b.append(sp, sm);
+      b.addEventListener('click', () => ouvrirHtmlDansNavigateur(hf.nom, hf.contenu));
+      g2.appendChild(b);
+    });
+    box.append(t2, g2);
+  }
+  panneau.appendChild(box);
+  hnavMajOutilsWeb();
+}
+
+function ouvrirHtmlDansNavigateur(nom, contenu) {
+  ouvrirSidebarDroite('navigateur');
+  hnavWebMode = 'cadre';
+  hnavWebActif = true;
+  hnavWebHtml = String(contenu || '');
+  hnavWebUrl = 'vfs://' + String(nom || 'apercu.html');
+  hnavWebTitre = String(nom || 'Aperçu HTML');
+  hnavWebTexte = '';
+  hnavWebHist = hnavWebHist.slice(0, hnavWebIdx + 1);
+  hnavWebHist.push({ url: hnavWebUrl, titre: hnavWebTitre, html: hnavWebHtml });
+  hnavWebIdx = hnavWebHist.length - 1;
+  const champ = document.getElementById('navigateur-url');
+  if (champ) champ.value = hnavWebUrl;
+  hnavInfo('Aperçu local : ' + hnavWebTitre, false);
+  hnavAfficherWebCourant();
+}
+
+async function hnavAfficherWebCourant() {
+  const panneau = document.getElementById('navigateur-corps');
+  if (!panneau) return;
+  hnavMajOutilsWeb();
+  if (!hnavWebActif) { hnavRendreAccueilWeb(panneau); return; }
+  if (hnavWebHtml != null) {
+    panneau.replaceChildren();
+    const iframe = document.createElement('iframe');
+    iframe.className = 'hnav-iframe';
+    iframe.title = hnavWebTitre || 'Aperçu HTML';
+    iframe.setAttribute('sandbox', 'allow-scripts allow-modals allow-popups allow-forms');
+    iframe.srcdoc = integrerPont(hnavWebHtml);
+    panneau.appendChild(iframe);
+    return;
+  }
+  if (hnavWebMode === 'cadre') {
+    panneau.replaceChildren();
+    const iframe = document.createElement('iframe');
+    iframe.className = 'hnav-iframe';
+    iframe.title = hnavWebUrl || 'Page web';
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
+    iframe.src = hnavWebUrl;
+    panneau.appendChild(iframe);
+    hnavInfo('Mode Cadre — si le site bloque l’intégration, bascule sur Lecteur.', false);
+    return;
+  }
+  /* Mode Lecteur : extraction propre via r.jina.ai (fonctionne sur presque tous les sites) */
+  panneau.replaceChildren();
+  const wait = document.createElement('div');
+  wait.className = 'hud-vide hnav-vide';
+  wait.textContent = 'Chargement de ' + hnavWebUrl + '…';
+  panneau.appendChild(wait);
+  try {
+    const lecteurUrl = 'https://r.jina.ai/' + hnavWebUrl;
+    const r = await fetch(lecteurUrl, { headers: { Accept: 'text/plain' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const brut = await r.text();
+    const mTitle = /^Title:\s*(.+)$/m.exec(brut);
+    const titre = mTitle ? mTitle[1].trim() : hnavWebUrl.replace(/^https?:\/\//, '');
+    const corpsMd = brut.replace(/^Title:.*\n?/m, '').replace(/^URL Source:.*\n?/m, '').replace(/^Markdown Content:\s*\n?/m, '').trim();
+    hnavWebTitre = titre;
+    hnavWebTexte = corpsMd.slice(0, 6000);
+    panneau.replaceChildren();
+    const art = document.createElement('article');
+    art.className = 'hnav-reader';
+    const hd = document.createElement('div');
+    hd.className = 'hnav-reader-head';
+    const h1 = document.createElement('h2');
+    h1.className = 'hnav-reader-title';
+    h1.textContent = titre;
+    const u = document.createElement('span');
+    u.className = 'hnav-reader-url';
+    u.textContent = hnavWebUrl;
+    hd.append(h1, u);
+    art.append(hd, hnavRendreMarkdownLecteur(corpsMd.slice(0, 40000), hnavWebUrl));
+    panneau.appendChild(art);
+    hnavInfo('', false);
+    hnavMajOutilsWeb();
+  } catch (e) {
+    hnavInfo('Lecteur indisponible (' + String((e && e.message) || e).slice(0, 80) + ') — bascule en mode Cadre.', false);
+    hnavWebMode = 'cadre';
+    hnavMajOutilsWeb();
+    panneau.replaceChildren();
+    const iframe = document.createElement('iframe');
+    iframe.className = 'hnav-iframe';
+    iframe.title = hnavWebUrl || 'Page web';
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups');
+    iframe.src = hnavWebUrl;
+    panneau.appendChild(iframe);
+  }
+}
+
+async function hnavNaviguerWeb(url, opts) {
+  const u = String(url || '').trim();
+  if (!u) return;
+  hnavWebActif = true;
+  hnavWebHtml = null;
+  hnavWebUrl = u;
+  hnavWebTitre = u;
+  hnavWebTexte = '';
+  if (!opts || opts.push !== false) {
+    hnavWebHist = hnavWebHist.slice(0, hnavWebIdx + 1);
+    hnavWebHist.push({ url: u, titre: u, html: null });
+    hnavWebIdx = hnavWebHist.length - 1;
+  }
+  const champ = document.getElementById('navigateur-url');
+  if (champ) champ.value = u;
+  await hnavAfficherWebCourant();
 }
 
 function hnavNomMoteur() {
@@ -10708,17 +11098,16 @@ function rendreHudNavigateur() {
     return;
   }
 
-  panneau.replaceChildren();
-  const vide = document.createElement('div');
-  vide.className = 'hud-vide hnav-vide';
-  vide.textContent = actif ? 'Ouverture de la page…'
-    : hnavEtat === 'absent' ? 'Playwright non installé (npm install playwright)'
-      : hnavEtat === 'inconnu'
-        ? 'Agent local injoignable (127.0.0.1:3020).\nDémarrez-le : node mini-services/local-agent/index.js\nLe panneau réessaie tout seul toutes les 2 s.'
-        : hnavPret
-          ? hnavNomMoteur() + ' démarré — aucun onglet ouvert.\nLance un bloc ```athena-browser ou entre une adresse.'
-          : 'Aucune session : lance un bloc ```athena-browser pour ouvrir le navigateur.';
-  panneau.appendChild(vide);
+  if (hnavWebActif) { hnavMajOutilsWeb(); return; }
+  if (actif) {
+    panneau.replaceChildren();
+    const vide = document.createElement('div');
+    vide.className = 'hud-vide hnav-vide';
+    vide.textContent = 'Ouverture de la page…';
+    panneau.appendChild(vide);
+    return;
+  }
+  hnavRendreAccueilWeb(panneau);
 }
 
 function hudNavArreterRafraichissement() {
@@ -10849,7 +11238,16 @@ function hnavGeste(action, arg, opts) {
 function hnavOuvrirAdresse(brut) {
   const url = String(brut || '').trim();
   if (!url) return Promise.resolve();
-  const avecScheme = /^(https?:|file:)/i.test(url) ? url : 'https://' + url;
+  const ressembleUrl = /^(https?:|file:|vfs:)/i.test(url) || (/^[^\s]+\.[a-z]{2,}(\/|$)/i.test(url) && !url.includes(' '));
+  const avecScheme = /^(https?:|file:)/i.test(url)
+    ? url
+    : ressembleUrl
+      ? 'https://' + url
+      : 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(url);
+  /* Si l’agent Playwright local n’est pas connecté, navigation directe dans le navigateur intégré */
+  if (hnavEtat !== 'pret' && hnavEtat !== 'inactif') {
+    return hnavNaviguerWeb(avecScheme, { push: true });
+  }
   const poster = (confirme, nonce) => hudNavApi({ action: 'ouvrir', arg: avecScheme,
     confirme: confirme === true, nonce: typeof nonce === 'string' && nonce ? nonce : undefined });
   return hnavFile = hnavFile.then(async () => {
@@ -10880,9 +11278,9 @@ function hnavOuvrirAdresse(brut) {
       await hudNavCapture(true);
       if (hudNavigateurOuvert()) rendreHudNavigateur();
     } finally { hnavSaisie--; hnavOccupe = false; majBadgeNavigateur(); }
-  }).catch((e) => {
+  }).catch(() => {
     hnavOccupe = false; majBadgeNavigateur();
-    hnavInfo('Agent navigateur injoignable : ' + String((e && e.message) || e).slice(0, 160), true);
+    hnavNaviguerWeb(avecScheme, { push: true });
   });
 }
 
@@ -10949,60 +11347,32 @@ function hnavFrappe(k) {
 /* Fermeture d'un HUD docké : on rend la largeur à la page (sauf si
    l'interpréteur occupe toujours la place — un seul HUD à droite à la fois). */
 function fermerHudNavigateur() {
-  hudNavArreterRafraichissement();
-  /* v1.3.6 : fermer = TOUT couper. Sans ça, la molette/les frappes mises en
-     tampon (150/400 ms) repartaient vers la page APRÈS la fermeture, et la
-     dernière trame blob restait allouée jusqu'au rechargement de la page. */
-  if (hnavRoueTimer) { clearTimeout(hnavRoueTimer); hnavRoueTimer = null; }
-  if (hnavTamponTimer) { clearTimeout(hnavTamponTimer); hnavTamponTimer = null; }
-  hnavCaptureVider();
-  const panneau = document.getElementById('hud-navigateur');
-  const bouton = document.getElementById('btn-navigateur');
-  if (!panneau || panneau.hidden) return;
-  panneau.hidden = true;
-  if (bouton) bouton.setAttribute('aria-expanded', 'false');
-  const interp = document.getElementById('interpreteur');
-  if (pageDemoEl && (!interp || interp.hidden)) pageDemoEl.classList.remove('hud-ouvert');
-  evaluerAdaptationHud();
+  fermerSidebarDroite();
 }
 
-function ouvrirHudNavigateur() {
+function ouvrirHudNavigateur(depuisSidebar) {
+  if (!depuisSidebar) { ouvrirSidebarDroite('navigateur'); return; }
   const panneau = document.getElementById('hud-navigateur');
   const corps = document.getElementById('navigateur-corps');
-  const bouton = document.getElementById('btn-navigateur');
   if (!panneau) return;
-  fermerHud();                       /* ferme les popups du composeur */
-  fermerInterpreteur();              /* exclusivité : jamais deux HUD à droite */
   hnavInfo('');
-  const largeur = largeurHudEnregistree();
-  if (largeur) appliquerLargeurHud(largeur);
-  else document.documentElement.style.removeProperty('--hud-largeur');
-  if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
-  panneau.hidden = false;
-  if (bouton) bouton.setAttribute('aria-expanded', 'true');
-  evaluerAdaptationHud();
-  if (corps) {
-    corps.replaceChildren();
-    const attente = document.createElement('div');
-    attente.className = 'hud-vide hnav-vide';
-    attente.textContent = 'Interrogation de l’agent…';
-    corps.appendChild(attente);
-    corps.focus({ preventScroll: true });   /* le clavier part vers la page */
+  if (corps && !hnavWebActif) {
+    hnavRendreAccueilWeb(corps);
   }
   rendreHudNavigateur();
   (async () => {
-    /* v1.5 : intention = le panneau vient de s'ouvrir. Firefox démarre ici,
-       pendant l'affichage et la lecture de la page, jamais en arrière-plan
-       au chargement du site. */
     hnavPrechauffer();
     await hudNavEtat();
-    if (hnavEtat === 'pret') await hudNavCapture(true);
+    if (hnavEtat === 'pret' && !hnavWebActif) await hudNavCapture(true);
     rendreHudNavigateur();
     if (hudNavigateurOuvert()) hudNavDemarrerRafraichissement();
   })();
 }
 
 (function initHudNavigateur() {
+  const btnSidebar = document.getElementById('btn-sidebar-droite');
+  const btnSidebarFermer = document.getElementById('sidebar-droite-fermer');
+  const tabFichiers = document.getElementById('liste-fichiers');
   const bouton = document.getElementById('btn-navigateur');
   const panneau = document.getElementById('hud-navigateur');
   const corps = document.getElementById('navigateur-corps');
@@ -11013,27 +11383,96 @@ function ouvrirHudNavigateur() {
   const recharger = document.getElementById('navigateur-recharger');
   const session = document.getElementById('navigateur-session');
   const adresse = document.getElementById('navigateur-url');
+  const btnModeLecteur = document.getElementById('navigateur-mode-lecteur');
+  const btnModeCadre = document.getElementById('navigateur-mode-cadre');
+  const btnVersChat = document.getElementById('navigateur-vers-chat');
+  const btnExterne = document.getElementById('navigateur-externe');
   if (!bouton || !panneau || !corps) return;
   majBadgeNavigateur();
 
-  bouton.addEventListener('click', () => {
-    if (!panneau.hidden) fermerHudNavigateur();
-    else ouvrirHudNavigateur();
+  if (btnSidebar) {
+    btnSidebar.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rside = document.getElementById('sidebar-droite');
+      if (rside && !rside.hidden) fermerSidebarDroite();
+      else ouvrirSidebarDroite(rsideOngletActif || 'fichiers');
+    });
+  }
+  if (btnSidebarFermer) {
+    btnSidebarFermer.addEventListener('click', (e) => { e.stopPropagation(); fermerSidebarDroite(); });
+  }
+  if (tabFichiers) {
+    tabFichiers.addEventListener('click', (e) => { e.stopPropagation(); ouvrirSidebarDroite('fichiers'); });
+  }
+  bouton.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ouvrirSidebarDroite('navigateur');
   });
-  if (fermer) fermer.addEventListener('click', (e) => { e.stopPropagation(); fermerHudNavigateur(); });
+  if (fermer) fermer.addEventListener('click', (e) => { e.stopPropagation(); fermerSidebarDroite(); });
 
-  /* ---- v1.6 : barre d'outils (← → ⟳) + session + adresse ----
-     Un panneau qui affiche une page sans retour arrière n'est pas un
-     navigateur : un clic raté ne se rattrapait pas, il fallait tout
-     re-ouvrir à la main. */
-  const versPage = (action) => { hnavInfo(''); hnavGeste(action); };
+  const naviguerHistWeb = (delta) => {
+    const cible = hnavWebIdx + delta;
+    if (cible < 0 || cible >= hnavWebHist.length) return;
+    hnavWebIdx = cible;
+    const item = hnavWebHist[cible];
+    hnavWebUrl = item.url;
+    hnavWebTitre = item.titre;
+    hnavWebHtml = item.html;
+    if (adresse) adresse.value = item.url;
+    hnavAfficherWebCourant();
+  };
+  const versPage = (action) => {
+    hnavInfo('');
+    if (hnavWebActif || hnavEtat !== 'pret') {
+      if (action === 'retour') naviguerHistWeb(-1);
+      else if (action === 'suivant') naviguerHistWeb(1);
+      else if (action === 'recharger') hnavAfficherWebCourant();
+      return;
+    }
+    hnavGeste(action);
+  };
   if (precedent) precedent.addEventListener('click', (e) => { e.stopPropagation(); versPage('retour'); });
   if (suivant) suivant.addEventListener('click', (e) => { e.stopPropagation(); versPage('suivant'); });
   if (recharger) recharger.addEventListener('click', (e) => { e.stopPropagation(); versPage('recharger'); });
   if (session) session.addEventListener('click', (e) => {
     e.stopPropagation();
     hnavInfo('');
+    if (hnavWebActif) {
+      hnavWebActif = false;
+      hnavWebHtml = null;
+      hnavWebUrl = '';
+      hnavWebTexte = '';
+      if (adresse) adresse.value = '';
+      hnavRendreAccueilWeb(corps);
+      return;
+    }
     hnavGeste('fermer');
+  });
+  if (btnModeLecteur) btnModeLecteur.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hnavWebMode = 'lecteur';
+    if (hnavWebHtml != null) hnavWebHtml = null;
+    hnavMajOutilsWeb();
+    if (hnavWebActif && hnavWebUrl) hnavAfficherWebCourant();
+  });
+  if (btnModeCadre) btnModeCadre.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hnavWebMode = 'cadre';
+    hnavMajOutilsWeb();
+    if (hnavWebActif && hnavWebUrl) hnavAfficherWebCourant();
+  });
+  if (btnExterne) btnExterne.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (hnavWebUrl && /^https?:/i.test(hnavWebUrl)) window.open(hnavWebUrl, '_blank', 'noopener,noreferrer');
+  });
+  if (btnVersChat) btnVersChat.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!hnavWebTexte || !saisieEl) return;
+    const prefix = saisieEl.value ? saisieEl.value + '\n\n' : '';
+    saisieEl.value = prefix + 'Contenu de ' + hnavWebUrl + ' :\n' + hnavWebTexte.slice(0, 3000);
+    ajusterSaisie();
+    saisieEl.focus();
+    hnavInfo('Extrait ajouté dans la zone de saisie.', false);
   });
   if (adresse) {
     /* v1.5 : l'intention est NÉE de la saisie — le démarrage de Firefox se
