@@ -10332,7 +10332,8 @@ function rendreHudEffort() {
   if (!panneau) return;
   panneau.replaceChildren();
   const autorises = effortsModeleActif();
-  if (catalogueEffortsCharge && autorises.length === 0) return;
+  if (catalogueEffortsCharge && autorises.length === 0) { panneau.hidden = true; return; }
+  panneau.hidden = false;
   const liste = EFFORTS.filter((e) => autorises.includes(e.v));
   const steps = liste.length ? liste : EFFORTS;
   const idxActif = Math.max(0, steps.findIndex((e) => e.v === effortChoisi));
@@ -10409,6 +10410,7 @@ function rendreHudEffort() {
       rendreHudEffort();
       pan.hidden = false;
       btn.setAttribute('aria-expanded', 'true');
+      if (typeof rendreHudEffort === 'function') rendreHudEffort();
     }
   });
   pan.addEventListener('click', (e) => e.stopPropagation());

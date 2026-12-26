@@ -3849,7 +3849,7 @@ dl.hud-contexte-lignes dd {
 }
 .rside-more-link:hover { color: var(--texte); background: var(--carte-doux); }
 
-/* Composer Pill (Figma) */
+/* Composer Pill (Figma) — alignement vertical parfait & 100% responsive */
 .composeur-carte.composeur-pill {
   display: flex;
   flex-direction: row;
@@ -3860,6 +3860,9 @@ dl.hud-contexte-lignes dd {
   border: 1px solid var(--bord-fort);
   background: var(--carte);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+  width: min(var(--colonne), 100%);
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .composeur-pill .pill-attacher {
   width: 34px;
@@ -3873,17 +3876,30 @@ dl.hud-contexte-lignes dd {
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
+  display: flex;
+  align-items: center;
 }
 .composeur-pill .saisie {
+  display: block;
+  width: 100%;
   min-height: 24px;
-  padding: 5px 4px;
-  line-height: 1.45;
+  padding: 0 4px;
+  margin: 0;
+  line-height: 24px;
+  vertical-align: middle;
 }
 .composeur-pill-droite {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+  min-width: 0;
+}
+.composeur-pill .modele-actif-nom {
+  max-width: min(170px, 30vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composeur-pill .pill-envoyer {
   width: 34px;
@@ -3906,6 +3922,63 @@ dl.hud-contexte-lignes dd {
 }
 .meta-ctx-pill:hover { color: var(--texte); border-color: var(--bord-fort); }
 .meta-ctx-pill .ico { width: 12px; height: 12px; }
+
+/* Popover unifié Modèle + Effort (Figma) & adaptation taille d'écran */
+#hud-reglages.sh-ms-menu {
+  width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(72dvh, 520px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  box-sizing: border-box;
+  border-radius: 16px;
+}
+#hud-reglages.sh-ms-menu[hidden] { display: none; }
+#hud-reglages #hud-modeles {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px;
+}
+#hud-reglages #hud-efforts.hud-efforts-integre {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  border: none;
+  border-top: 1px solid var(--bord);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+#hud-reglages #hud-efforts.hud-efforts-integre:empty { display: none; }
+#hud-contexte,
+.hud-dossiers {
+  max-width: calc(100vw - 24px);
+  max-height: min(65dvh, 420px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+.rside-fexp {
+  width: min(580px, calc(100vw - 32px));
+  max-height: min(62dvh, calc(100dvh - 64px));
+}
+@media (max-width: 600px) {
+  .composeur-carte.composeur-pill {
+    padding: 6px 6px 6px 7px;
+    gap: 5px;
+  }
+  .composeur-pill .modele-actif-nom { max-width: 96px; }
+  .composeur-meta-bar { padding: 0 4px; font-size: 0.74rem; }
+}
 
 /* Barre contextuelle basse (Dossiers locaux + Agent) & Popover Local Folders */
 .composeur-meta-bar {

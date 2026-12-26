@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226o" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226o" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226p" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226p" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -210,23 +210,18 @@
 
             <div class="composeur-pill-droite">
               <div class="composeur-modele">
-                <!-- Menu 1 : Modèle -->
+                <!-- Menu unifié Modèle + Effort (Figma) -->
                 <div class="hud-reglages-wrap hud-reglages-bas">
-                  <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Choisir le modèle">
+                  <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Modèle & Effort">
                     <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
+                    <span id="effort-actif-nom" class="reglage-val" hidden>medium</span>
                     <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
                   </button>
-                  <div id="hud-reglages" class="hud-modeles hud-reglages sh-ms-menu" hidden role="dialog" aria-label="Sélecteur de modèle">
+                  <button id="btn-effort-menu" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+                  <div id="hud-reglages" class="hud-modeles hud-reglages sh-ms-menu" hidden role="dialog" aria-label="Modèle et effort">
                     <div id="hud-modeles" class="hud-reglage-section"></div>
+                    <div id="hud-efforts" class="hud-reglage-section hud-efforts-integre"></div>
                   </div>
-                </div>
-                <!-- Menu 2 : Effort de raisonnement (slider adaptatif par modèle) -->
-                <div class="hud-effort-wrap hud-effort-bas reglage-partie-effort">
-                  <button id="btn-effort-menu" type="button" class="btn-modele sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-efforts" title="Effort de raisonnement">
-                    <span id="effort-actif-nom" class="reglage-val">medium</span>
-                    <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
-                  </button>
-                  <div id="hud-efforts" class="hud-modeles hud-efforts sh-ms-effort-menu" hidden role="dialog" aria-label="Effort de raisonnement"></div>
                 </div>
               </div>
 
@@ -249,10 +244,6 @@
               </div>
             </div>
             <div class="composeur-meta-droite">
-              <span class="meta-agent-badge" title="Mode autonome actif">
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" /></svg>
-                <span>Agent</span>
-              </span>
               <div class="hud-effort-wrap hud-effort-bas">
                 <button id="btn-contexte" type="button" class="meta-ctx-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Fenêtre de contexte">
                   <span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
@@ -414,14 +405,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261226o"></script>
-    <script src="./completion-engine.js?v=20261226o"></script>
-    <script src="./sandbox-tools.js?v=20261226o"></script>
-    <script src="./api-shim.js?v=20261226o"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226o"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226o"></script>
-    <script src="./chat-demo.js?v=20261226o"></script>
-    <script src="./ux-plus.js?v=20261226o"></script>
+    <script src="./keys.js?v=20261226p"></script>
+    <script src="./completion-engine.js?v=20261226p"></script>
+    <script src="./sandbox-tools.js?v=20261226p"></script>
+    <script src="./api-shim.js?v=20261226p"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226p"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226p"></script>
+    <script src="./chat-demo.js?v=20261226p"></script>
+    <script src="./ux-plus.js?v=20261226p"></script>
   </div>
 </body>
 </html>
