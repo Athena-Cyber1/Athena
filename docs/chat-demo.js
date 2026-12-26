@@ -5362,11 +5362,21 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
   const presse = deja >= ABSOLU_TOURS_EXEC;
   if (presse) convo._budgetEpuise = true;
   if (!Array.isArray(convo._cmdExecutees)) convo._cmdExecutees = [];
+  if (!convo._cmdEchecs || typeof convo._cmdEchecs !== 'object') convo._cmdEchecs = {};
   const blocs = resultats.map((d) => {
     const c = String((d && d.commande) || '').trim();
+    const norm = c.replace(/\s+/g, ' ').toLowerCase();
     const repete = convo._cmdExecutees.indexOf(c) >= 0;
     convo._cmdExecutees.push(c);
-    return corpsPourModele(d, repete);
+    let bloc = corpsPourModele(d, repete);
+    if (d && d.ok === false && norm) {
+      convo._cmdEchecs[norm] = (convo._cmdEchecs[norm] || 0) + 1;
+      if (convo._cmdEchecs[norm] >= 2) {
+        bloc += '\n[HARNAIS] ÉCHEC RÉPÉTÉ (×' + convo._cmdEchecs[norm]
+          + ') sur cette commande — ne la relance pas telle quelle, change d\'approche ou corrige la cause.';
+      }
+    }
+    return bloc;
   });
   /* v1.2 (audit) : _toursExec compte des COMMANDES, pas des tours. Avant,
      +1 par tour alors qu'un tour peut porter N commandes : `anciens`
