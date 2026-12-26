@@ -6088,8 +6088,35 @@ function markdownVersFragment(texte) {
       const premiere = (estFichier || estPatch || estLecture || estRun) ? '' : resteLigne.replace(/\s+$/, '');
       if (premiere) corps.push(dedenter(premiere));
       i++;
-      const cloreBlocRe = fenceLen > 3 ? new RegExp('^\\s*`{' + fenceLen + ',}\\s*$') : /^\s*```/;
-      while (i < lignes.length && !cloreBlocRe.test(lignes[i])) { corps.push(dedenter(lignes[i])); i++; }
+      if (estFichier || estPatch) {
+        let profImbrique = 0;
+        while (i < lignes.length) {
+          const lCur = lignes[i];
+          const mOuvInner = /^\s*(`{3,})\s*[A-Za-z0-9_+#.-]+/.exec(lCur);
+          const mFerm = /^\s*(`{3,})\s*$/.exec(lCur);
+          if (mOuvInner) {
+            profImbrique++;
+            corps.push(dedenter(lCur));
+            i++;
+            continue;
+          }
+          if (mFerm) {
+            if (profImbrique > 0) {
+              profImbrique--;
+              corps.push(dedenter(lCur));
+              i++;
+              continue;
+            }
+            if (mFerm[1].length >= fenceLen) break;
+          }
+          corps.push(dedenter(lCur));
+          i++;
+        }
+      } else {
+        const cloreBlocRe = fenceLen > 3 ? new RegExp('^\\s*`{' + fenceLen + ',}\\s*$') : /^\s*```\s*$/;
+        while (i < lignes.length && !cloreBlocRe.test(lignes[i])) { corps.push(dedenter(lCurFix(lignes[i]))); i++; }
+      }
+      function lCurFix(x) { return x; }
       i++; // sauter le ``` de fermeture (ou dépasser la fin)
       if (estFichier) {
         fragment.appendChild(creerBlocFichier(params, corps.join('\n')));
@@ -6098,11 +6125,13 @@ function markdownVersFragment(texte) {
       } else {
         const codeRendu = (estLecture || estRun) ? ((corps.join('\n')).trim() || params)
           : corps.join('\n');
-        const elBloc = creerBlocCode(langage, codeRendu);
-        fragment.appendChild(elBloc);
-        if (estPlan) {
-          elBloc.classList.add('plan-bloc');
-          majPlan(corps);
+        if (langage || codeRendu.trim()) {
+          const elBloc = creerBlocCode(langage, codeRendu);
+          fragment.appendChild(elBloc);
+          if (estPlan) {
+            elBloc.classList.add('plan-bloc');
+            majPlan(corps);
+          }
         }
       }
       if (apresBloc.trim()) paragraphe.push(apresBloc.trim());
@@ -6307,6 +6336,7 @@ function formater(texte) {
   /* v20260926j : le deux-points est désormais EXIGÉ — avant, « Réponse de
      test… » en début de message était avalé avec l'étiquette. */
   const sansEtiquette = String(texte || '')
+    .replace(/^\s*<\/?(?:tool_call|function(?:=[^>]*)?|parameter(?:=[^>]*)?)>\s*$/gim, '')
     .replace(/(^|\n)\s*Résultat\s*:\s*/g, '$1')
     .replace(/(^|\n)\s*Réponse\s*:\s*/g, '$1')
     .replace(/\s+$/, '');
@@ -9093,12 +9123,9 @@ function ouvrirCodeDansSidebar(f) {
   rsideAssurerOnglet({ id: tabId, type: 'code', label: f.nom || nomBaseFichier(f.chemin || 'fichier'), icon: 'fileCode', file: f });
   ouvrirSidebarDroite(tabId);
   const crumb = document.getElementById('rside-code-crumb');
-  const metaEl = document.getElementById('rside-code-meta');
   const body = document.getElementById('rside-code-body');
   const prevBtn = document.getElementById('rside-code-preview');
   const copyBtn = document.getElementById('rside-code-copy');
-  const wrapBtn = document.getElementById('rside-code-wrap');
-  const editBtn = document.getElementById('rside-code-edit');
   const dlBtn = document.getElementById('rside-code-dl');
   const findBtn = document.getElementById('rside-code-find-btn');
   const findBar = document.getElementById('rside-code-findbar');
@@ -9109,74 +9136,25 @@ function ouvrirCodeDansSidebar(f) {
   const findClose = document.getElementById('rside-code-find-close');
   const chemin = String(f.chemin || f.nom || 'fichier').replace(/\\/g, '/');
   if (crumb) { crumb.textContent = chemin.split('/').join('  ›  '); crumb.title = chemin; }
-  let contenu = String(f.contenu != null ? f.contenu : '');
+  const contenu = String(f.contenu != null ? f.contenu : '');
   const extBrut = (chemin.split('.').pop() || '').toLowerCase();
   const lang = String(f.langage || extBrut || 'text').toLowerCase();
   const estDiff = lang === 'diff' || /^diff\b/i.test(chemin);
-  let modeEdition = false;
+  const estHtml = /^(html?|xhtml|svg)$/i.test(lang);
+  const estMarkdown = /^(md|markdown|mdx)$/i.test(lang);
+  let apercuMd = estMarkdown;
   let matchRows = [];
   let matchIdx = -1;
 
-  function majMeta() {
-    if (!metaEl) return;
-    const nbL = contenu ? contenu.replace(/\r\n?/g, '\n').split('\n').length : 0;
-    metaEl.textContent = (lang ? lang.toUpperCase() + ' · ' : '') + nbL + ' L · ' + formaterTailleCode(contenu);
-    metaEl.hidden = false;
-  }
-
   function rendreLignes() {
     if (!body) return;
-    majMeta();
     body.replaceChildren();
-    if (modeEdition) {
-      const wrap = document.createElement('div');
-      wrap.className = 'rside-code-editor-wrap';
-      const ta = document.createElement('textarea');
-      ta.className = 'rside-code-editor';
-      ta.spellcheck = false;
-      ta.value = contenu;
-      const foot = document.createElement('div');
-      foot.className = 'rside-code-editor-foot';
-      const hint = document.createElement('span');
-      hint.textContent = 'Ctrl+S pour enregistrer';
-      const btnSave = document.createElement('button');
-      btnSave.type = 'button';
-      btnSave.className = 'ui-button';
-      btnSave.dataset.variant = 'primary';
-      btnSave.dataset.size = 'sm';
-      btnSave.textContent = 'Enregistrer';
-      const sauver = async () => {
-        contenu = ta.value;
-        f.contenu = contenu;
-        btnSave.disabled = true;
-        btnSave.textContent = 'Enregistrement…';
-        try {
-          if (window.AthenaSandbox && window.AthenaSandbox.vfs) {
-            window.AthenaSandbox.vfs.write(chemin, contenu);
-          }
-          if (!estDiff && !chemin.startsWith('diff')) {
-            await fetch('/api/write', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ chemin, contenu, confirme: true, ecraser: true, ...(dossierActif() ? { dossier: dossierActif() } : {}) }),
-            }).catch(() => {});
-            if (window.AthenaGit && typeof window.AthenaGit.refresh === 'function') window.AthenaGit.refresh();
-          }
-          notifier('Fichier enregistré : ' + (f.nom || chemin));
-        } finally {
-          modeEdition = false;
-          if (editBtn) editBtn.setAttribute('aria-pressed', 'false');
-          rendreLignes();
-        }
-      };
-      btnSave.addEventListener('click', sauver);
-      ta.addEventListener('keydown', (ev) => {
-        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); sauver(); }
-      });
-      foot.append(hint, btnSave);
-      wrap.append(ta, foot);
-      body.appendChild(wrap);
-      ta.focus();
+    body.classList.toggle('is-md-preview', apercuMd);
+    if (apercuMd) {
+      const mdWrap = document.createElement('div');
+      mdWrap.className = 'rside-md-preview md';
+      mdWrap.appendChild(formater(contenu));
+      body.appendChild(mdWrap);
       return;
     }
 
@@ -9244,26 +9222,20 @@ function ouvrirCodeDansSidebar(f) {
   }
 
   if (prevBtn) {
-    const estHtml = /^(html?|xhtml|svg)$/i.test(lang);
-    prevBtn.hidden = !estHtml;
-    prevBtn.onclick = estHtml ? () => ouvrirHtmlDansNavigateur(f.nom || chemin, contenu) : null;
+    prevBtn.hidden = !(estHtml || estMarkdown);
+    prevBtn.setAttribute('aria-pressed', apercuMd ? 'true' : 'false');
+    prevBtn.title = estMarkdown ? (apercuMd ? 'Voir le code source Markdown' : 'Voir le Markdown interprété') : 'Aperçu dans le navigateur';
+    prevBtn.onclick = estMarkdown
+      ? () => {
+          apercuMd = !apercuMd;
+          prevBtn.setAttribute('aria-pressed', apercuMd ? 'true' : 'false');
+          prevBtn.title = apercuMd ? 'Voir le code source Markdown' : 'Voir le Markdown interprété';
+          if (findBar && apercuMd) findBar.hidden = true;
+          rendreLignes();
+        }
+      : (estHtml ? () => ouvrirHtmlDansNavigateur(f.nom || chemin, contenu) : null);
   }
   if (copyBtn) copyBtn.onclick = () => copierTexte(contenu, copyBtn);
-  if (wrapBtn) {
-    wrapBtn.onclick = () => {
-      const on = body ? body.classList.toggle('is-wrap') : false;
-      wrapBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    };
-  }
-  if (editBtn) {
-    editBtn.hidden = estDiff;
-    editBtn.setAttribute('aria-pressed', 'false');
-    editBtn.onclick = () => {
-      modeEdition = !modeEdition;
-      editBtn.setAttribute('aria-pressed', modeEdition ? 'true' : 'false');
-      rendreLignes();
-    };
-  }
   if (dlBtn) {
     dlBtn.onclick = () => {
       const blob = new Blob([contenu], { type: 'text/plain;charset=utf-8' });
@@ -9277,6 +9249,11 @@ function ouvrirCodeDansSidebar(f) {
   }
   if (findBtn && findBar && findIn) {
     findBtn.onclick = () => {
+      if (apercuMd) {
+        apercuMd = false;
+        if (prevBtn) prevBtn.setAttribute('aria-pressed', 'false');
+        rendreLignes();
+      }
       findBar.hidden = !findBar.hidden;
       if (!findBar.hidden) { findIn.focus(); findIn.select(); executerRecherche(findIn.value); }
       else executerRecherche('');

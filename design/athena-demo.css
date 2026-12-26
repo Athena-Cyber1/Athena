@@ -4754,6 +4754,26 @@ button:active:not(:disabled),
   font-size: 0.74rem;
   color: var(--texte-muet);
 }
+.rside-code-body.is-md-preview {
+  background: var(--fond);
+  font-family: var(--police-ui);
+  font-size: 0.92rem;
+  line-height: 1.65;
+  padding: 20px 24px 32px;
+}
+.rside-md-preview {
+  max-width: 720px;
+  color: var(--texte);
+}
+.rside-md-preview h1,
+.rside-md-preview h2,
+.rside-md-preview h3 {
+  margin-top: 1.2em;
+  margin-bottom: 0.5em;
+  color: var(--texte);
+}
+.rside-md-preview h1:first-child,
+.rside-md-preview h2:first-child { margin-top: 0; }
 /* Vue 3b : Git dans la sidebar droite */
 .rside-git-body {
   flex: 1 1 auto;
