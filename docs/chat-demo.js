@@ -6434,7 +6434,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   let chrono = null;
 
   const details = document.createElement('details');
-  details.className = 'activite-live sh-reasoning en-cours';
+  details.className = 'activite-live sh-reasoning';
   details.open = false;
 
   const summary = document.createElement('summary');
@@ -6521,18 +6521,18 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   }
 
   function terminerReflexion() {
-    if (reflexionClose) return;
-    reflexionClose = true;
     enReflexion = false;
     arreterChrono();
     details.classList.remove('en-cours');
+    details.open = false;
+    if (reflexionClose) return;
+    reflexionClose = true;
     if (aPensee) {
       const base = tReflDebut != null ? tReflDebut : t0;
       dureeReflSec = Math.max(0, Math.round((performance.now() - base) / 1000));
       animerTitre(dureeReflSec >= 1 ? 'Réfléchi pendant' : 'Réfléchi');
       temps.textContent = formatSec(dureeReflSec);
     }
-    details.open = false;
   }
 
   function definirActivite(texte, enregistrer = false) {
@@ -6670,9 +6670,10 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   }
 
   function finaliser() {
-    if (termine) return;
     termine = true;
     terminerReflexion();
+    arreterChrono();
+    details.classList.remove('en-cours');
     for (const [id, rec] of actionsMap.entries()) {
       if (rec.state === 'running') finAction(id, true);
     }
@@ -6901,15 +6902,12 @@ zone.className = 'diffusion';
   };
   /* v20260926h : flush coalescé sur rAF (une image = un rendu) au lieu
      d'un timer 80 ms — la frappe suit le rafraîchissement écran. */
-  let dernierFlushTs = 0;
   const planifierFlush = () => {
     if (flushTimer) return;
-    const ecoule = performance.now() - dernierFlushTs;
-    const delai = ecoule >= 75 ? 0 : Math.max(16, 75 - ecoule);
-    if (delai === 0 && typeof requestAnimationFrame === 'function') {
-      flushTimer = requestAnimationFrame(() => { flushTimer = 0; dernierFlushTs = performance.now(); flusher(); });
+    if (typeof requestAnimationFrame === 'function') {
+      flushTimer = requestAnimationFrame(() => { flushTimer = 0; flusher(); });
     } else {
-      flushTimer = setTimeout(() => { flushTimer = 0; dernierFlushTs = performance.now(); flusher(); }, delai);
+      flushTimer = setTimeout(() => { flushTimer = 0; flusher(); }, 16);
     }
   };
   function ingerer(ev) {
@@ -6959,8 +6957,7 @@ zone.className = 'diffusion';
        texte n'était pas persisté si F5 pendant la frappe. */
     if (!cible || recu || arreteFrappe) return;
     recu = true;
-    /* v20260926d (kimi) : un flush différé pouvait écraser la frappe
-       progressive avec l'ancien acumulé. */
+    if (panneau && typeof panneau.terminerReflexion === 'function') panneau.terminerReflexion();
     if (flushTimer) {
       if (typeof cancelAnimationFrame === 'function') {
         try { cancelAnimationFrame(flushTimer); } catch {}
@@ -6968,18 +6965,16 @@ zone.className = 'diffusion';
       flushTimer = null;
     }
     zone.hidden = false;
-    /* v20260926h : machine à écrire cadencée sur rAF (~48 car./image) —
-       fluide au lieu de sauts de 140 caractères. */
     const pasImage = () => new Promise((res) => {
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => res());
       else setTimeout(res, 16);
     });
+    const pas = Math.max(180, Math.ceil(cible.length / 22));
     let i = 0;
     while (i < cible.length) {
-      /* v20261007 : sortie sur arrêt utilisateur (idempotent). */
       if (arreteFrappe) break;
       if ((gardeVue && !gardeVue()) || !zone.isConnected) return;
-      i = Math.min(cible.length, i + 48);
+      i = Math.min(cible.length, i + pas);
       reponse = cible.slice(0, i);
       /* v1.2 : même rendu progressif que le flux — la machine à écrire ne
          diffuse plus le markdown brut. */
@@ -7869,7 +7864,17 @@ function sauverSaisies() {
 function majBoutonArret() {
   /* v20261007 (dm) : le point anime du plan suit l etat REEL du bouton, pas une minuterie. */
   majPlanActivite();
-  if (document.body) document.body.classList.toggle('athena-gen-en-cours', Boolean(occupe || generationsEnCours > 0 || verrouChaine));
+  const enTravail = Boolean(occupe || generationsEnCours > 0 || verrouChaine);
+  if (document.body) document.body.classList.toggle('athena-gen-en-cours', enTravail);
+  if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setActive === 'function') {
+    window.AthenaWorking.setActive(enTravail);
+  }
+  if (!enTravail && typeof msgsEl !== 'undefined' && msgsEl && typeof msgsEl.querySelectorAll === 'function') {
+    msgsEl.querySelectorAll('.activite-live.en-cours').forEach((el) => {
+      el.classList.remove('en-cours');
+      if (el.open) el.open = false;
+    });
+  }
   if (occupe) {
     btnEl.replaceChildren(icoSvg('stop'));
     btnEl.title = 'Arrêter la génération';

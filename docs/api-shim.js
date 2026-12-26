@@ -2315,32 +2315,27 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
          la rédaction. */
       function diffuser() {
         if (!onDelta) return;
-        var debutReponse = contenu.length > 0 && !reponseAnnoncee;
+        var debutReponse = (contenu.length > 0 || appelsNT.length > 0) && !reponseAnnoncee;
         if (!debutReponse) {
-          /* v20260926g-revue : emis=true SEULEMENT à émission effective —
-             sinon une erreur précoce (rien montré) partirait en partiel au
-             lieu de cascader vers le modèle suivant. */
           return;
         }
         reponseAnnoncee = true;
-        onDelta('generation', 'Rédaction de la réponse…');
+        onDelta('generation', appelsNT.length > 0 ? 'Préparation de l’action…' : 'Rédaction de la réponse…');
         emis = true;
       }
-      /* v20260926b (direct) : pousse le texte NOUVEAU en événements jeton
-         (canal reponse|raisonnement), au fil de l'eau — l'UI l'affiche
-         token par token. Seuil bas pour une frappe visible et fluide. */
+      /* Frappe 60 FPS ultra-fluide : flush tous les 16 ms ou dès 4 caractères. */
       function jetons() {
         if (!onDelta) return;
         var maintenant = Date.now();
         var np = pensee.length - emisJetonPensee;
         var nc = contenu.length - emisJetonContenu;
-        if (np > 0 && (np >= 24 || maintenant - dernierJetonPensee > 150)) {
+        if (np > 0 && (np >= 6 || maintenant - dernierJetonPensee >= 20)) {
           onDelta('jeton-raisonnement', pensee.slice(emisJetonPensee));
           emisJetonPensee = pensee.length;
           dernierJetonPensee = maintenant;
           emis = true;
         }
-        if (nc > 0 && (nc >= 24 || maintenant - dernierJetonContenu > 150)) {
+        if (nc > 0 && (nc >= 4 || maintenant - dernierJetonContenu >= 16)) {
           onDelta('jeton-reponse', contenu.slice(emisJetonContenu));
           emisJetonContenu = contenu.length;
           dernierJetonContenu = maintenant;

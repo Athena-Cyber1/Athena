@@ -24,6 +24,7 @@ copy("docs/chat-demo.js", "public/chat-demo.js");
 copy("docs/store.js", "public/store.js");
 copy("docs/athena-api.js", "public/athena-api.js");
 copy("docs/file-viewer.js", "public/file-viewer.js");
+copy("docs/agent-working.js", "public/agent-working.js");
 copy("docs/browser-panel.js", "public/browser-panel.js");
 copy("docs/harness-pruner.js", "public/harness-pruner.js");
 copy("docs/ux-plus.js", "public/ux-plus.js");

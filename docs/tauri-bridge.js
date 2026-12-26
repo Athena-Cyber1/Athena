@@ -239,10 +239,22 @@
           var act = String(b.action || '').trim();
           var arg = String(b.arg || '').trim();
           if (act === 'ouvrir' && arg) {
+            await ensureBrowserTabVisible();
             var rectA = getBrowserRect();
-            var resOpen = await invoke('browser_open', { url: arg, x: rectA.x, y: rectA.y, w: rectA.w, h: rectA.h });
+            var cwdNav = (typeof window !== 'undefined' && typeof window.athenaDossierActif === 'function')
+              ? (window.athenaDossierActif() || null) : null;
+            var resOpen = await invoke('browser_open', {
+              url: arg,
+              x: rectA ? rectA.x : 0,
+              y: rectA ? rectA.y : 0,
+              w: rectA ? rectA.w : 0,
+              h: rectA ? rectA.h : 0,
+              visible: Boolean(rectA && isBrowserPanelVisible()),
+              cwd: cwdNav,
+            });
             browserActive = true;
             bindBrowserSync();
+            setTimeout(syncEmbeddedBrowser, 80);
             return jsonResp(Object.assign({ navigateur: 'pret', action: 'ouvrir' }, resOpen));
           }
           if (act === 'snapshot') {
@@ -418,17 +430,21 @@
   var browserDragging = false;
 
   function getBrowserRect() {
+    var rside = document.getElementById('sidebar-droite');
+    var nav = document.getElementById('hud-navigateur');
     var el = document.getElementById('navigateur-corps');
-    if (!el) return { x: 768, y: 86, w: 552, h: 700 };
+    if (!el || !rside || rside.hidden || !nav || nav.hidden) return null;
     var r = el.getBoundingClientRect();
+    /* Jamais de coordonnées factices à (0, 0) si le conteneur est masqué ou non encore layouté. */
+    if (!r || r.width < 90 || r.height < 90) return null;
     /* Laisse 8 px libres sur le bord gauche pour que la poignée de redimensionnement
        #navigateur-bord reste TOUJOURS cliquable dans le HWND principal (hors SetWindowRgn). */
     var insetLeft = 8;
     return {
       x: Math.max(0, Math.round(r.left + insetLeft)),
       y: Math.max(0, Math.round(r.top)),
-      w: Math.max(200, Math.round(r.width - insetLeft)),
-      h: Math.max(200, Math.round(r.height)),
+      w: Math.max(80, Math.round(r.width - insetLeft)),
+      h: Math.max(80, Math.round(r.height)),
     };
   }
 
@@ -437,16 +453,39 @@
     var rside = document.getElementById('sidebar-droite');
     var nav = document.getElementById('hud-navigateur');
     var hasModal = !!document.querySelector('.bui-settings-backdrop, .athena-modal-overlay, #panneau-fichiers:not([hidden])');
-    return !!(rside && !rside.hidden && nav && !nav.hidden && !hasModal);
+    if (!rside || rside.hidden || !nav || nav.hidden || hasModal) return false;
+    var el = document.getElementById('navigateur-corps');
+    if (!el) return false;
+    var r = el.getBoundingClientRect();
+    return Boolean(r && r.width >= 90 && r.height >= 90);
+  }
+
+  async function ensureBrowserTabVisible() {
+    if (isBrowserPanelVisible()) return true;
+    try {
+      var btnNav = document.getElementById('btn-navigateur');
+      if (btnNav) btnNav.click();
+    } catch (_) {}
+    /* Laisse le navigateur calculer le layout CSS de la sidebar droite (2 frames). */
+    await new Promise(function (res) {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function () { requestAnimationFrame(res); });
+      } else {
+        setTimeout(res, 40);
+      }
+    });
+    return isBrowserPanelVisible();
   }
 
   function syncEmbeddedBrowser() {
     if (!enabled || !browserActive) return;
-    var vis = isBrowserPanelVisible();
-    invoke('browser_set_visible', { visible: vis }).catch(function () {});
-    if (vis) {
-      var rect = getBrowserRect();
+    var rect = getBrowserRect();
+    var vis = Boolean(rect && isBrowserPanelVisible());
+    if (vis && rect) {
       invoke('browser_set_bounds', rect).catch(function () {});
+      invoke('browser_set_visible', { visible: true }).catch(function () {});
+    } else {
+      invoke('browser_set_visible', { visible: false }).catch(function () {});
     }
   }
 
@@ -463,7 +502,7 @@
     var fexp = document.getElementById('panneau-fichiers');
     var obs = new MutationObserver(function () { syncEmbeddedBrowser(); });
     [rside, nav, fexp].forEach(function (el) {
-      if (el) obs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+      if (el) obs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
     });
     if (document.body) {
       new MutationObserver(function () { syncEmbeddedBrowser(); }).observe(document.body, { childList: true });
@@ -481,23 +520,27 @@
     listen: listen,
     canHandle: canHandle,
     handle: handle,
-    openNativeBrowser: function (url) {
+    openNativeBrowser: async function (url) {
       bindBrowserSync();
+      await ensureBrowserTabVisible();
       var rect = getBrowserRect();
+      var cwdNav = (typeof window !== 'undefined' && typeof window.athenaDossierActif === 'function')
+        ? (window.athenaDossierActif() || null) : null;
       browserActive = true;
-      return invoke('browser_open', {
+      var res = await invoke('browser_open', {
         url: String(url || ''),
-        x: rect.x,
-        y: rect.y,
-        w: rect.w,
-        h: rect.h,
-      }).then(function (res) {
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(function () { syncEmbeddedBrowser(); });
-        }
-        setTimeout(syncEmbeddedBrowser, 120);
-        return res;
+        x: rect ? rect.x : 0,
+        y: rect ? rect.y : 0,
+        w: rect ? rect.w : 0,
+        h: rect ? rect.h : 0,
+        visible: Boolean(rect && isBrowserPanelVisible()),
+        cwd: cwdNav,
       });
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function () { syncEmbeddedBrowser(); });
+      }
+      setTimeout(syncEmbeddedBrowser, 120);
+      return res;
     },
     setBrowserVisible: function (visible) {
       if (!browserActive) return Promise.resolve(false);

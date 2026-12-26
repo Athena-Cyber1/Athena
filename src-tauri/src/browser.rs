@@ -24,10 +24,32 @@ struct BrowserUrlEvent {
     url: String,
 }
 
-fn normalize_url(raw: &str) -> Result<tauri::Url, String> {
+fn normalize_url(raw: &str, cwd: Option<&str>) -> Result<tauri::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("URL vide".into());
+    }
+    // Si le modèle écrit un chemin factice avec "..." (ex. file:///C:/Users/.../arcade.html),
+    // on récupère le nom de fichier et on le résout dans le dossier projet actif.
+    if trimmed.contains("/.../") || trimmed.contains("\\...\\") {
+        let base_name = trimmed
+            .rsplit(|c| c == '/' || c == '\\')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !base_name.is_empty() {
+            let root = cwd
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
+            let resolved = root.join(base_name);
+            if resolved.exists() {
+                let p = resolved.to_string_lossy().replace('\\', "/");
+                let candidate = if p.starts_with('/') { format!("file://{p}") } else { format!("file:///{p}") };
+                return tauri::Url::parse(&candidate).map_err(|e| format!("URL invalide : {e}"));
+            }
+        }
     }
     let candidate = if trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
@@ -35,11 +57,23 @@ fn normalize_url(raw: &str) -> Result<tauri::Url, String> {
     {
         trimmed.to_string()
     } else if std::path::Path::new(trimmed).exists() {
-        let p = trimmed.replace('\\', "/");
-        if p.starts_with('/') {
-            format!("file://{p}")
+        let p = std::fs::canonicalize(trimmed)
+            .unwrap_or_else(|_| std::path::PathBuf::from(trimmed))
+            .to_string_lossy()
+            .replace('\\', "/");
+        let clean = p.strip_prefix("//?/").unwrap_or(&p);
+        if clean.starts_with('/') {
+            format!("file://{clean}")
         } else {
-            format!("file:///{p}")
+            format!("file:///{clean}")
+        }
+    } else if let Some(dir) = cwd.map(str::trim).filter(|s| !s.is_empty()) {
+        let joined = std::path::PathBuf::from(dir).join(trimmed);
+        if joined.exists() {
+            let p = joined.to_string_lossy().replace('\\', "/");
+            if p.starts_with('/') { format!("file://{p}") } else { format!("file:///{p}") }
+        } else {
+            format!("https://{trimmed}")
         }
     } else {
         format!("https://{trimmed}")
@@ -164,17 +198,26 @@ pub async fn browser_open(
     y: Option<f64>,
     w: Option<f64>,
     h: Option<f64>,
+    visible: Option<bool>,
+    cwd: Option<String>,
 ) -> Result<BrowserResult, String> {
-    let parsed = normalize_url(&url)?;
+    let parsed = normalize_url(&url, cwd.as_deref())?;
     let final_url = parsed.to_string();
+
+    let raw_w = w.unwrap_or(0.0);
+    let raw_h = h.unwrap_or(0.0);
+    let has_valid_bounds = raw_w >= 80.0 && raw_h >= 80.0;
+    let should_show = visible.unwrap_or(true) && has_valid_bounds;
 
     let bx = x.unwrap_or(760.0).max(0.0);
     let by = y.unwrap_or(86.0).max(0.0);
-    let bw = w.unwrap_or(560.0).max(200.0);
-    let bh = h.unwrap_or(720.0).max(200.0);
+    let bw = if has_valid_bounds { raw_w } else { 560.0 };
+    let bh = if has_valid_bounds { raw_h } else { 720.0 };
 
-    if let Ok(mut guard) = last_bounds().lock() {
-        *guard = Some((bx, by, bw, bh));
+    if has_valid_bounds {
+        if let Ok(mut guard) = last_bounds().lock() {
+            *guard = Some((bx, by, bw, bh));
+        }
     }
 
     let pos = LogicalPosition::new(bx, by);
@@ -183,10 +226,15 @@ pub async fn browser_open(
     if let Some(wv) = app.get_webview(BROWSER_LABEL) {
         wv.navigate(parsed)
             .map_err(|e| format!("Navigation impossible : {e}"))?;
-        let _ = wv.set_position(pos);
-        let _ = wv.set_size(size);
-        let _ = wv.show();
-        apply_win32_layout(&app, Some((bx, by, bw, bh)));
+        if should_show {
+            let _ = wv.set_position(pos);
+            let _ = wv.set_size(size);
+            let _ = wv.show();
+            apply_win32_layout(&app, Some((bx, by, bw, bh)));
+        } else {
+            let _ = wv.hide();
+            apply_win32_layout(&app, None);
+        }
         let _ = app.emit(
             "athena:browser-url",
             BrowserUrlEvent {
@@ -219,11 +267,16 @@ pub async fn browser_open(
         },
     );
 
-    main_win
+    let child_wv = main_win
         .add_child(builder, pos, size)
         .map_err(|e| format!("Création navigateur intégré impossible : {e}"))?;
 
-    apply_win32_layout(&app, Some((bx, by, bw, bh)));
+    if should_show {
+        apply_win32_layout(&app, Some((bx, by, bw, bh)));
+    } else {
+        let _ = child_wv.hide();
+        apply_win32_layout(&app, None);
+    }
     let _ = app.emit(
         "athena:browser-url",
         BrowserUrlEvent {

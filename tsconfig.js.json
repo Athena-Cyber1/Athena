@@ -16,6 +16,7 @@
     "docs/athena-api.js",
     "docs/harness-pruner.js",
     "docs/file-viewer.js",
+    "docs/agent-working.js",
     "docs/browser-panel.js"
   ]
 }
