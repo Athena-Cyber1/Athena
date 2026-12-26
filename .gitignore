@@ -41,6 +41,12 @@ tests/bench-jsdom-baseline.json
 /public/git-memory.js
 /public/pty-terminal.js
 /public/orchestrator.js
+/public/agent-working.js
+/public/athena-api.js
+/public/browser-panel.js
+/public/file-viewer.js
+/public/harness-pruner.js
+/public/store.js
 /public/demo/
 /public/api-shim.js
 /public/_index.html

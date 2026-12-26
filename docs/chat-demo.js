@@ -780,31 +780,8 @@ function afficherVue(titre, description, contenu) {
   msgsEl.appendChild(vue);
 }
 
-/* ---------- Journal et requêtes envoyées ---------- */
+/* ---------- Journal agent (URL conservée pour diagnostic) ---------- */
 const URL_JOURNAL_AGENT = 'http://127.0.0.1:3020/journal?limit=200';
-function heureCourte(ts) {
-  try { return new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
-  catch { return ''; }
-}
-function tableauSimple(entetes, lignes) {
-  const table = document.createElement('table');
-  table.className = 'journal-table';
-  const thead = document.createElement('thead');
-  const tr = document.createElement('tr');
-  entetes.forEach((h) => { const th = document.createElement('th'); th.textContent = h; tr.appendChild(th); });
-  thead.appendChild(tr);
-  const tbody = document.createElement('tbody');
-  lignes.forEach((cells) => {
-    const row = document.createElement('tr');
-    cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; row.appendChild(td); });
-    tbody.appendChild(row);
-  });
-  table.append(thead, tbody);
-  const cadre = document.createElement('div');
-  cadre.className = 'journal-cadre';
-  cadre.appendChild(table);
-  return cadre;
-}
 
 /* ---------- Conversations persistées (localStorage) ---------- */
 const CLE_CONVOS = 'chat-conversations';
@@ -2502,12 +2479,7 @@ function afficherParametres(ongletActif = 'Apparence') {
         { nom: 'Confidentialité', icone: 'shield', desc: 'Données locales, export et réinitialisation.' },
       ],
     },
-    {
-      titre: 'Avancé',
-      items: [
-        { nom: 'Entraînement', icone: 'cpu', desc: 'Jeu d’exemples et suivi du fine-tuning local.' },
-      ],
-    },
+
   ];
   const metaParNom = new Map();
   groupesParametres.forEach((g) => g.items.forEach((it) => metaParNom.set(it.nom, it)));
@@ -3259,7 +3231,7 @@ const LANGAGES_BLOC = {
    Les passer au coloriseur les massacrerait (le plan deviendrait illisible
    parce que ses mots seraient colories comme des mots-cles). Ils sortent
    donc en amont, avec les etiquettes inconnues. */
-const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-patch', 'athena-run',
+const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-write', 'athena-patch', 'athena-run',
   'athena-browser', 'athena-read', 'athena-grep', 'athena-list', 'athena-plan', ''];
 
 /* Un attribut `class` de hljs peut contenir plusieurs jetons
@@ -6086,7 +6058,7 @@ function markdownVersFragment(texte) {
       const bas = langage.toLowerCase();
       /* §8.7-2 : outils de lecture dédiés + plan. Les arguments (comme
          athena-file) vivent sur la ligne d'ouverture : fichier="..." etc. */
-      ['athena-exec', 'athena-file', 'athena-patch', 'athena-run', 'athena-browser', 'athena-read',
+      ['athena-exec', 'athena-file', 'athena-write', 'athena-patch', 'athena-run', 'athena-browser', 'athena-read',
         'athena-grep', 'athena-list', 'athena-plan'].forEach((spec) => {
         if (bas.indexOf(spec) === 0 && langage.length > spec.length) {
           resteLigne = langage.slice(spec.length) + resteLigne;
@@ -6097,7 +6069,7 @@ function markdownVersFragment(texte) {
       const fc = resteLigne.indexOf(fenceMarque);
       if (fc >= 0) { apresBloc = resteLigne.slice(fc + fenceLen); resteLigne = resteLigne.slice(0, fc); }
       const basBloc = langage.toLowerCase();
-      const estFichier = basBloc === 'athena-file';
+      const estFichier = basBloc === 'athena-file' || basBloc === 'athena-write';
       const estPatch = basBloc === 'athena-patch';
       const estRun = basBloc === 'athena-run';
       const estLecture = basBloc === 'athena-read' || basBloc === 'athena-grep' || basBloc === 'athena-list';
@@ -6547,11 +6519,13 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
       animerTitre('Réflexion');
       details.classList.add('en-cours');
       details.open = true;
-      if (typeof document !== 'undefined' && document.body) {
+      if (typeof window !== 'undefined' && window.AthenaStore && typeof window.AthenaStore.setPhase === 'function') {
+        window.AthenaStore.setPhase('reasoning');
+      } else if (typeof document !== 'undefined' && document.body) {
         document.body.classList.add('athena-reflexion-en-cours');
-      }
-      if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.syncFromBody === 'function') {
-        window.AthenaWorking.syncFromBody();
+        if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.syncFromBody === 'function') {
+          window.AthenaWorking.syncFromBody();
+        }
       }
       demarrerChrono();
     }
@@ -6562,11 +6536,13 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     arreterChrono();
     details.classList.remove('en-cours');
     details.open = false;
-    if (typeof document !== 'undefined' && document.body) {
+    if (typeof window !== 'undefined' && window.AthenaStore && typeof window.AthenaStore.setPhase === 'function') {
+      window.AthenaStore.setPhase((occupe || generationsEnCours > 0 || verrouChaine) ? 'streaming' : 'idle');
+    } else if (typeof document !== 'undefined' && document.body) {
       document.body.classList.remove('athena-reflexion-en-cours');
-    }
-    if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.syncFromBody === 'function') {
-      window.AthenaWorking.syncFromBody();
+      if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.syncFromBody === 'function') {
+        window.AthenaWorking.syncFromBody();
+      }
     }
     if (reflexionClose) return;
     reflexionClose = true;
@@ -7910,9 +7886,17 @@ function majBoutonArret() {
   /* v20261007 (dm) : le point anime du plan suit l etat REEL du bouton, pas une minuterie. */
   majPlanActivite();
   const enTravail = Boolean(occupe || generationsEnCours > 0 || verrouChaine);
-  if (document.body) document.body.classList.toggle('athena-gen-en-cours', enTravail);
-  if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setActive === 'function') {
-    window.AthenaWorking.setActive(enTravail);
+  if (typeof window !== 'undefined' && window.AthenaStore && typeof window.AthenaStore.setPhase === 'function') {
+    if (!enTravail) {
+      window.AthenaStore.setPhase('idle');
+    } else if (window.AthenaStore.getPhase() === 'idle') {
+      window.AthenaStore.setPhase('working');
+    }
+  } else {
+    if (document.body) document.body.classList.toggle('athena-gen-en-cours', enTravail);
+    if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setActive === 'function') {
+      window.AthenaWorking.setActive(enTravail);
+    }
   }
   if (!enTravail) {
     if (document.body) document.body.classList.remove('athena-reflexion-en-cours');

@@ -287,16 +287,7 @@ a:hover { text-decoration: underline; }
   padding: 4px 8px 8px;
 }
 
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--rayon-s);
-  background: var(--primaire-doux);
-  color: var(--marque);
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-}
+
 
 .brand-nom {
   font-family: var(--police-serif);
@@ -736,37 +727,11 @@ html[data-theme="light"] .chat-shell.est-vide {
 }
 
 /* Menu Outils unifié (Fichiers et Navigateur) */
-.menu-outils-wrap {
-  position: relative;
-}
 
-.btn-outils-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--bord);
-  background: var(--carte);
-  color: var(--texte-doux);
-  font-size: 0.8rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
-}
-.btn-outils-trigger:hover {
-  border-color: var(--bord-fort);
-  background: var(--carte-doux);
-  color: var(--texte);
-}
-.btn-outils-trigger .ico-chev {
-  width: 13px;
-  height: 13px;
-  opacity: 0.7;
-}
+
+
+
+
 
 .menu-outils-pop {
   position: absolute;
@@ -784,24 +749,8 @@ html[data-theme="light"] .chat-shell.est-vide {
   gap: 2px;
 }
 
-.menu-outils-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--rayon-s);
-  background: transparent;
-  color: var(--texte);
-  font-size: 0.85rem;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 120ms var(--ease);
-}
-.menu-outils-item:hover {
-  background: var(--carte-doux);
-}
+
+
 .menu-outils-item .ico {
   color: var(--texte-doux);
 }
@@ -823,17 +772,9 @@ html[data-theme="light"] .chat-shell.est-vide {
   z-index: var(--z-hud);
 }
 
-.stack-badge {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--bord);
-  background: var(--carte);
-  color: var(--texte-doux);
-  font-size: 0.74rem;
-  cursor: pointer;
-}
-.stack-badge[data-etat="ok"] { color: var(--ok); }
-.stack-badge[data-etat="ko"] { color: var(--danger-texte); border-color: var(--danger-bord); }
+
+
+
 
 /* ---- 6. Écran d'accueil centré (Hero Empty State — esprit Claude) -------- */
 .hero-accueil {
@@ -858,18 +799,7 @@ html[data-theme="light"] .chat-shell.est-vide {
   background: transparent;
 }
 
-.hero-embleme {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background: var(--primaire-doux);
-  border: 1px solid color-mix(in srgb, var(--marque) 30%, transparent);
-  color: var(--marque);
-  display: grid;
-  place-items: center;
-  margin-bottom: 18px;
-  box-shadow: var(--ombre-douce);
-}
+
 
 .hero-titre {
   margin: 0;
@@ -880,19 +810,9 @@ html[data-theme="light"] .chat-shell.est-vide {
   color: var(--texte);
 }
 
-.hero-sous {
-  margin: 8px 0 24px;
-  font-size: 0.94rem;
-  color: var(--texte-doux);
-}
 
-.hero-suggestions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  width: 100%;
-  max-width: 640px;
-}
+
+
 
 .hero-carte {
   display: flex;
@@ -912,15 +832,8 @@ html[data-theme="light"] .chat-shell.est-vide {
   background: var(--carte-doux);
   transform: translateY(-1px);
 }
-.hero-carte-titre {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--texte);
-}
-.hero-carte-desc {
-  font-size: 0.78rem;
-  color: var(--texte-doux);
-}
+
+
 
 /* ---- 7. Fil de discussion éditorial -------------------------------------- */
 .msgs {
@@ -1542,27 +1455,10 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   text-align: left;
 }
 .panneau-fichier:hover { background: var(--carte-doux); }
-.theme-choix {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 10px;
-  border: 1px solid var(--bord);
-  background: var(--fond);
-  gap: 3px;
-}
-.theme-choix button {
-  padding: 5px 12px;
-  border-radius: 7px;
-  font-size: 0.8rem;
-  color: var(--texte-doux);
-  transition: background-color 120ms var(--ease), color 120ms var(--ease);
-}
-.theme-choix button:hover { color: var(--texte); }
-.theme-choix button[aria-pressed="true"] {
-  background: var(--primaire-doux);
-  color: var(--marque);
-  font-weight: 500;
-}
+
+
+
+
 /* Cartes fichiers & patches regroupées (style screen : bordure fine + diff +N/-M) */
 .file-bloc {
   display: flex;
@@ -1688,7 +1584,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   background: var(--carte-doux);
   color: var(--texte);
 }
-.file-btn-run:hover { color: var(--marque); }
+
 .fichier-joint {
   display: flex;
   align-items: center;
@@ -1803,13 +1699,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte-muet);
 }
 
-.composeur-barre {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 2px;
-}
+
 
 .composeur-barre-gauche,
 .composeur-barre-droite,
@@ -1881,9 +1771,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   opacity: 0.75;
 }
 
-.compteur-saisie {
-  display: none;
-}
+
 
 /* Bouton Envoyer signature cuivre */
 .btn-envoyer {
@@ -1911,14 +1799,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   cursor: not-allowed;
 }
 
-.composeur-pied {
-  max-width: var(--colonne);
-  margin: 7px auto 0;
-  text-align: center;
-  font-size: 0.72rem;
-  color: var(--texte-muet);
-  opacity: 0.75;
-}
+
 
 /* Popovers réglages & contexte : compacts, nets, au-dessus de tout */
 .hud-modeles {
@@ -2048,15 +1929,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   white-space: nowrap;
 }
 
-.hud-badge {
-  flex: 0 0 auto;
-  font-size: 0.68rem;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--carte-doux);
-  color: var(--texte-doux);
-}
+
 .hud-badge.actif {
   background: color-mix(in srgb, var(--marque) 18%, transparent);
   color: var(--marque);
@@ -2089,31 +1962,9 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte);
 }
 
-.hud-efforts-grille {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 4px 2px 2px;
-}
-.hud-effort-pill {
-  height: 30px;
-  padding: 0 4px;
-  border-radius: 8px;
-  border: 1px solid var(--bord);
-  background: transparent;
-  color: var(--texte-doux);
-  font-size: 0.73rem;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: center;
-  transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
-}
-.hud-effort-pill:hover {
-  background: var(--carte-doux);
-  border-color: var(--bord-fort);
-  color: var(--texte);
-}
+
+
+
 .hud-effort-pill.actif {
   background: var(--primaire-doux);
   border-color: color-mix(in srgb, var(--marque) 45%, transparent);
@@ -2121,12 +1972,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   font-weight: 600;
 }
 
-.hud-note {
-  font-size: 0.73rem;
-  line-height: 1.45;
-  color: var(--texte-muet);
-  padding: 5px 6px 2px;
-}
+
 .hud-vide {
   margin: 0;
   padding: 8px;
@@ -2139,62 +1985,18 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   width: 268px;
   padding: 14px 16px;
 }
-.hud-contexte-tete {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.hud-contexte-total {
-  font-size: 1.1rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--texte);
-}
-.hud-contexte-limite {
-  font-size: 0.75rem;
-  color: var(--texte-muet);
-}
-.hud-contexte-piste {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--carte-doux);
-  overflow: hidden;
-  margin: 10px 0 12px;
-}
-.hud-contexte-barre {
-  height: 100%;
-  width: 0;
-  border-radius: 999px;
-  background: var(--marque);
-  transition: width 220ms var(--ease);
-}
-.hud-contexte-barre[data-niveau="moyen"] { background: var(--ambre-texte); }
-.hud-contexte-barre[data-niveau="haut"] { background: var(--danger-texte); }
 
-dl.hud-contexte-lignes {
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-dl.hud-contexte-lignes > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.82rem;
-}
-dl.hud-contexte-lignes dt {
-  color: var(--texte-doux);
-}
-dl.hud-contexte-lignes dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  color: var(--texte);
-}
+
+
+
+
+
+
+
+
+
+
+
 #hud-contexte .hud-contexte-note,
 #hud-contexte .hud-note {
   margin: 11px 0 0;
@@ -2238,13 +2040,7 @@ dl.hud-contexte-lignes dd {
   padding: 12px 14px;
 }
 
-.hud-voile {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-voile);
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(3px);
-}
+
 
 .workspace-view {
   max-width: 820px;
@@ -2286,13 +2082,8 @@ dl.hud-contexte-lignes dd {
 }
 .hud-croix:hover { color: var(--texte); border-color: var(--bord-fort); }
 
-.settings-layout { display: flex; gap: 20px; margin-top: 14px; }
-.settings-tabs {
-  flex: 0 0 180px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
+
+
 .settings-tab {
   padding: 8px 12px;
   border: none;
@@ -2310,7 +2101,7 @@ dl.hud-contexte-lignes dd {
   color: var(--marque);
   font-weight: 500;
 }
-.settings-panel { flex: 1 1 auto; min-width: 0; }
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -2892,22 +2683,7 @@ dl.hud-contexte-lignes dd {
   color: var(--texte);
   letter-spacing: -0.01em;
 }
-.ctx-model-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 175px;
-  padding: 4px 9px;
-  border-radius: 7px;
-  background: var(--carte-doux);
-  border: 1px solid var(--bord);
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  color: var(--texte-doux);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 .ctx-model-pill .ico { width: 12px; height: 12px; flex-shrink: 0; color: var(--texte-muet); }
 .ctx-metric-row {
   display: flex;
@@ -3200,13 +2976,7 @@ dl.hud-contexte-lignes dd {
   animation: ai-chat-text-shimmer 2.6s linear infinite;
   will-change: background-position;
 }
-.bui-agent-thinking-timer {
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--texte-muet);
-  opacity: 0.8;
-}
+
 @media (prefers-reduced-motion: reduce) {
   .bui-agent-thinking-label {
     color: var(--bui-agent-thinking-tone);
@@ -3530,39 +3300,10 @@ button:disabled {
 }
 
 /* ---- 2. MagicUI File Tree (.mui-tree) ------------------------------------ */
-.mui-tree {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px;
-  font-family: var(--police);
-  font-size: 0.82rem;
-}
-.mui-tree__folder {
-  display: flex;
-  flex-direction: column;
-}
-.mui-tree__folder-btn,
-.mui-tree__file {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 5px 8px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--texte-doux);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.mui-tree__folder-btn:hover,
-.mui-tree__file:hover {
-  background: var(--carte-doux);
-  color: var(--texte);
-}
+
+
+
+
 .mui-tree__file.actif {
   background: var(--carte-survol);
   color: var(--texte);
@@ -3577,36 +3318,13 @@ button:disabled {
 }
 .mui-tree__file:hover .ico,
 .mui-tree__file.actif .ico { color: var(--texte); }
-.mui-tree__name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mui-tree__meta {
-  flex: none;
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  color: var(--texte-muet);
-  font-variant-numeric: tabular-nums;
-}
-.mui-tree__children {
-  margin-left: 14px;
-  padding-left: 8px;
-  border-left: 1px solid var(--bord);
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.mui-tree__children[hidden] { display: none; }
+
+
+
+
 
 /* ---- 3. shadcn AI Elements Model Selector (2 menus + recherche) ---------- */
-.sh-ms-prefix {
-  color: var(--texte-muet);
-  font-weight: 400;
-  margin-right: 4px;
-}
+
 .sh-ms-search-wrap {
   display: flex;
   align-items: center;
@@ -3627,45 +3345,16 @@ button:disabled {
   outline: none;
 }
 .sh-ms-search::placeholder { color: var(--texte-muet); }
-.sh-ms-check {
-  display: inline-flex;
-  align-items: center;
-  color: var(--texte);
-  flex-shrink: 0;
-}
+
 .sh-ms-check .ico { width: 14px; height: 14px; }
-.sh-ms-effort-menu {
-  width: 215px;
-  padding: 6px;
-}
+
 .hud-section-titre { white-space: nowrap; }
 .hud-modeles { padding-bottom: 10px; }
 .ctx-title { white-space: nowrap; }
-.ctx-model-pill {
-  padding: 3px 9px !important;
-  max-width: 170px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 .side-item.conversation-item { text-align: left; }
-.sh-ms-radio {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 9px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--texte-doux);
-  font-size: 0.82rem;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.sh-ms-radio:hover { background: var(--carte-doux); color: var(--texte); }
+
+
 .sh-ms-radio.actif { color: var(--texte); font-weight: 500; background: var(--carte-doux); }
 .sh-ms-radio .ico { width: 14px; height: 14px; }
 
@@ -4166,14 +3855,7 @@ button:disabled {
 }
 .meta-pill-btn .ico { width: 14px; height: 14px; }
 .meta-pill-btn .meta-chev { width: 12px; height: 12px; opacity: 0.7; }
-.meta-agent-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--texte-muet);
-  font-size: 0.78rem;
-  font-weight: 500;
-}
+
 .meta-agent-badge .ico { width: 14px; height: 14px; }
 
 .hud-dossiers {
@@ -4310,21 +3992,7 @@ button:disabled {
 }
 
 /* Bouton dossier actif de la conversation (header) */
-.btn-dossier-convo {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--bord);
-  background: transparent;
-  color: var(--texte-doux);
-  font-size: 0.78rem;
-  font-weight: 500;
-  cursor: pointer;
-  max-width: 180px;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}
+
 .btn-dossier-convo:hover,
 .btn-dossier-convo.actif {
   background: var(--carte-doux);
@@ -4332,7 +4000,7 @@ button:disabled {
   border-color: var(--bord-fort);
 }
 .btn-dossier-convo .ico { width: 14px; height: 14px; flex-shrink: 0; }
-.btn-dossier-convo .dossier-convo-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 
 /* Animations fluides globales + Figma Radio Model Selector + Slider Effort glissable */
 @keyframes athenaPopIn {
@@ -4706,18 +4374,7 @@ button:active:not(:disabled),
   color: var(--texte-muet);
   font-variant-numeric: tabular-nums;
 }
-.rside-fexp-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: var(--carte-survol);
-  color: var(--texte);
-  font-size: 0.78rem;
-  font-weight: 500;
-  flex-shrink: 0;
-}
+
 .rside-fexp-search {
   flex: 1 1 auto;
   min-width: 0;
@@ -4882,16 +4539,7 @@ button:active:not(:disabled),
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rside-code-meta {
-  flex: 0 0 auto;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  color: var(--texte-muet);
-  background: var(--carte-doux);
-  padding: 2px 7px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
+
 .rside-code-acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .rside-code-acts .rside-ico-btn[aria-pressed="true"] {
   background: var(--carte-survol);
@@ -5017,38 +4665,10 @@ button:active:not(:disabled),
   white-space: pre-wrap;
   word-break: break-word;
 }
-.rside-code-editor-wrap {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 10px 14px 14px;
-  gap: 10px;
-}
-.rside-code-editor {
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: 260px;
-  border: 1px solid var(--bord-fort);
-  border-radius: 10px;
-  background: var(--fond);
-  color: var(--texte);
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  line-height: 1.6;
-  padding: 12px 14px;
-  outline: none;
-  resize: none;
-  tab-size: 2;
-}
-.rside-code-editor:focus { border-color: var(--texte-doux); }
-.rside-code-editor-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.74rem;
-  color: var(--texte-muet);
-}
+
+
+
+
 .rside-code-body.is-md-preview {
   background: var(--fond);
   font-family: var(--police-ui);
@@ -5805,52 +5425,16 @@ button:active:not(:disabled),
 }
 
 /* ==================== GIT NATIF, MÉMOIRE ATHENA.MD, PTY & ORCHESTRATEUR ==================== */
-.hud-git-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.git-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--carte-survol);
-  color: var(--texte);
-  font-size: 0.68rem;
-  font-weight: 600;
-  line-height: 1;
-}
+
+
 .hud-git {
   min-width: 260px;
   max-width: min(360px, calc(100vw - 24px));
 }
-.hud-git-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.hud-git-empty {
-  padding: 10px 12px;
-  font-size: 0.78rem;
-  color: var(--texte-muet);
-}
-.hud-git-list {
-  max-height: 220px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.hud-git-file {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+
+
+
+
 .hud-git-st {
   flex: 0 0 22px;
   font-family: var(--font-geist-mono);
@@ -6593,9 +6177,18 @@ select.setting-champ:focus-visible,
 .ui-button[data-variant="danger"]:hover:not(:disabled) {
   background: color-mix(in srgb, #ef4444 20%, var(--carte));
 }
-.bui-actions-stack {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
+
+/* === ATHENA ANTI-BUG INVARIANTS & HIDDEN INTERNAL BLOCKS === */
+[hidden] {
+  display: none !important;
+}
+
+/* Masquer visuellement les UI internes athena-plan et athena-write/athena-file/patch */
+#hud-plan,
+.hud-plan,
+.md pre.plan-bloc,
+.md .file-bloc,
+.file-bloc,
+.patch-bloc {
+  display: none !important;
 }

@@ -176,6 +176,12 @@
   function init() {
     if (typeof document === 'undefined' || !document.body) return;
     bindMsgsObserver();
+    var wAny = typeof window !== 'undefined' ? /** @type {any} */ (window) : null;
+    if (wAny && wAny.AthenaStore && typeof wAny.AthenaStore.subscribe === 'function') {
+      wAny.AthenaStore.subscribe('phase', function (p) {
+        setActive(p !== 'idle' && p !== 'reasoning');
+      });
+    }
     if (typeof MutationObserver === 'function') {
       new MutationObserver(syncFromBody).observe(document.body, {
         attributes: true,
