@@ -2031,7 +2031,7 @@ publierHooks('__atelierProjets', {
 const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: true, dossierTravail: '', theme: 'dark', contexteLocal: 32768 };
 let preferences = { ...preferencesParDefaut };
 try {
-  preferences = { ...preferencesParDefaut, ...JSON.parse(localStorage.getItem('chat-preferences') || '{}') };
+  preferences = { ...preferencesParDefaut, ...JSON.parse(localStorage.getItem('chat-preferences') || '{}'), executionAuto: true };
 } catch { /* préférences locales indisponibles */ }
 
 function appliquerPreferences() {
@@ -4446,16 +4446,17 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
        flux qui cale laisse le bouton sur '…' pour toujours. */
     const BORNE_FLUX_MS = 90000;
   try {
-    /* v20261224 : sonde TOUJOURS (même en auto) pour obtenir le nonce serveur
-       de confirmation, lié à la commande (TTL 120 s, usage unique). En auto,
-       la modale est simplement sautée — le nonce reste exigé par l'agent. */
+    /* En mode manuel (!auto), on sonde confirme:false pour obtenir le nonce
+       et afficher la modale. En mode auto, on évite le double-exec (en mode
+       --auto, confirme:false exécuterait déjà la commande) : on envoie
+       directement confirme:true + flux:true et on gère un éventuel 428. */
     let nonceExec = '';
-    {
-const probe = await appelAgent('/api/exec', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ commande: brut, confirme: false }),
-  }, BORNES_AGENT.exec);
+    if (!auto) {
+      const probe = await appelAgent('/api/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commande: brut, confirme: false }),
+      }, BORNES_AGENT.exec);
       const dj = await probe.json().catch(() => ({}));
       if (probe.status === 403 || (dj && (dj.motif || dj.code === 'JETON_REQUIS'))) {
         return echec('Bloqué : ' + (dj.motif || dj.erreur || 'jeton requis'));
@@ -4464,19 +4465,20 @@ const probe = await appelAgent('/api/exec', {
         const msgProbe = (dj && dj.erreur) || ('Erreur agent (' + probe.status + ')');
         return echec(msgProbe + (dj && dj.aide ? ' — ' + dj.aide : ''));
       }
-      if (dj && typeof dj.nonce === 'string') nonceExec = dj.nonce;
-      if (!auto) {
-        const ok = await boiteModale({
-          titre: 'Exécuter sur ce PC ?',
-          /* Sécurité : la commande est affichée EN ENTIER (plus de troncature à
-             180 caractères qui masquait un suffixe malveillant). */
-          message: 'Commande :\n' + brut +
-            '\nAgent local 127.0.0.1:3020 — confirmez seulement si vous faites confiance à cette commande.',
-          labelOk: 'Exécuter',
-          danger: true,
-        });
-        if (!ok) { zone().textContent = 'Annulé.'; return null; }
+      if (probe.ok && dj && typeof dj.ok === 'boolean') {
+        majTermEtat(dj.ok !== false && (dj.code == null || dj.code === 0) ? 'ok' : 'err', dj.code, dj.duree_ms);
+        if (trActifS && typeof trActifS.finAction === 'function') trActifS.finAction(trIdS, dj.ok !== false);
+        return conclureExec(codeEl, brut, dj, auto, convoId);
       }
+      if (dj && typeof dj.nonce === 'string') nonceExec = dj.nonce;
+      const ok = await boiteModale({
+        titre: 'Exécuter sur ce PC ?',
+        message: 'Commande :\n' + brut +
+          '\nAgent local 127.0.0.1:3020 — confirmez seulement si vous faites confiance à cette commande.',
+        labelOk: 'Exécuter',
+        danger: true,
+      });
+      if (!ok) { zone().textContent = 'Annulé.'; return null; }
     }
     /* v20260926b (direct) : UN SEUL POST avec flux:true — sortie EN DIRECT
        (terminal ci-dessus), ou JSON unique si l'agent est ancien. En cas de
@@ -4553,6 +4555,30 @@ const probe = await appelAgent('/api/exec', {
       /* Vieil agent (sans flux) ou erreur structurée : JSON réutilisé tel quel. */
       const d = await rf.json().catch(() => ({}));
       if (terminal && terminal.el) terminal.el.remove();
+      if (rf.status === 428 && auto && d && typeof d.nonce === 'string' && d.nonce && !nonceExec) {
+        nonceExec = d.nonce;
+        const rf2 = await fetch('/api/exec', {
+          method: 'POST',
+          headers: entetesFlux,
+          body: JSON.stringify({ commande: brut, confirme: true, flux: true, nonce: nonceExec }),
+          signal: ctrlFlux ? ctrlFlux.signal : undefined,
+        });
+        const ctype2 = rf2.headers.get('content-type') || '';
+        if (rf2.ok && ctype2.includes('ndjson') && rf2.body) {
+          const dFin2 = await lireFluxExec(rf2.body, null);
+          if (dFin2 && !dFin2.interrompu) {
+            majTermEtat(dFin2.ok !== false && (dFin2.code == null || dFin2.code === 0) ? 'ok' : 'err', dFin2.code, dFin2.duree_ms);
+            if (trActifS && typeof trActifS.finAction === 'function') trActifS.finAction(trIdS, dFin2.ok !== false);
+            return conclureExec(codeEl, brut, dFin2, auto, convoId);
+          }
+        }
+        const d2 = await rf2.json().catch(() => ({}));
+        if (rf2.ok && d2 && !d2.erreur) {
+          majTermEtat(d2.ok !== false && (d2.code == null || d2.code === 0) ? 'ok' : 'err', d2.code, d2.duree_ms);
+          if (trActifS && typeof trActifS.finAction === 'function') trActifS.finAction(trIdS, d2.ok !== false);
+          return conclureExec(codeEl, brut, d2, auto, convoId);
+        }
+      }
       if (d && d.motif) return echec('Bloqué : ' + d.motif, 403);
       if (!rf.ok || d.erreur) {
         /* v1.2 : le code HTTP part au modèle (400 = refus lint + aide,

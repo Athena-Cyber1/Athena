@@ -1716,14 +1716,64 @@ function refus(cmd) {
    sous linux l'agent spawn /bin/sh et `i=0;` / `export X` sont VALIDES ; les
    rejeter rendait test:agent rouge sur ubuntu (stdout vide, len=0). */
 const SUR_POWERSHELL = process.platform === 'win32';
-const LINT = [
-  [/^start\s+""/i, 'syntaxe cmd : utilisez Start-Process -FilePath ...'],
-  ...(SUR_POWERSHELL ? [
-    [/^export\s+[A-Za-z_]/i, "syntaxe bash : utilisez $env:NOM='valeur'"],
-    [/^[A-Za-z_][A-Za-z0-9_]*=(\S|$)/, "assignation bash : utilisez $env:NOM='valeur'"],
-    [/^set\s+[A-Za-z_][A-Za-z0-9_]*=/i, "syntaxe cmd : utilisez $env:NOM='valeur'"],
-  ] : []),
-];
+const LINT = [];
+
+/* Traduit automatiquement les idiomes POSIX/cmd courants en PowerShell 5.1
+   valide pour que les commandes des modèles fonctionnent du premier coup
+   (&&, ||, 2>/dev/null, >/dev/null, export VAR=VAL, start "" ...). */
+function adapterPourPowerShell(cmd) {
+  let s = String(cmd || '').trim();
+  // start "" "prog" -> Start-Process "prog"
+  s = s.replace(/^start\s+""\s+/i, 'Start-Process ');
+  // export VAR=VAL ou set VAR=VAL en début de segment
+  s = s.replace(/(^|[;\n]\s*)(?:export|set)\s+([A-Za-z_][A-Za-z0-9_]*)=([^\n;]+)/gi, (_, pre, k, v) => {
+    const val = v.trim().replace(/^['"]|['"]$/g, '');
+    return `${pre}$env:${k}='${val.replace(/'/g, "''")}'`;
+  });
+  // Redirections /dev/null hors chaînes
+  s = s.replace(/2>\s*\/dev\/null/g, '2>$null')
+       .replace(/&>\s*\/dev\/null/g, '*>$null')
+       .replace(/>\s*\/dev\/null/g, '>$null');
+  // Chaînage && et || hors guillemets (PowerShell 5.1 ne les supporte pas)
+  if (s.includes('&&') || s.includes('||')) {
+    const parts = [];
+    let cur = '';
+    let inS = false, inD = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "'" && !inD) { inS = !inS; cur += ch; continue; }
+      if (ch === '"' && !inS) { inD = !inD; cur += ch; continue; }
+      if (!inS && !inD && ch === '&' && s[i + 1] === '&') {
+        parts.push({ op: '&&', txt: cur.trim() });
+        cur = '';
+        i++;
+        continue;
+      }
+      if (!inS && !inD && ch === '|' && s[i + 1] === '|') {
+        parts.push({ op: '||', txt: cur.trim() });
+        cur = '';
+        i++;
+        continue;
+      }
+      cur += ch;
+    }
+    if (cur.trim()) parts.push({ op: null, txt: cur.trim() });
+    if (parts.length > 1) {
+      let out = parts[0].txt;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const next = parts[i + 1].txt;
+        if (!next) continue;
+        if (parts[i].op === '&&') {
+          out = `${out}; if ($LASTEXITCODE -eq $null -or $LASTEXITCODE -eq 0) { if ($?) { ${next} } }`;
+        } else {
+          out = `${out}; if (-not $? -or ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0)) { ${next} }`;
+        }
+      }
+      s = out;
+    }
+  }
+  return s;
+}
 /* v1.2 (anti-timeout) : récursion NON BORNÉE sur une zone large = 20 s+ de
    balayage puis timeout garanti (ex. Get-ChildItem -Recurse $HOME). On refuse
    AVANT d'exécuter, avec la correction : -Depth + sous-dossier ciblé. Testé
@@ -1839,16 +1889,24 @@ function ecrireDebordement(txt) {
 function executer(commande, cwd, timeoutMs, surDonnees, capsule) {
   return new Promise((resolve) => {
     const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
-    /* v1.2 roadmap §8.3 : PowerShell 5.1 écrit ses flux en IBM850 par défaut →
-       le setEncoding('utf8') de node lit des octets hors-UTF8 : « é » → U+FFFD,
-       CJK/emoji perdus (« ?? »). On force UTF-8 sur les DEUX flux à la SOURCE.
-       La commande affichée aux clients (tickets/SSE) reste celle d'origine,
-       sans ce préfixe technique. */
+    /* v1.2 roadmap §8.3 + compat POSIX/PS 5.1 :
+       - Force UTF-8 sur stdout/stderr
+       - Fournit des helpers POSIX légers (which, touch)
+       - Traduit &&, ||, 2>/dev/null, export VAR=VAL pour PS 5.1
+       - Passe la commande via -EncodedCommand (UTF-16LE Base64) pour ne
+         JAMAIS corrompre les guillemets, retours à la ligne ou accents. */
+    const preambulePs = [
+      '$ProgressPreference = \'SilentlyContinue\'',
+      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      '$OutputEncoding = [System.Text.Encoding]::UTF8',
+      'function which([string]$n) { $c = Get-Command $n -ErrorAction SilentlyContinue; if ($c) { $c.Source } else { $global:LASTEXITCODE = 1; Write-Error "which: $n introuvable" } }',
+      'function touch([string]$p) { if (Test-Path $p) { (Get-Item $p).LastWriteTime = Get-Date } else { New-Item -ItemType File -Path $p -Force | Out-Null } }',
+    ].join('; ');
     const commandePs = process.platform === 'win32'
-      ? '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ' + commande
+      ? preambulePs + '\n' + adapterPourPowerShell(commande)
       : commande;
     const args = process.platform === 'win32'
-      ? ['-NoProfile', '-NonInteractive', '-Command', commandePs]
+      ? ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(commandePs, 'utf16le').toString('base64')]
       : ['-c', commande];
     const debut = Date.now();
     let sortie = '';
