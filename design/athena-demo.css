@@ -4477,6 +4477,9 @@ button:active:not(:disabled),
 }
 
 /* Vue 2 : Explorateur de fichiers centré au milieu de l'écran, sans flou arrière */
+.rside-fichiers[hidden] {
+  display: none !important;
+}
 .rside-fichiers {
   position: fixed;
   inset: 0;
@@ -4496,15 +4499,15 @@ button:active:not(:disabled),
   overflow-y: auto;
 }
 .rside-fexp {
-  width: min(580px, 100%);
-  max-height: 62vh;
+  width: min(580px, calc(100vw - 32px));
+  max-height: min(68dvh, 560px);
   display: flex;
   flex-direction: column;
   border-radius: 14px;
   border: 1px solid var(--bord-fort);
   background: var(--carte);
   color: var(--texte);
-  box-shadow: var(--ombre);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
   overflow: hidden;
 }
 .rside-fexp-bar {
@@ -4512,8 +4515,98 @@ button:active:not(:disabled),
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 14px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--bord);
+}
+.rside-fexp-bar .ico {
+  width: 15px;
+  height: 15px;
+  color: var(--texte-muet);
+  flex-shrink: 0;
+}
+.rside-fexp-close {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--texte-muet);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.rside-fexp-close:hover {
+  background: var(--carte-survol);
+  color: var(--texte);
+}
+.rside-fexp-crumbbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--bord);
+  background: var(--sidebar);
+  font-size: 0.76rem;
+  color: var(--texte-doux);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.rside-fexp-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.74rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rside-fexp-up:hover {
+  background: var(--carte-survol);
+}
+.rside-fexp-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--texte);
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.rside-fexp-item:hover,
+.rside-fexp-item.actif {
+  background: var(--carte-survol);
+}
+.rside-fexp-item .ico {
+  width: 15px;
+  height: 15px;
+  color: var(--texte-doux);
+  flex-shrink: 0;
+}
+.rside-fexp-item-nom {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rside-fexp-item-meta {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  color: var(--texte-muet);
+  font-variant-numeric: tabular-nums;
 }
 .rside-fexp-pill {
   display: inline-flex;
@@ -4832,9 +4925,8 @@ button:active:not(:disabled),
 #msgs {
   contain: layout style;
 }
-.sidebar-droite {
-  contain: layout style;
-}
+/* Note: ne JAMAIS mettre contain: layout sur .sidebar-droite car #panneau-fichiers
+   (position: fixed; inset: 0) y serait piégé et tronqué par overflow: hidden. */
 .btn-charger-anciens {
   display: inline-flex;
   align-items: center;

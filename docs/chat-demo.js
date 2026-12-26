@@ -9441,55 +9441,111 @@ function rafraichirArbreFichiersSiOuvert() {
   } catch (_) {}
 }
 
-function rendrePanneauFichiers(filtreInit) {
+let rsideFexpSousDossier = '';
+
+function rendrePanneauFichiers(filtreInit, sousDossierArg) {
   if (!panneauFichiersEl) return;
+  if (typeof sousDossierArg === 'string') rsideFexpSousDossier = sousDossierArg;
   panneauFichiersEl.replaceChildren();
-  const tous = tousLesFichiersEspace();
+
   const box = document.createElement('div');
   box.className = 'rside-fexp';
 
   const bar = document.createElement('div');
   bar.className = 'rside-fexp-bar';
-  const pill = document.createElement('span');
-  pill.className = 'rside-fexp-pill';
-  pill.textContent = 'Fichiers';
   const search = document.createElement('input');
   search.type = 'search';
   search.className = 'rside-fexp-search';
-  search.placeholder = 'Rechercher des fichiers dans le projet…';
+  search.placeholder = 'Rechercher un fichier dans le projet…';
   search.value = String(filtreInit || '');
-  bar.append(pill, search);
+  const btnClose = document.createElement('button');
+  btnClose.type = 'button';
+  btnClose.className = 'rside-fexp-close';
+  btnClose.title = 'Fermer (Échap)';
+  btnClose.setAttribute('aria-label', 'Fermer');
+  btnClose.appendChild(icoSvg('x'));
+  btnClose.addEventListener('click', () => { panneauFichiersEl.hidden = true; });
+  bar.append(icoSvg('search'), search, btnClose);
+
+  const crumbBar = document.createElement('div');
+  crumbBar.className = 'rside-fexp-crumbbar';
+  const racine = dossierActif();
+  const nomRacine = racine ? (racine.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || racine) : 'Espace de travail';
+  if (rsideFexpSousDossier) {
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'rside-fexp-up';
+    up.textContent = '← Parent';
+    up.addEventListener('click', () => {
+      const parts = rsideFexpSousDossier.replace(/\\/g, '/').split('/').filter(Boolean);
+      parts.pop();
+      rendrePanneauFichiers(search.value, parts.join('/'));
+    });
+    crumbBar.appendChild(up);
+  }
+  const crumbTxt = document.createElement('span');
+  crumbTxt.textContent = nomRacine + (rsideFexpSousDossier ? ' / ' + rsideFexpSousDossier.replace(/\\/g, '/') : '');
+  crumbTxt.title = racine || nomRacine;
+  crumbBar.appendChild(crumbTxt);
 
   const body = document.createElement('div');
   body.className = 'rside-fexp-body';
+  const loadingEl = document.createElement('div');
+  loadingEl.className = 'rside-fexp-label';
+  loadingEl.textContent = 'Chargement des fichiers…';
+  body.appendChild(loadingEl);
+
+  let entreesCourantes = [];
+  let idxSel = 0;
+
+  const formaterTaille = (o) => {
+    if (!Number.isFinite(o) || o < 0) return '';
+    if (o < 1024) return o + ' o';
+    if (o < 1024 * 1024) return (o / 1024).toFixed(1) + ' Ko';
+    return (o / (1024 * 1024)).toFixed(1) + ' Mo';
+  };
+
   const rendreListe = (q) => {
     body.replaceChildren();
     const needle = String(q || '').trim().toLowerCase();
-    const filtres = tous.filter((f) => !needle || String(f.chemin || f.nom || '').toLowerCase().includes(needle));
+    const filtres = entreesCourantes.filter((f) => !needle || String(f.nom || f.chemin || '').toLowerCase().includes(needle));
     const lbl = document.createElement('div');
     lbl.className = 'rside-fexp-label';
-    lbl.textContent = needle ? ('Résultats (' + filtres.length + ')') : 'Fichiers récents';
+    lbl.textContent = needle ? ('Résultats (' + filtres.length + ')') : ('Fichiers (' + filtres.length + ')');
     body.appendChild(lbl);
     if (!filtres.length) {
       const vide = document.createElement('div');
       vide.className = 'rside-muted-empty';
-      vide.textContent = 'Aucun fichier pour l’instant.';
+      vide.textContent = needle ? 'Aucun fichier correspondant.' : 'Dossier vide.';
       body.appendChild(vide);
       return;
     }
-    const visibles = filtres.slice(0, rsideFichiersLimite);
-    visibles.forEach((f) => {
+    if (idxSel >= filtres.length) idxSel = 0;
+    const visibles = filtres.slice(0, Math.max(rsideFichiersLimite, 40));
+    visibles.forEach((f, idx) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'rside-flat-item';
-      const chemin = String(f.chemin || f.nom || '');
-      const ext = (chemin.split('.').pop() || '').toLowerCase();
+      b.className = 'rside-fexp-item' + (idx === idxSel ? ' actif' : '');
+      const estDir = f.type === 'd' || f.dossier === true;
+      const nomAff = String(f.nom || f.chemin || '');
+      const ext = (nomAff.split('.').pop() || '').toLowerCase();
       const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(ext);
-      const sp = document.createElement('span');
-      sp.textContent = chemin;
-      b.title = chemin;
-      b.append(icoSvg(estCode ? 'fileCode' : 'file'), sp);
-      b.addEventListener('click', () => ouvrirDepuisListeFichiers(f));
+      const spNom = document.createElement('span');
+      spNom.className = 'rside-fexp-item-nom';
+      spNom.textContent = estDir ? (nomAff + '/') : nomAff;
+      const spMeta = document.createElement('span');
+      spMeta.className = 'rside-fexp-item-meta';
+      spMeta.textContent = estDir ? 'Dossier' : (f.taille != null ? formaterTaille(f.taille) : (f.source || ''));
+      b.title = String(f.cheminRel || f.chemin || nomAff);
+      b.append(icoSvg(estDir ? 'folder' : (estCode ? 'fileCode' : 'file')), spNom, spMeta);
+      b.addEventListener('click', () => {
+        if (estDir) {
+          const nextSub = rsideFexpSousDossier ? (rsideFexpSousDossier + '/' + nomAff) : nomAff;
+          rendrePanneauFichiers('', nextSub);
+        } else {
+          ouvrirDepuisListeFichiers(f);
+        }
+      });
       body.appendChild(b);
     });
     if (filtres.length > visibles.length) {
@@ -9498,34 +9554,90 @@ function rendrePanneauFichiers(filtreInit) {
       more.type = 'button';
       more.className = 'rside-fexp-more';
       more.textContent = 'En afficher ' + reste + ' de plus…';
-      more.addEventListener('click', () => { rsideFichiersLimite += 12; rendreListe(search.value); });
+      more.addEventListener('click', () => { rsideFichiersLimite += 40; rendreListe(search.value); });
       body.appendChild(more);
     }
   };
-  search.addEventListener('input', () => rendreListe(search.value));
-  rendreListe(search.value);
-  box.append(bar, body);
+
+  search.addEventListener('input', () => { idxSel = 0; rendreListe(search.value); });
+  search.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') { ev.stopPropagation(); panneauFichiersEl.hidden = true; return; }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); idxSel += 1; rendreListe(search.value); return; }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); idxSel = Math.max(0, idxSel - 1); rendreListe(search.value); return; }
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const actifBtn = body.querySelector('.rside-fexp-item.actif') || body.querySelector('.rside-fexp-item');
+      if (actifBtn) actifBtn.click();
+    }
+  });
+
+  box.append(bar, crumbBar, body);
   box.addEventListener('click', (ev) => ev.stopPropagation());
   panneauFichiersEl.onclick = () => { panneauFichiersEl.hidden = true; };
-  search.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') { ev.stopPropagation(); panneauFichiersEl.hidden = true; }
-  });
   panneauFichiersEl.appendChild(box);
   setTimeout(() => { try { search.focus(); } catch (_) {} }, 20);
+
+  // Charger les vrais fichiers du dossier local actif (via /api/list) + fichiers virtuels en racine
+  const cibleRel = rsideFexpSousDossier || '.';
+  const cwdParam = racine ? ('&cwd=' + encodeURIComponent(racine)) : '';
+  fetch('/api/list?chemin=' + encodeURIComponent(cibleRel) + cwdParam)
+    .then((r) => r.ok ? r.json() : null)
+    .then((data) => {
+      const disque = (data && data.ok !== false && Array.isArray(data.entrees))
+        ? data.entrees.map((e) => ({
+            nom: e.nom,
+            chemin: e.chemin,
+            cheminRel: rsideFexpSousDossier ? (rsideFexpSousDossier + '/' + e.nom) : e.nom,
+            type: (e.type === 'd' || e.dossier === true) ? 'd' : 'f',
+            dossier: e.type === 'd' || e.dossier === true,
+            taille: e.taille,
+            disque: true,
+          }))
+        : [];
+      if (!rsideFexpSousDossier) {
+        const connus = new Set(disque.map((x) => String(x.nom || '').toLowerCase()));
+        const locaux = tousLesFichiersEspace().filter((x) => !connus.has(String(x.chemin || x.nom || '').toLowerCase()))
+          .map((x) => Object.assign({ nom: x.chemin || x.nom, type: 'f', dossier: false, source: 'session' }, x));
+        entreesCourantes = disque.concat(locaux);
+      } else {
+        entreesCourantes = disque;
+      }
+      rendreListe(search.value);
+    })
+    .catch(() => {
+      entreesCourantes = tousLesFichiersEspace().map((x) => Object.assign({ nom: x.chemin || x.nom, type: 'f', dossier: false }, x));
+      rendreListe(search.value);
+    });
 }
 
-function ouvrirDepuisListeFichiers(f) {
-  if (f && f.contenu != null) {
+async function ouvrirDepuisListeFichiers(f) {
+  if (!f) return;
+  if (panneauFichiersEl) panneauFichiersEl.hidden = true;
+  if (f.contenu != null) {
     ouvrirCodeDansSidebar(f);
     return;
   }
-  if (f && f.carte) {
+  if (f.disque && (f.cheminRel || f.chemin)) {
+    const cible = f.cheminRel || f.chemin;
+    const racine = dossierActif();
+    const cwdParam = racine ? ('&cwd=' + encodeURIComponent(racine)) : '';
+    try {
+      const r = await fetch('/api/read?chemin=' + encodeURIComponent(cible) + cwdParam);
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d && d.ok !== false) {
+        const contenuLu = d.texte != null ? d.texte : (d.contenu != null ? d.contenu : '');
+        ouvrirCodeDansSidebar({ chemin: cible, nom: f.nom || cible, contenu: contenuLu });
+        return;
+      }
+    } catch (_) {}
+  }
+  if (f.carte) {
     f.carte.scrollIntoView({ block: 'center', behavior: 'smooth' });
     const tete = f.carte.querySelector('.file-ouvre');
     if (tete) tete.click();
     return;
   }
-  if (f && f.attache) f.attache.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (f.attache) f.attache.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 function basculerPanneauFichiers(force) {
   const rside = document.getElementById('sidebar-droite');
