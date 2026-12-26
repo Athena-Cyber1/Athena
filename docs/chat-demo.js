@@ -912,7 +912,24 @@ function rendreHudDossiers() {
       const b = document.getElementById('btn-dossiers-locaux');
       if (b) b.setAttribute('aria-expanded', 'false');
     });
-    pan.appendChild(row);
+    const wrapRow = document.createElement('div');
+    wrapRow.className = 'hud-dossier-row';
+    const btnExt = document.createElement('button');
+    btnExt.type = 'button';
+    btnExt.className = 'hud-dossier-ext';
+    btnExt.title = 'Ouvrir dans l’Explorateur Windows';
+    btnExt.setAttribute('aria-label', 'Ouvrir dans l’Explorateur Windows');
+    btnExt.appendChild(icoSvg('externalLink'));
+    btnExt.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      fetch('/api/folder-pick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'open', dossier: dir }),
+      }).catch(() => {});
+    });
+    wrapRow.append(row, btnExt);
+    pan.appendChild(wrapRow);
   }
   const sep = document.createElement('div');
   sep.className = 'hud-dossier-sep';
@@ -945,7 +962,7 @@ async function choisirDossierConversation() {
   if (!c) return;
   let choisi = '';
   try {
-    const r = await fetch('/api/folder-pick', { method: 'POST' });
+    const r = await fetch('/api/folder-pick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initial: dossierActif() || '' }) });
     const d = await r.json().catch(() => ({}));
     if (d && d.ok && d.dossier) choisi = String(d.dossier).trim();
     else if (d && d.annule) return;
@@ -10027,17 +10044,10 @@ function itemModeleHud(m, selectionCourante) {
   provider.textContent = m.provider || '';
   infos.append(nom, provider);
   item.append(point, infos);
-  if (m.id === selectionCourante) {
-    const chk = document.createElement('span');
-    chk.className = 'sh-ms-check';
-    chk.appendChild(icoSvg('check'));
-    item.appendChild(chk);
-  } else if (m.local) {
-    const badge = document.createElement('span');
-    badge.className = 'hud-badge';
-    badge.textContent = 'local';
-    item.appendChild(badge);
-  }
+  const radio = document.createElement('span');
+  radio.className = 'figma-radio' + (m.id === selectionCourante ? ' actif' : '');
+  radio.setAttribute('aria-hidden', 'true');
+  item.appendChild(radio);
   item.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!m.up && !m.pause) return; /* mort / clé manquante : rien à tenter */
@@ -10055,7 +10065,15 @@ function itemModeleHud(m, selectionCourante) {
        une exception ici ne doit jamais empêcher majBadgeModele/fermerHud. */
     try { appliquerEffortModele(); } catch { /* effort best-effort */ }
     majBadgeModele();
-    fermerHud();
+    const panM = document.getElementById('hud-modeles');
+    if (panM) {
+      panM.querySelectorAll('.hud-item').forEach((el) => {
+        const estActif = el === item;
+        el.classList.toggle('actif', estActif);
+        const rad = el.querySelector('.figma-radio');
+        if (rad) rad.classList.toggle('actif', estActif);
+      });
+    }
   });
   return item;
 }
@@ -10336,7 +10354,7 @@ function rendreHudEffort() {
   panneau.hidden = false;
   const liste = EFFORTS.filter((e) => autorises.includes(e.v));
   const steps = liste.length ? liste : EFFORTS;
-  const idxActif = Math.max(0, steps.findIndex((e) => e.v === effortChoisi));
+  let idxActif = Math.max(0, steps.findIndex((e) => e.v === effortChoisi));
 
   const wrap = document.createElement('div');
   wrap.className = 'eff-slider-wrap';
@@ -10365,22 +10383,25 @@ function rendreHudEffort() {
 
   const fill = document.createElement('div');
   fill.className = 'eff-slider-fill';
-  const pct = steps.length > 1 ? ((idxActif + 0.5) / steps.length) * 100 : 100;
-  fill.style.width = pct.toFixed(1) + '%';
-  track.appendChild(fill);
+  const thumb = document.createElement('div');
+  thumb.className = 'eff-slider-thumb';
 
-  steps.forEach((step, idx) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'eff-slider-step' + (idx === idxActif ? ' actif' : '');
-    b.title = step.v + ' — ' + (step.detail || '');
-    b.setAttribute('aria-label', 'Effort ' + step.v);
-    b.setAttribute('aria-pressed', idx === idxActif ? 'true' : 'false');
-    const tick = document.createElement('span');
-    tick.className = 'eff-slider-tick';
-    b.appendChild(tick);
-    b.addEventListener('click', (ev) => {
-      ev.stopPropagation();
+  const pctPourIdx = (i) => (steps.length > 1 ? ((i + 0.5) / steps.length) * 100 : 50);
+  const poserPosition = (pct) => {
+    const p = Math.max(6, Math.min(94, pct));
+    fill.style.width = p.toFixed(2) + '%';
+    thumb.style.left = p.toFixed(2) + '%';
+  };
+  poserPosition(pctPourIdx(idxActif));
+  track.append(fill, thumb);
+
+  const appliquerIndex = (idx, sauver) => {
+    const borne = Math.max(0, Math.min(steps.length - 1, idx));
+    idxActif = borne;
+    const step = steps[borne];
+    if (!step) return;
+    val.textContent = step.v;
+    if (sauver) {
       effortChoisi = step.v;
       const id = idModeleEffectif();
       try {
@@ -10388,10 +10409,59 @@ function rendreHudEffort() {
         if (id) localStorage.setItem(CLE_EFFORT_MODELE + ':' + id, step.v);
       } catch (_) {}
       majBadgeEffort();
-      rendreHudEffort();
-    });
+    }
+  };
+
+  steps.forEach((step, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'eff-slider-step';
+    b.title = step.v + ' — ' + (step.detail || '');
+    b.setAttribute('aria-label', 'Effort ' + step.v);
+    const tick = document.createElement('span');
+    tick.className = 'eff-slider-tick';
+    b.appendChild(tick);
     track.appendChild(b);
   });
+
+  /* Glisser fluide (pointerdown + pointermove + pointerup) + clic direct */
+  let glisse = false;
+  const majDepuisPointeur = (clientX, finaliser) => {
+    const rect = track.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const idx = Math.min(steps.length - 1, Math.floor(ratio * steps.length));
+    if (finaliser) {
+      poserPosition(pctPourIdx(idx));
+      appliquerIndex(idx, true);
+    } else {
+      poserPosition(ratio * 100);
+      appliquerIndex(idx, false);
+    }
+  };
+  track.addEventListener('pointerdown', (ev) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    glisse = true;
+    track.classList.add('dragging');
+    try { track.setPointerCapture(ev.pointerId); } catch (_) {}
+    majDepuisPointeur(ev.clientX, false);
+  });
+  track.addEventListener('pointermove', (ev) => {
+    if (!glisse) return;
+    ev.stopPropagation();
+    majDepuisPointeur(ev.clientX, false);
+  });
+  const finirGlisse = (ev) => {
+    if (!glisse) return;
+    ev.stopPropagation();
+    glisse = false;
+    track.classList.remove('dragging');
+    try { track.releasePointerCapture(ev.pointerId); } catch (_) {}
+    majDepuisPointeur(ev.clientX, true);
+  };
+  track.addEventListener('pointerup', finirGlisse);
+  track.addEventListener('pointercancel', finirGlisse);
 
   wrap.append(head, poles, track);
   panneau.appendChild(wrap);

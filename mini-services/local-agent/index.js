@@ -2066,6 +2066,7 @@ function executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule) {
     const coupe = setTimeout(() => {
       if (termine) return;
       termine = true;
+      enfantsActifs.delete(p);
       detruireWorker();
       resolve({
         ok: false, code: null, signal: 'TIMEOUT',
@@ -2074,6 +2075,22 @@ function executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule) {
         duree_ms: Date.now() - debut,
       });
     }, timeoutMs);
+
+    enfantsActifs.add(p);
+
+    const bornerEtSpill = (texteComplet) => {
+      if (texteComplet.length <= MAX_OUT) return texteComplet;
+      const moitie = Math.floor(MAX_OUT / 2);
+      const tronquee = texteComplet.slice(0, moitie)
+        + '\n…[sortie tronquée au milieu — début et fin conservés]…\n'
+        + texteComplet.slice(-moitie);
+      const cheminSpill = ecrireDebordement(texteComplet.slice(0, SPILL_MAX));
+      if (!cheminSpill) return tronquee;
+      return tronquee
+        + '\n[sortie complète (' + texteComplet.length + ' caractères, '
+        + texteComplet.split('\n').length + ' lignes) écrite dans : ' + cheminSpill
+        + ' — purgée après 7 jours]';
+    };
 
     const onOut = (chunk) => {
       if (termine) return;
@@ -2093,12 +2110,13 @@ function executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule) {
             try { surDonnees('stdout', avantDiff); } catch (_) {}
           }
           termine = true;
+          enfantsActifs.delete(p);
           nettoyer();
           resolve({
             ok: code === 0,
             code,
             signal: null,
-            stdout: avant.length <= MAX_OUT ? avant : avant.slice(0, Math.floor(MAX_OUT / 2)) + '\n…[tronqué]…\n' + avant.slice(-Math.floor(MAX_OUT / 2)),
+            stdout: bornerEtSpill(avant),
             stderr: err.length <= MAX_OUT ? err : err.slice(0, MAX_OUT),
             duree_ms: Date.now() - debut,
           });
@@ -2124,12 +2142,13 @@ function executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule) {
     const onExit = (code) => {
       if (termine) return;
       termine = true;
+      enfantsActifs.delete(p);
       nettoyer();
       resolve({
         ok: code === 0,
         code: typeof code === 'number' ? code : 1,
         signal: null,
-        stdout: sortie.slice(0, MAX_OUT),
+        stdout: bornerEtSpill(sortie),
         stderr: err.slice(0, MAX_OUT),
         duree_ms: Date.now() - debut,
       });
@@ -2141,10 +2160,12 @@ function executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule) {
 
     const dirCible = (cwd && estDossier(cwd) ? cwd : process.cwd()).replace(/'/g, "''");
     const cmdAdaptee = adapterPourPowerShell(commande);
+    const corpsUtf8B64 = Buffer.from(
+      `Set-Location -LiteralPath '${dirCible}'\n$global:LASTEXITCODE = 0; $Error.Clear()\n${cmdAdaptee}`,
+      'utf8'
+    ).toString('base64');
     const script = [
-      `Set-Location -LiteralPath '${dirCible}'`,
-      '$global:LASTEXITCODE = 0; $Error.Clear()',
-      cmdAdaptee,
+      `Invoke-Expression ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${corpsUtf8B64}')))`,
       '$__athena_ec = if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } elseif (-not $?) { 1 } else { 0 }',
       `[Console]::Out.WriteLine("${marqueur}:$__athena_ec")`,
       '',
@@ -2682,7 +2703,11 @@ const serveur = http.createServer(async (req, res) => {
       }
       const cwdRun = (typeof corps.cwd === 'string' && corps.cwd && estDossier(corps.cwd)) ? corps.cwd : process.cwd();
       const abs = path.resolve(cwdRun, cheminFich);
-      if (!dansAllowDir(path.dirname(abs)) || !estFichier(abs)) {
+      if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(cheminFich) || !estDans(abs, cwdRun) || !dansAllowDir(path.dirname(abs))) {
+        json(res, 403, { erreur: 'chemin hors dossier autorisé (path traversal refusé) : ' + cheminFich }, origin, req);
+        return;
+      }
+      if (!estFichier(abs)) {
         json(res, 404, { erreur: 'fichier introuvable : ' + cheminFich }, origin, req);
         return;
       }
@@ -2724,25 +2749,49 @@ const serveur = http.createServer(async (req, res) => {
        l'appelle à l'arrêt de la conversation. L'abort côté client ne coupe
        que le flux : l'arbre serveur continuerait jusqu'au timeout, puis la
        chaîne recevrait quand même son résultat. */
-    /* Sélecteur natif moderne Windows Explorer (OpenFileDialog en mode dossier)
-       pour ouvrir une conversation directement dans un dossier local. */
+    /* Sélecteur natif moderne Windows Explorer AU PREMIER PLAN (TopMost owner)
+       + ouverture directe d'un dossier dans explorer.exe (action: 'open'). */
     if (req.method === 'POST' && chemin === '/pick-folder') {
       if (process.platform !== 'win32') {
         json(res, 200, { ok: false, erreur: 'sélecteur natif disponible sous Windows uniquement — saisissez le chemin manuellement' }, origin, req);
         return;
       }
+      let corpsPick = {};
+      try { corpsPick = JSON.parse((await lireCorps(req, 8192)) || '{}'); } catch (_) {}
+      if (corpsPick && corpsPick.action === 'open' && typeof corpsPick.dossier === 'string' && estDossier(corpsPick.dossier)) {
+        try {
+          spawn('explorer.exe', [path.resolve(corpsPick.dossier)], { detached: true, stdio: 'ignore' }).unref();
+          json(res, 200, { ok: true, ouvert: path.resolve(corpsPick.dossier) }, origin, req);
+        } catch (eO) {
+          json(res, 500, { ok: false, erreur: String((eO && eO.message) || eO) }, origin, req);
+        }
+        return;
+      }
+      const initialDir = (typeof corpsPick.initial === 'string' && estDossier(corpsPick.initial))
+        ? corpsPick.initial.replace(/'/g, "''")
+        : process.cwd().replace(/'/g, "''");
       const scriptPick = [
         'Add-Type -AssemblyName System.Windows.Forms',
+        '[System.Windows.Forms.Application]::EnableVisualStyles()',
+        '$owner = New-Object System.Windows.Forms.Form',
+        '$owner.TopMost = $true',
+        '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen',
+        '$owner.Opacity = 0',
+        '$owner.ShowInTaskbar = $false',
+        '$owner.Show()',
+        '$owner.Activate()',
         '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
-        '$dlg.Title = "Sélectionner un dossier (Explorateur Windows)"',
+        '$dlg.Title = "Ouvrir un dossier dans Athéna"',
+        `$dlg.InitialDirectory = '${initialDir}'`,
         '$dlg.ValidateNames = $false',
         '$dlg.CheckFileExists = $false',
         '$dlg.CheckPathExists = $true',
         '$dlg.FileName = "Sélectionner ce dossier"',
-        'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {',
+        'if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {',
         '  $dir = Split-Path -Path $dlg.FileName -Parent',
         '  if ($dir) { [Console]::Out.WriteLine($dir) }',
         '}',
+        '$owner.Dispose()',
       ].join('; ');
       const resPick = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-Command', scriptPick], {
         encoding: 'utf8',

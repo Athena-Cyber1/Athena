@@ -4187,6 +4187,240 @@ dl.hud-contexte-lignes dd {
 .btn-dossier-convo .ico { width: 14px; height: 14px; flex-shrink: 0; }
 .btn-dossier-convo .dossier-convo-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Animations fluides globales + Figma Radio Model Selector + Slider Effort glissable */
+@keyframes athenaPopIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes athenaRadioPop {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes athenaMsgIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.row {
+  animation: athenaMsgIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button,
+.btn-modele,
+.meta-pill-btn,
+.meta-ctx-pill,
+.hud-item,
+.hud-dossier-item,
+.rside-item,
+.bascule {
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 160ms ease;
+}
+button:active:not(:disabled),
+.btn-modele:active:not(:disabled),
+.meta-pill-btn:active,
+.meta-ctx-pill:active,
+.pill-attacher:active,
+.pill-envoyer:active {
+  transform: scale(0.95);
+}
+
+#hud-reglages:not([hidden]),
+#hud-dossiers:not([hidden]),
+#hud-contexte:not([hidden]),
+.rside-fexp {
+  animation: athenaPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: bottom center;
+}
+
+/* Figma Model Selector : lignes épurées + radio circulaire bleu */
+#hud-reglages .hud-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  text-align: left;
+  cursor: pointer;
+}
+#hud-reglages .hud-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+#hud-reglages .hud-item.actif {
+  background: #232327;
+}
+#hud-reglages .hud-item.down { opacity: 0.45; }
+#hud-reglages .hud-point { display: none; }
+#hud-reglages .hud-item-infos {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+#hud-reglages .hud-item-nom {
+  font-size: 0.86rem;
+  font-weight: 400;
+  color: var(--texte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#hud-reglages .hud-item.actif .hud-item-nom { font-weight: 500; }
+#hud-reglages .hud-item-provider {
+  font-size: 0.7rem;
+  color: var(--texte-muet);
+}
+.figma-radio {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.figma-radio.actif {
+  background: #3b82f6;
+  border-color: #3b82f6;
+}
+.figma-radio.actif::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  animation: athenaRadioPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Slider Effort GLISSABLE (pointer drag + spring snap) */
+.eff-slider-track {
+  position: relative;
+  display: grid;
+  height: 34px;
+  border-radius: 10px;
+  background: #1b1b1f;
+  overflow: hidden;
+  padding: 3px;
+  align-items: center;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.eff-slider-track.dragging { cursor: grabbing; }
+.eff-slider-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: #2c2c33;
+  border-radius: 10px 0 0 10px;
+  pointer-events: none;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.eff-slider-track.dragging .eff-slider-fill,
+.eff-slider-track.dragging .eff-slider-thumb {
+  transition: none;
+}
+.eff-slider-thumb {
+  position: absolute;
+  top: 3px;
+  width: 24px;
+  height: 28px;
+  border-radius: 8px;
+  background: #f4f4f6;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  z-index: 3;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: left 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms ease;
+}
+.eff-slider-track.dragging .eff-slider-thumb {
+  transform: translateX(-50%) scale(1.06);
+}
+.eff-slider-step {
+  position: relative;
+  z-index: 2;
+  height: 28px;
+  border: none;
+  background: transparent;
+  cursor: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.eff-slider-tick {
+  width: 2px;
+  height: 11px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Bouton Explorer dans la liste Local Folders */
+.hud-dossier-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.hud-dossier-ext {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--texte-muet);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.hud-dossier-ext:hover { background: #2e2e34; color: var(--texte); }
+.hud-dossier-ext .ico { width: 13px; height: 13px; }
+
+/* Adaptation responsive de TOUS les boutons selon la taille d'écran */
+.composeur-carte.composeur-pill .btn-modele {
+  min-width: 0;
+  max-width: min(210px, 38vw);
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+@media (max-width: 680px) {
+  .composeur-carte.composeur-pill {
+    gap: 5px;
+    padding: 5px 6px;
+  }
+  .composeur-pill .pill-attacher,
+  .composeur-pill .pill-envoyer {
+    width: 32px;
+    height: 32px;
+  }
+  .composeur-carte.composeur-pill .btn-modele {
+    max-width: 120px;
+    padding: 4px 7px;
+    font-size: 0.76rem;
+  }
+  .meta-pill-btn,
+  .meta-ctx-pill {
+    font-size: 0.72rem;
+    padding: 3px 7px;
+  }
+}
+@media (max-width: 440px) {
+  .composeur-carte.composeur-pill .btn-modele { max-width: 86px; }
+}
+
 /* Suppression définitive de l'ancien HUD interpréteur et du bandeau #navigateur-info */
 #interpreteur,
 #navigateur-info {

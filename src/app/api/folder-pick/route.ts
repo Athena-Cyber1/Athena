@@ -9,10 +9,16 @@ const AGENT = "http://127.0.0.1:3020";
 export async function POST(req: Request) {
   const refus = garderOrigine(req);
   if (!refus.ok) return reponseRefus(refus.raison ?? "origine non autorisée");
+  let bodyTxt = "{}";
+  try {
+    const t = await req.text();
+    if (t && t.length <= 8192) bodyTxt = t;
+  } catch { /* corps vide */ }
   try {
     const r = await fetch(`${AGENT}/pick-folder`, {
       method: "POST",
       headers: entetesAgent(req),
+      body: bodyTxt,
       signal: AbortSignal.timeout(125_000),
       cache: "no-store",
     });

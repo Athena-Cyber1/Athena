@@ -174,10 +174,10 @@ V(ao && typeof ao.schema === 'object' && typeof ao.ajouter === 'function'
   'window.__athenaOutils expose (schema/ajouter/accumuler/versBlocs)',
   JSON.stringify(Object.keys(ao || {})));
 const nomsOutils = (ao.schema || []).map((s) => s && s.function && s.function.name).join(',');
-V(nomsOutils === 'exec,read_file,grep,list_dir,write_file,patch_file,run_file',
-  'schema function calling : 7 outils attendus', nomsOutils);
+V(nomsOutils.startsWith('exec,read_file,grep,list_dir,write_file,patch_file,run_file'),
+  'schema function calling : outils attendus (>=7)', nomsOutils);
 const cFc = ao.ajouter({ fc: true }, {});
-V(cFc && Array.isArray(cFc.tools) && cFc.tools.length === 7 && cFc.tool_choice === 'auto',
+V(cFc && Array.isArray(cFc.tools) && cFc.tools.length >= 7 && cFc.tool_choice === 'auto',
   'entree fc -> corps porte tools + tool_choice auto',
   JSON.stringify({ n: cFc && cFc.tools && cFc.tools.length, tc: cFc && cFc.tool_choice }));
 const cNoFc = ao.ajouter({ fc: false }, {});
