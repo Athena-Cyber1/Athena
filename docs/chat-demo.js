@@ -141,6 +141,8 @@ const SVG_ICOS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />',
   key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" /><path d="m21 2-9.6 9.6" /><circle cx="7.5" cy="15.5" r="5.5" />',
   keyboard: '<path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" />',
+  clock: '<circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />',
+  checkCircle: '<circle cx="12" cy="12" r="9" /><path d="m9 12 2 2 4-4" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -8671,73 +8673,15 @@ function construireFileTree(fichiers, onSelect) {
   return tree;
 }
 
-let rsideOngletActif = 'fichiers';
-function ouvrirSidebarDroite(onglet) {
-  const rside = document.getElementById('sidebar-droite');
-  const btnToggle = document.getElementById('btn-sidebar-droite');
-  const vueFichiers = document.getElementById('panneau-fichiers');
-  const vueNav = document.getElementById('hud-navigateur');
-  const tabFichiers = document.getElementById('liste-fichiers');
-  const tabNav = document.getElementById('btn-navigateur');
-  if (!rside) return;
-  const cible = onglet || rsideOngletActif || 'fichiers';
-  rsideOngletActif = cible;
-  fermerHud();
-  fermerInterpreteur();
-  const largeur = typeof largeurHudEnregistree === 'function' ? largeurHudEnregistree() : null;
-  if (largeur && typeof appliquerLargeurHud === 'function') appliquerLargeurHud(largeur);
-  if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
-  rside.hidden = false;
-  if (btnToggle) btnToggle.setAttribute('aria-expanded', 'true');
-  const estNav = cible === 'navigateur';
-  if (vueFichiers) vueFichiers.hidden = estNav;
-  if (vueNav) vueNav.hidden = !estNav;
-  if (tabFichiers) {
-    tabFichiers.classList.toggle('actif', !estNav);
-    tabFichiers.setAttribute('aria-selected', String(!estNav));
-    tabFichiers.setAttribute('aria-expanded', String(!estNav));
-  }
-  if (tabNav) {
-    tabNav.classList.toggle('actif', estNav);
-    tabNav.setAttribute('aria-selected', String(estNav));
-    tabNav.setAttribute('aria-expanded', String(estNav));
-  }
-  if (!estNav) {
-    hudNavArreterRafraichissement();
-    rendrePanneauFichiers();
-  } else {
-    ouvrirHudNavigateur(true);
-  }
-  if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
-}
-function fermerSidebarDroite() {
-  const rside = document.getElementById('sidebar-droite');
-  const btnToggle = document.getElementById('btn-sidebar-droite');
-  const tabFichiers = document.getElementById('liste-fichiers');
-  const tabNav = document.getElementById('btn-navigateur');
-  hudNavArreterRafraichissement();
-  if (hnavRoueTimer) { clearTimeout(hnavRoueTimer); hnavRoueTimer = null; }
-  if (hnavTamponTimer) { clearTimeout(hnavTamponTimer); hnavTamponTimer = null; }
-  if (typeof hnavCaptureVider === 'function') hnavCaptureVider();
-  if (rside) rside.hidden = true;
-  if (btnToggle) btnToggle.setAttribute('aria-expanded', 'false');
-  if (tabFichiers) tabFichiers.setAttribute('aria-expanded', 'false');
-  if (tabNav) tabNav.setAttribute('aria-expanded', 'false');
-  const interp = document.getElementById('interpreteur');
-  if (pageDemoEl && (!interp || interp.hidden)) pageDemoEl.classList.remove('hud-ouvert');
-  if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
-}
-function rafraichirArbreFichiersSiOuvert() {
-  try {
-    const rside = document.getElementById('sidebar-droite');
-    if (rside && !rside.hidden && panneauFichiersEl && !panneauFichiersEl.hidden) rendrePanneauFichiers();
-  } catch (_) {}
-}
-function rendrePanneauFichiers() {
-  if (!panneauFichiersEl) return;
-  panneauFichiersEl.textContent = '';
+let rsideOngletActif = 'menu';
+const rsideOngletsOuverts = [];   // [{ id, type: 'code'|'terminal'|'navigateur', label, icon, file }]
+let rsideFichierActif = null;
+let rsideFichiersLimite = 8;
+let rsideTachesTout = false;
+const rsideTermHistorique = [];
+
+function tousLesFichiersEspace() {
   const fichiers = fichiersDeLaConversation().slice();
-  /* Fusionne aussi les fichiers présents dans le VFS de session sans doublon */
   if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
     const deja = new Set(fichiers.map((f) => String(f.chemin || f.nom || '').replace(/\\/g, '/')));
     for (const [chemin, contenu] of Object.entries(window.AthenaSandbox.vfs.all())) {
@@ -8745,41 +8689,373 @@ function rendrePanneauFichiers() {
       fichiers.push({ chemin, nom: nomBaseFichier(chemin), contenu });
     }
   }
-  const tete = document.createElement('div');
-  tete.className = 'panneau-fichiers-tete';
-  const titre = document.createElement('span');
-  titre.textContent = 'Fichiers';
-  const nb = document.createElement('span');
-  nb.textContent = fichiers.length ? String(fichiers.length) : '';
-  tete.append(titre, nb);
-  panneauFichiersEl.appendChild(tete);
-  if (!fichiers.length) {
-    const vide = document.createElement('p');
-    vide.className = 'panneau-fichiers-vide';
-    vide.textContent = 'Aucun fichier pour l’instant.';
-    panneauFichiersEl.appendChild(vide);
+  return fichiers;
+}
+
+function rsideAssurerOnglet(tab) {
+  const deja = rsideOngletsOuverts.find((t) => t.id === tab.id);
+  if (deja) { Object.assign(deja, tab); return deja; }
+  rsideOngletsOuverts.push(tab);
+  return tab;
+}
+
+function rsideRendreBarreOnglets() {
+  const box = document.getElementById('rside-open-tabs');
+  const plusBtn = document.getElementById('rside-btn-menu');
+  if (plusBtn) plusBtn.classList.toggle('actif', rsideOngletActif === 'menu' || rsideOngletActif === 'fichiers');
+  if (!box) return;
+  box.replaceChildren();
+  rsideOngletsOuverts.forEach((tab) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'rside-tab-pill' + (rsideOngletActif === tab.id ? ' actif' : '');
+    btn.title = tab.label;
+    const lbl = document.createElement('span');
+    lbl.className = 'rside-tab-pill-lbl';
+    lbl.textContent = tab.label;
+    const close = document.createElement('span');
+    close.className = 'rside-tab-pill-x';
+    close.title = 'Fermer l’onglet';
+    close.appendChild(icoSvg('x'));
+    close.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const idx = rsideOngletsOuverts.findIndex((t) => t.id === tab.id);
+      if (idx >= 0) rsideOngletsOuverts.splice(idx, 1);
+      if (rsideOngletActif === tab.id) {
+        const next = rsideOngletsOuverts[rsideOngletsOuverts.length - 1];
+        ouvrirSidebarDroite(next ? next.id : 'menu');
+      } else {
+        rsideRendreBarreOnglets();
+      }
+    });
+    btn.append(icoSvg(tab.icon || 'file'), lbl, close);
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (tab.type === 'code' && tab.file) ouvrirCodeDansSidebar(tab.file);
+      else ouvrirSidebarDroite(tab.id);
+    });
+    box.appendChild(btn);
+  });
+}
+
+function rsideRendreMainMenu(filtre) {
+  const q = String(filtre || '').trim().toLowerCase();
+  const agList = document.getElementById('rside-agents-list');
+  const agCnt = document.getElementById('rside-agents-count');
+  const tkList = document.getElementById('rside-tasks-list');
+  const tkCnt = document.getElementById('rside-tasks-count');
+  const convo = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
+
+  /* Sous-agents / étapes de raisonnement actives ou récentes */
+  const agents = [];
+  if (convo && Array.isArray(convo.messages)) {
+    convo.messages.forEach((m, idx) => {
+      if (m && m.role === 'assistant' && Array.isArray(m.raisonnement) && m.raisonnement.length) {
+        const label = m.outil && m.outil.nom ? ('Agent · ' + m.outil.nom) : ('Analyse #' + (idx + 1));
+        agents.push({ label, idx });
+      }
+    });
+  }
+  const agentsFiltres = agents.filter((a) => !q || a.label.toLowerCase().includes(q));
+  if (agCnt) agCnt.textContent = String(agentsFiltres.length);
+  if (agList) {
+    agList.replaceChildren();
+    if (!agentsFiltres.length) {
+      const e = document.createElement('div');
+      e.className = 'rside-muted-empty';
+      e.textContent = 'Aucun sous-agent actif';
+      agList.appendChild(e);
+    } else {
+      agentsFiltres.slice(-4).reverse().forEach((a) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rside-flat-item';
+        const sp = document.createElement('span');
+        sp.textContent = a.label;
+        b.append(icoSvg('checkCircle'), sp);
+        b.addEventListener('click', () => {
+          const rows = msgsEl ? msgsEl.querySelectorAll('.row.bot') : [];
+          const target = rows[rows.length - 1];
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        agList.appendChild(b);
+      });
+    }
+  }
+
+  /* Tâches en arrière-plan (commandes / exécutions de la session) */
+  const taches = [];
+  if (convo && Array.isArray(convo.messages)) {
+    convo.messages.forEach((m) => {
+      if (m && Array.isArray(m.traces)) {
+        m.traces.forEach((tr) => {
+          if (tr && tr.commande) taches.push({ label: String(tr.commande).split(/\r?\n/)[0].slice(0, 72), trace: tr });
+        });
+      }
+    });
+  }
+  rsideTermHistorique.forEach((h) => taches.push({ label: h.cmd, trace: h }));
+  const tachesFiltrees = taches.filter((t) => !q || t.label.toLowerCase().includes(q)).reverse();
+  if (tkCnt) tkCnt.textContent = String(tachesFiltrees.length);
+  if (tkList) {
+    tkList.replaceChildren();
+    if (!tachesFiltrees.length) {
+      const e = document.createElement('div');
+      e.className = 'rside-muted-empty';
+      e.textContent = 'Aucune tâche en cours';
+      tkList.appendChild(e);
+    } else {
+      const visibles = rsideTachesTout ? tachesFiltrees : tachesFiltrees.slice(0, 4);
+      visibles.forEach((tk) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rside-flat-item';
+        const sp = document.createElement('span');
+        sp.textContent = tk.label;
+        b.append(icoSvg('terminal'), sp);
+        b.addEventListener('click', () => ouvrirSidebarDroite('terminal'));
+        tkList.appendChild(b);
+      });
+      if (tachesFiltrees.length > 4) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'rside-more-link';
+        more.textContent = rsideTachesTout ? 'Réduire' : 'Tout afficher';
+        more.addEventListener('click', () => { rsideTachesTout = !rsideTachesTout; rsideRendreMainMenu(q); });
+        tkList.appendChild(more);
+      }
+    }
+  }
+}
+
+function rsideRendreTerminal() {
+  const out = document.getElementById('rside-term-out');
+  if (!out) return;
+  out.replaceChildren();
+  const entries = [];
+  const convo = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
+  if (convo && Array.isArray(convo.messages)) {
+    convo.messages.forEach((m) => {
+      if (m && Array.isArray(m.traces)) {
+        m.traces.forEach((tr) => {
+          if (tr && tr.commande) entries.push({ cmd: tr.commande, out: [tr.stdout, tr.stderr].filter(Boolean).join('\n') || '(sortie vide)' });
+        });
+      }
+    });
+  }
+  rsideTermHistorique.forEach((h) => entries.push(h));
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'rside-muted-empty';
+    empty.textContent = 'Saisis une commande ci-dessous pour l’exécuter.';
+    out.appendChild(empty);
     return;
   }
-  panneauFichiersEl.appendChild(construireFileTree(fichiers, (f) => {
-    ouvrirDepuisListeFichiers(f);
-  }));
+  entries.slice(-30).forEach((e) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'rside-term-entry';
+    const cmd = document.createElement('div');
+    cmd.className = 'rside-term-cmd';
+    cmd.textContent = '$ ' + e.cmd;
+    const body = document.createElement('div');
+    body.textContent = e.out || '';
+    wrap.append(cmd, body);
+    out.appendChild(wrap);
+  });
+  out.scrollTop = out.scrollHeight;
 }
-function ouvrirDepuisListeFichiers(f) {
-  if (f.contenu != null && /\.(html?|xhtml|svg)$/i.test(f.nom)) {
-    if (typeof ouvrirHtmlDansNavigateur === 'function') {
-      ouvrirHtmlDansNavigateur(f.nom, f.contenu);
+
+function ouvrirCodeDansSidebar(f) {
+  if (!f) return;
+  rsideFichierActif = f;
+  const tabId = 'code:' + String(f.chemin || f.nom || 'fichier');
+  rsideAssurerOnglet({ id: tabId, type: 'code', label: f.nom || nomBaseFichier(f.chemin || 'fichier'), icon: 'fileCode', file: f });
+  ouvrirSidebarDroite(tabId);
+  const crumb = document.getElementById('rside-code-crumb');
+  const body = document.getElementById('rside-code-body');
+  const prevBtn = document.getElementById('rside-code-preview');
+  const copyBtn = document.getElementById('rside-code-copy');
+  const chemin = String(f.chemin || f.nom || 'fichier').replace(/\\/g, '/');
+  if (crumb) crumb.textContent = chemin.split('/').join('  ›  ');
+  const contenu = String(f.contenu != null ? f.contenu : '');
+  const ext = (chemin.split('.').pop() || '').toLowerCase();
+  if (prevBtn) {
+    const estHtml = /^(html?|xhtml|svg)$/i.test(ext);
+    prevBtn.hidden = !estHtml;
+    prevBtn.onclick = estHtml ? () => ouvrirHtmlDansNavigateur(f.nom || chemin, contenu) : null;
+  }
+  if (copyBtn) copyBtn.onclick = () => copierTexte(contenu, copyBtn);
+  if (body) {
+    body.replaceChildren();
+    const grid = document.createElement('div');
+    grid.className = 'rside-code-grid';
+    const lignes = contenu.replace(/\r\n?/g, '\n').split('\n');
+    const nums = document.createElement('div');
+    nums.className = 'rside-code-nums';
+    nums.textContent = lignes.map((_, i) => String(i + 1)).join('\n');
+    const pre = document.createElement('pre');
+    pre.className = 'rside-code-pre';
+    const codeEl = document.createElement('code');
+    const colore = typeof colorerCodeBloc === 'function' ? colorerCodeBloc(ext, contenu) : null;
+    if (colore) {
+      codeEl.className = 'hljs language-' + ext;
+      codeEl.innerHTML = colore;
+    } else {
+      codeEl.textContent = contenu || '(fichier vide)';
+    }
+    pre.appendChild(codeEl);
+    grid.append(nums, pre);
+    body.appendChild(grid);
+  }
+}
+
+function ouvrirSidebarDroite(onglet) {
+  const rside = document.getElementById('sidebar-droite');
+  const btnToggle = document.getElementById('btn-sidebar-droite');
+  const vueMenu = document.getElementById('rside-menu');
+  const vueFichiers = document.getElementById('panneau-fichiers');
+  const vueCode = document.getElementById('rside-code');
+  const vueTerm = document.getElementById('rside-terminal');
+  const vueNav = document.getElementById('hud-navigateur');
+  if (!rside) return;
+  const cible = onglet || 'menu';
+  rsideOngletActif = cible;
+  if (cible === 'terminal') rsideAssurerOnglet({ id: 'terminal', type: 'terminal', label: 'Terminal', icon: 'terminal' });
+  if (cible === 'navigateur') rsideAssurerOnglet({ id: 'navigateur', type: 'navigateur', label: 'Navigateur', icon: 'globe' });
+  fermerHud();
+  fermerInterpreteur();
+  const largeur = typeof largeurHudEnregistree === 'function' ? largeurHudEnregistree() : null;
+  if (largeur && typeof appliquerLargeurHud === 'function') appliquerLargeurHud(largeur);
+  if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
+  rside.hidden = false;
+  if (btnToggle) btnToggle.setAttribute('aria-expanded', 'true');
+
+  if (vueMenu) vueMenu.hidden = cible !== 'menu';
+  if (vueFichiers) vueFichiers.hidden = cible !== 'fichiers';
+  if (vueCode) vueCode.hidden = !String(cible).startsWith('code:');
+  if (vueTerm) vueTerm.hidden = cible !== 'terminal';
+  if (vueNav) vueNav.hidden = cible !== 'navigateur';
+
+  if (cible !== 'navigateur') hudNavArreterRafraichissement();
+  if (cible === 'menu') {
+    const sIn = document.getElementById('rside-search');
+    rsideRendreMainMenu(sIn ? sIn.value : '');
+    if (sIn) setTimeout(() => { try { sIn.focus(); } catch (_) {} }, 20);
+  } else if (cible === 'fichiers') {
+    rendrePanneauFichiers();
+  } else if (cible === 'terminal') {
+    rsideRendreTerminal();
+  } else if (cible === 'navigateur') {
+    ouvrirHudNavigateur(true);
+  }
+  rsideRendreBarreOnglets();
+  if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
+}
+
+function fermerSidebarDroite() {
+  const rside = document.getElementById('sidebar-droite');
+  const btnToggle = document.getElementById('btn-sidebar-droite');
+  hudNavArreterRafraichissement();
+  if (hnavRoueTimer) { clearTimeout(hnavRoueTimer); hnavRoueTimer = null; }
+  if (hnavTamponTimer) { clearTimeout(hnavTamponTimer); hnavTamponTimer = null; }
+  if (typeof hnavCaptureVider === 'function') hnavCaptureVider();
+  if (rside) rside.hidden = true;
+  if (btnToggle) btnToggle.setAttribute('aria-expanded', 'false');
+  const interp = document.getElementById('interpreteur');
+  if (pageDemoEl && (!interp || interp.hidden)) pageDemoEl.classList.remove('hud-ouvert');
+  if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
+}
+
+function rafraichirArbreFichiersSiOuvert() {
+  try {
+    const rside = document.getElementById('sidebar-droite');
+    if (!rside || rside.hidden) return;
+    if (panneauFichiersEl && !panneauFichiersEl.hidden) rendrePanneauFichiers();
+    const vueMenu = document.getElementById('rside-menu');
+    if (vueMenu && !vueMenu.hidden) rsideRendreMainMenu();
+  } catch (_) {}
+}
+
+function rendrePanneauFichiers(filtreInit) {
+  if (!panneauFichiersEl) return;
+  panneauFichiersEl.replaceChildren();
+  const tous = tousLesFichiersEspace();
+  const box = document.createElement('div');
+  box.className = 'rside-fexp';
+
+  const bar = document.createElement('div');
+  bar.className = 'rside-fexp-bar';
+  const pill = document.createElement('span');
+  pill.className = 'rside-fexp-pill';
+  pill.textContent = 'Fichiers';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'rside-fexp-search';
+  search.placeholder = 'Rechercher des fichiers dans le projet…';
+  search.value = String(filtreInit || '');
+  bar.append(pill, search);
+
+  const body = document.createElement('div');
+  body.className = 'rside-fexp-body';
+  const rendreListe = (q) => {
+    body.replaceChildren();
+    const needle = String(q || '').trim().toLowerCase();
+    const filtres = tous.filter((f) => !needle || String(f.chemin || f.nom || '').toLowerCase().includes(needle));
+    const lbl = document.createElement('div');
+    lbl.className = 'rside-fexp-label';
+    lbl.textContent = needle ? ('Résultats (' + filtres.length + ')') : 'Fichiers récents';
+    body.appendChild(lbl);
+    if (!filtres.length) {
+      const vide = document.createElement('div');
+      vide.className = 'rside-muted-empty';
+      vide.textContent = 'Aucun fichier pour l’instant.';
+      body.appendChild(vide);
       return;
     }
-    ouvrirInterpreteur(f.nom, f.contenu);
+    const visibles = filtres.slice(0, rsideFichiersLimite);
+    visibles.forEach((f) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rside-flat-item';
+      const chemin = String(f.chemin || f.nom || '');
+      const ext = (chemin.split('.').pop() || '').toLowerCase();
+      const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(ext);
+      const sp = document.createElement('span');
+      sp.textContent = chemin;
+      b.title = chemin;
+      b.append(icoSvg(estCode ? 'fileCode' : 'file'), sp);
+      b.addEventListener('click', () => ouvrirDepuisListeFichiers(f));
+      body.appendChild(b);
+    });
+    if (filtres.length > visibles.length) {
+      const reste = filtres.length - visibles.length;
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'rside-fexp-more';
+      more.textContent = 'En afficher ' + reste + ' de plus…';
+      more.addEventListener('click', () => { rsideFichiersLimite += 12; rendreListe(search.value); });
+      body.appendChild(more);
+    }
+  };
+  search.addEventListener('input', () => rendreListe(search.value));
+  rendreListe(search.value);
+  box.append(bar, body);
+  panneauFichiersEl.appendChild(box);
+  setTimeout(() => { try { search.focus(); } catch (_) {} }, 20);
+}
+
+function ouvrirDepuisListeFichiers(f) {
+  if (f && f.contenu != null) {
+    ouvrirCodeDansSidebar(f);
     return;
   }
-  if (f.carte) {
+  if (f && f.carte) {
     f.carte.scrollIntoView({ block: 'center', behavior: 'smooth' });
     const tete = f.carte.querySelector('.file-ouvre');
     if (tete) tete.click();
     return;
   }
-  if (f.attache) f.attache.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (f && f.attache) f.attache.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 function basculerPanneauFichiers(force) {
   const rside = document.getElementById('sidebar-droite');
@@ -11539,7 +11815,69 @@ function ouvrirHudNavigateur(depuisSidebar) {
       e.stopPropagation();
       const rside = document.getElementById('sidebar-droite');
       if (rside && !rside.hidden) fermerSidebarDroite();
-      else ouvrirSidebarDroite(rsideOngletActif || 'fichiers');
+      else ouvrirSidebarDroite(rsideOngletActif || 'menu');
+    });
+  }
+  const btnMenuPlus = document.getElementById('rside-btn-menu');
+  if (btnMenuPlus) {
+    btnMenuPlus.addEventListener('click', (e) => { e.stopPropagation(); ouvrirSidebarDroite('menu'); });
+  }
+  const btnTerm = document.getElementById('rside-btn-terminal');
+  if (btnTerm) {
+    btnTerm.addEventListener('click', (e) => { e.stopPropagation(); ouvrirSidebarDroite('terminal'); });
+  }
+  const searchPill = document.getElementById('rside-search');
+  if (searchPill) {
+    searchPill.addEventListener('input', () => rsideRendreMainMenu(searchPill.value));
+    searchPill.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const val = searchPill.value.trim();
+      if (!val) return;
+      const ressembleUrl = /^(https?:|file:)/i.test(val) || (/^[^\s]+\.[a-z]{2,}(\/|$)/i.test(val) && !val.includes(' '));
+      if (ressembleUrl || /^localhost(:\d+)?/i.test(val)) {
+        ouvrirSidebarDroite('navigateur');
+        hnavOuvrirAdresse(val);
+        searchPill.value = '';
+        return;
+      }
+      const matchFile = tousLesFichiersEspace().find((f) => String(f.chemin || f.nom || '').toLowerCase().includes(val.toLowerCase()));
+      if (matchFile && matchFile.contenu != null) {
+        ouvrirCodeDansSidebar(matchFile);
+        searchPill.value = '';
+        return;
+      }
+      ouvrirSidebarDroite('fichiers');
+      rendrePanneauFichiers(val);
+    });
+  }
+  const termForm = document.getElementById('rside-term-form');
+  const termInput = document.getElementById('rside-term-input');
+  if (termForm && termInput) {
+    termForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cmd = termInput.value.trim();
+      if (!cmd) return;
+      termInput.value = '';
+      const rec = { cmd, out: 'Exécution…' };
+      rsideTermHistorique.push(rec);
+      rsideRendreTerminal();
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        const tok = typeof jetonAgentLocal === 'function' ? jetonAgentLocal() : '';
+        if (tok) headers['x-athena-token'] = tok;
+        const r = await fetch('/api/exec', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ commande: cmd, confirme: true }),
+          signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
+        });
+        const d = await r.json().catch(() => ({}));
+        rec.out = [d.stdout, d.stderr, d.erreur].filter(Boolean).join('\n') || '(sortie vide)';
+      } catch (err) {
+        rec.out = 'Agent local non connecté (127.0.0.1:3020).';
+      }
+      rsideRendreTerminal();
     });
   }
   if (btnSidebarFermer) {

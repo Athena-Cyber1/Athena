@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261225a" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261225a" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226a" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226a" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -254,57 +254,119 @@
         </form>
       </main>
 
-      <!-- Sidebar droite unifiée : Arbre de fichiers (MagicUI) + Navigateur hybride intégré -->
+      <!-- Sidebar droite Obsidian Minimal : Main Menu (+), Fichiers, Vue Code, Terminal, Navigateur -->
       <aside id="sidebar-droite" class="sidebar-droite" hidden role="region" aria-label="Espace de travail">
         <div id="navigateur-bord" class="navigateur-bord" role="separator" aria-orientation="vertical" title="Glisser pour redimensionner le panneau"></div>
         <div class="rside-tete">
-          <div class="rside-tabs" role="tablist" aria-label="Outils de l’espace de travail">
-            <button id="liste-fichiers" type="button" role="tab" class="rside-tab actif" aria-selected="true" aria-expanded="false" aria-controls="panneau-fichiers" title="Arbre de fichiers">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
-              <span>Fichiers</span>
-            </button>
-            <button id="btn-navigateur" type="button" role="tab" class="rside-tab btn-nav" aria-selected="false" aria-expanded="false" aria-controls="hud-navigateur" title="Navigateur intégré">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
-              <span class="hnav-lbl">Navigateur</span>
+          <div id="rside-tabs-bar" class="rside-tabs-bar" role="tablist" aria-label="Onglets ouverts">
+            <div id="rside-open-tabs" class="rside-open-tabs"></div>
+            <button id="rside-btn-menu" type="button" class="rside-plus-btn actif" aria-label="Menu principal" title="Menu principal (+)">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
             </button>
           </div>
-          <button id="sidebar-droite-fermer" type="button" class="btn-navigateur-fermer" title="Fermer le panneau (Échap)" aria-label="Fermer le panneau latéral">
+          <button id="sidebar-droite-fermer" type="button" class="rside-ico-btn" title="Fermer le panneau (Échap)" aria-label="Fermer le panneau latéral">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
           </button>
         </div>
 
-        <!-- Vue 1 : MagicUI File Tree -->
-        <div id="panneau-fichiers" class="rside-vue rside-fichiers" role="tabpanel" aria-label="Arbre de fichiers"></div>
+        <!-- Vue 1 : Main Menu (+) -->
+        <div id="rside-menu" class="rside-vue rside-menu" role="tabpanel" aria-label="Menu principal">
+          <div class="rside-menu-inner">
+            <div class="rside-search-pill">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+              <input id="rside-search" type="search" class="rside-search-input" autocomplete="off" spellcheck="false"
+                     placeholder="Rechercher ou saisir une URL" aria-label="Rechercher ou saisir une URL" />
+            </div>
 
-        <!-- Vue 2 : Navigateur (Firefox agent local / KasmVNC / aperçu HTML) -->
+            <div class="rside-flat-list" role="menu" aria-label="Actions rapides">
+              <button id="liste-fichiers" type="button" class="rside-flat-item" role="menuitem" aria-expanded="false" aria-controls="panneau-fichiers">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.7.7l3.6 3.6A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /></svg>
+                <span>Ouvrir un fichier</span>
+              </button>
+              <button id="rside-btn-terminal" type="button" class="rside-flat-item" role="menuitem" aria-controls="rside-terminal">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5" /><line x1="12" x2="20" y1="19" y2="19" /></svg>
+                <span>Terminal</span>
+              </button>
+              <button id="btn-navigateur" type="button" class="rside-flat-item btn-nav" role="menuitem" aria-expanded="false" aria-controls="hud-navigateur">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
+                <span class="hnav-lbl">Navigateur</span>
+              </button>
+            </div>
+
+            <section id="rside-sec-agents" class="rside-sec" aria-label="Sous-agents">
+              <div class="rside-sec-head">
+                <span>Sous-agents</span>
+                <span id="rside-agents-count" class="rside-count">0</span>
+              </div>
+              <div id="rside-agents-list" class="rside-flat-list"></div>
+            </section>
+
+            <section id="rside-sec-tasks" class="rside-sec" aria-label="Tâches en arrière-plan">
+              <div class="rside-sec-head">
+                <span>Tâches en arrière-plan</span>
+                <span id="rside-tasks-count" class="rside-count">0</span>
+              </div>
+              <div id="rside-tasks-list" class="rside-flat-list"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Vue 2 : Explorateur de fichiers -->
+        <div id="panneau-fichiers" class="rside-vue rside-fichiers" hidden role="tabpanel" aria-label="Explorateur de fichiers"></div>
+
+        <!-- Vue 3 : Vue Code d'un fichier -->
+        <div id="rside-code" class="rside-vue rside-code" hidden role="tabpanel" aria-label="Code du fichier">
+          <div class="rside-code-bar">
+            <span id="rside-code-crumb" class="rside-code-crumb"></span>
+            <div class="rside-code-acts">
+              <button id="rside-code-preview" type="button" class="rside-ico-btn" hidden title="Aperçu dans le navigateur" aria-label="Aperçu dans le navigateur">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
+              </button>
+              <button id="rside-code-copy" type="button" class="rside-ico-btn" title="Copier le code" aria-label="Copier le code">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></svg>
+              </button>
+            </div>
+          </div>
+          <div id="rside-code-body" class="rside-code-body"></div>
+        </div>
+
+        <!-- Vue 4 : Terminal -->
+        <div id="rside-terminal" class="rside-vue rside-terminal" hidden role="tabpanel" aria-label="Terminal">
+          <div id="rside-term-out" class="rside-term-out"></div>
+          <form id="rside-term-form" class="rside-term-form">
+            <span class="rside-term-prompt" aria-hidden="true">$</span>
+            <input id="rside-term-input" type="text" class="rside-term-input" autocomplete="off" spellcheck="false"
+                   placeholder="Exécuter une commande…" aria-label="Commande terminal" />
+          </form>
+        </div>
+
+        <!-- Vue 5 : Navigateur (barre unique ultra-épurée) -->
         <div id="hud-navigateur" class="rside-vue navigateur-hud" hidden role="tabpanel" aria-label="Navigateur">
           <div class="navigateur-tete">
             <div class="hnav-barre-outils">
               <div class="navigateur-actions">
-                <button id="navigateur-precedent" class="btn-navigateur-fermer hnav-outil" type="button" title="Page précédente" aria-label="Page précédente" disabled>
+                <button id="navigateur-precedent" class="rside-ico-btn hnav-outil" type="button" title="Page précédente" aria-label="Page précédente" disabled>
                   <svg class="ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></svg>
                 </button>
-                <button id="navigateur-suivant" class="btn-navigateur-fermer hnav-outil" type="button" title="Page suivante" aria-label="Page suivante" disabled>
+                <button id="navigateur-suivant" class="rside-ico-btn hnav-outil" type="button" title="Page suivante" aria-label="Page suivante" disabled>
                   <svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg>
                 </button>
-                <button id="navigateur-recharger" class="btn-navigateur-fermer hnav-outil" type="button" title="Recharger" aria-label="Recharger la page">
+                <button id="navigateur-recharger" class="rside-ico-btn hnav-outil" type="button" title="Recharger" aria-label="Recharger la page">
                   <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>
                 </button>
               </div>
               <div class="hnav-url-wrap">
                 <span class="hnav-url-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg></span>
                 <input id="navigateur-url" class="hnav-url" type="text" spellcheck="false" autocomplete="off"
-                       placeholder="URL ou localhost:6901" aria-label="Adresse de la page" />
+                       placeholder="Saisir une URL…" aria-label="Adresse de la page" />
                 <span id="navigateur-nom" class="navigateur-nom" hidden>Navigateur</span>
               </div>
               <div class="navigateur-actions">
-                <button id="navigateur-externe" class="btn-navigateur-fermer hnav-outil" type="button" title="Ouvrir dans un nouvel onglet" aria-label="Ouvrir dans un nouvel onglet" hidden>
+                <button id="navigateur-externe" class="rside-ico-btn hnav-outil" type="button" title="Ouvrir dans un nouvel onglet" aria-label="Ouvrir dans un nouvel onglet" hidden>
                   <svg class="ico" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
                 </button>
-                <button id="navigateur-session" class="btn-navigateur-fermer hnav-outil" type="button" title="Fermer la session" aria-label="Fermer la session du navigateur">
-                  <svg class="ico" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
-                </button>
-                <button id="navigateur-fermer" class="btn-navigateur-fermer" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+                <button id="navigateur-session" class="rside-ico-btn hnav-outil" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+                <button id="navigateur-fermer" class="rside-ico-btn" type="button" hidden aria-hidden="true" tabindex="-1"></button>
               </div>
             </div>
             <div id="navigateur-info" class="hnav-info" role="status" hidden></div>
@@ -337,14 +399,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261225a"></script>
-    <script src="./completion-engine.js?v=20261225a"></script>
-    <script src="./sandbox-tools.js?v=20261225a"></script>
-    <script src="./api-shim.js?v=20261225a"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261225a"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261225a"></script>
-    <script src="./chat-demo.js?v=20261225a"></script>
-    <script src="./ux-plus.js?v=20261225a"></script>
+    <script src="./keys.js?v=20261226a"></script>
+    <script src="./completion-engine.js?v=20261226a"></script>
+    <script src="./sandbox-tools.js?v=20261226a"></script>
+    <script src="./api-shim.js?v=20261226a"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226a"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226a"></script>
+    <script src="./chat-demo.js?v=20261226a"></script>
+    <script src="./ux-plus.js?v=20261226a"></script>
   </div>
 </body>
 </html>

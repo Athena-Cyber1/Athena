@@ -1,63 +1,73 @@
-# Charte UI — Athéna v3 (« Monochrome Zinc »)
+# Charte Graphique — Athéna (« Obsidian Minimal »)
 
-Design system unifié d'Athéna, inspiré de **shadcn/ui (AI Elements)** et **AffectUI**, conçu pour les interfaces agentiques de code et d'analyse longue durée.
-
----
-
-## 1. Principes fondateurs
-1. **Zéro orange, zéro couleur décorative** : interface strictement monochrome (gamme Zinc / Neutral). La couleur est réservée exclusivement aux **données** (waffle grid de contexte, diff `+N`/`-M`, coloration syntaxique) et aux **statuts sémantiques** (succès, alerte, erreur).
-2. **Zéro emoji, 100 % Lucide** : toutes les icônes proviennent exclusivement de [lucide.dev/icons](https://lucide.dev/icons) (`viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`, `stroke-width="1.75"`, `stroke-linecap="round"`, `stroke-linejoin="round"`). Tailles standardisées : `13px` (badges), `14px` (outils/actions), `15–16px` (navigation).
-3. **Densité calme & lisibilité** : aucune info superflue, aucune boîte imbriquée inutile, aucun texte d'aide redondant. Les traces d'outils restent sur **1 ligne** au repos et se déplient au clic.
-4. **Feedback temps réel déterministe** : chaque phase du modèle (réflexion, lecture, écriture, patch, exécution shell/sandbox) a son état exact (`running` / `done` / `error`) qui se fige dès la fin de sa phase.
+Une charte volontairement courte, calme et lisible, pensée pour laisser l'espace respirer et mettre le contenu (conversation, code, fichiers, navigation) au premier plan.
 
 ---
 
-## 2. Palette & Tokens CSS
+## 1. Principes essentiels
 
-| Rôle | Sombre (défaut) | Clair | Usage |
-| :--- | :--- | :--- | :--- |
-| `--fond` | `#09090b` | `#ffffff` | Fond principal (canvas) |
-| `--sidebar` | `#0f0f12` | `#fafafa` | Barre latérale |
-| `--carte` | `#141417` | `#ffffff` | Cartes, popovers, panels |
-| `--carte-doux` | `#1c1c21` | `#f4f4f5` | Survol subtil, pills neutres |
-| `--carte-survol` | `#27272a` | `#e4e4e7` | Survol actif |
-| `--bord` | `rgba(255,255,255,0.08)` | `#e4e4e7` | Hairline par défaut |
-| `--bord-fort` | `rgba(255,255,255,0.15)` | `#d4d4d8` | Bordures d'inputs et cartes focus |
-| `--texte` | `#fafafa` | `#09090b` | Texte principal |
-| `--texte-doux` | `#a1a1aa` | `#52525b` | Texte secondaire |
-| `--texte-muet` | `#71717a` | `#71717a` | Labels discrets, métadonnées |
-| `--primaire` | `#fafafa` | `#18181b` | Action primaire (bouton Envoyer, actif) |
-| `--sur-primaire` | `#09090b` | `#fafafa` | Texte/icône sur action primaire |
-| `--marque` | `#e4e4e7` | `#18181b` | Accent neutre (focus, actif, spinner) |
-
-### Couleurs de données & statuts (usage strict)
-- **Succès / Ajouts diff** : `#4ade80` (sombre) / `#16a34a` (clair)
-- **Alerte / Saturation 75–89 %** : `#facc15` sur fond `rgba(250,204,21,0.14)`
-- **Erreur / Suppressions diff / ≥ 90 %** : `#f87171` (sombre) / `#dc2626` (clair)
-- **Catégories Context Window (waffle grid)** :
-  - Prompt système : `#38bdf8`
-  - Outils : `#3b82f6`
-  - Fichiers : `#3b5998`
-  - Conversation : `#c084fc`
-  - Mémoire : `#4ade80`
-  - Libre : `#27272a` (sombre) / `#e4e4e7` (clair)
+1. **Un espace qui respire** : grandes zones sombres unies, marges généreuses, aucun empilement de cartes ou de bordures inutiles.
+2. **Zéro rouge, zéro vert, zéro orange dans l’interface** : toute la structure repose sur des gris neutres profonds. Un seul accent bleu sobre (`#3b82f6`) est utilisé uniquement pour le focus clavier d’un champ actif.
+3. **Zéro bouton ou info inutile** : pas de badges de statut bavards, pas de pieds de page décoratifs, pas de doublons d’actions. Si un élément n’est pas directement utile, on le retire.
+4. **100 % icônes Lucide, 0 emoji** : traits fins (`1.6px` à `1.75px`), taille `14–16px`, toujours en gris doux (`#8e8e93`), passant au blanc doux (`#f4f4f5`) au survol.
+5. **Listes plates plutôt que boîtes** : les menus, fichiers, sous-agents et tâches sont des lignes simples sur le fond, avec un léger survol (`#18181b`) et un séparateur par l’espace (`20–24px`) plutôt que par des traits.
 
 ---
 
-## 3. Typographie, Rayons & Espacements
-- **UI** : `"Inter", system-ui, -apple-system, sans-serif` (`-webkit-font-smoothing: antialiased`)
-- **Code / Terminal / Métriques** : `ui-monospace, "SF Mono", Menlo, Consolas, monospace` + `font-variant-numeric: tabular-nums` sur tous les compteurs et durées.
-- **Rayons** : `--rayon-s: 8px` (boutons, pills, inputs), `--rayon: 12px` (cartes, code blocks, terminaux, context panel), `--rayon-l: 20px` (composeur).
-- **Transitions** : `cubic-bezier(0.22, 1, 0.36, 1)` (`140ms–260ms`), respect strict de `prefers-reduced-motion`.
+## 2. Palette (Mode Sombre — défaut)
+
+| Token | Valeur | Rôle |
+| :--- | :--- | :--- |
+| `--fond` | `#0a0a0b` | Fond principal (chat, code, main menu, navigateur) |
+| `--sidebar` | `#0e0e10` | Barre latérale gauche & en-têtes |
+| `--barre-onglets` | `#121214` | Barre d’onglets supérieure (`42px`) |
+| `--surface-pilule` | `#1c1c20` | Onglet actif, champ de recherche, compteur discret |
+| `--survol` | `#18181b` | Survol d’une ligne de liste ou d’un bouton icône |
+| `--bord` | `rgba(255, 255, 255, 0.07)` | Séparation hairline très discrète |
+| `--bord-fort` | `rgba(255, 255, 255, 0.13)` | Contour d’input ou de pop-over |
+| `--focus` | `#3b82f6` | Anneau de focus sur champ de recherche / URL actif |
+| `--texte` | `#f4f4f5` | Texte principal (titres, items actifs) |
+| `--texte-doux` | `#a1a1aa` | Texte secondaire, éléments de liste |
+| `--texte-muet` | `#71717a` | Labels de section, numéros de lignes, placeholders |
+
+*Note : la coloration syntaxique du code conserve ses couleurs dédiées pour la lisibilité du code source, sans jamais déborder sur l’interface.*
 
 ---
 
-## 4. Composants standards
+## 3. Typographie & Rythme
 
-1. **Context Panel (`#hud-contexte`)** : header `Fenêtre de contexte` + pill modèle active, grosse métrique `X sur Y tokens` + badge `%`, grille waffle `6 × 36` (216 micro-tuiles proportionnelles), et 5 lignes de répartition (Prompt système, Outils, Fichiers, Conversation avec action `Compacter`, Mémoire).
-2. **Thinking Loader (`.ui-tl`)** *(AffectUI)* : spinner 8 rayons + libellé shimmer qui glisse entre phases (`Réflexion`, `Écrit…`, `Lit…`) et bascule en coche Lucide + durée figée (`Réfléchi pendant X s`) dès que le modèle cesse de réfléchir.
-3. **Reasoning (`.sh-reasoning`)** *(shadcn AI Elements)* : trigger minimaliste sur 1 ligne (`Thinking Loader` + chevron), auto-replié dès le premier jeton de réponse, contenu de pensée dans un filet vertical discret (`border-left: 2px solid var(--bord)`).
-4. **Terminal (`.sh-terminal`)** *(shadcn AI Elements)* : trace 1-ligne `[icône terminal]` + commande monospace + badge code retour (`0` / `code N`) + chevron ; au clic, déplie une fenêtre terminal sombre (`#09090b`) avec header copier/relancer et sortie `stdout`/`stderr`.
-5. **Attachment (`.sh-attachment`)** *(shadcn)* : carte/pill compacte pour les pièces jointes (composeur & fil) avec vignette image ou icône Lucide typée par extension, nom tronqué, taille en gris doux et bouton supprimer `x`.
-6. **Code Block (`.ui-code`)** *(shadcn + AffectUI)* : tray neutre + carte interne sombre `#0d0d0d` (clair `#f6f6f6`), en-tête nom/langage + bouton copier blur-morph `copy` → `check`, gouttière de numéros de lignes sticky à gauche (`tabular-nums`, non sélectionnable), coloration WCAG AA 141/141.
-7. **Progress Tracker (`.ui-progress`) & Button (`.ui-button`)** *(AffectUI)* : suivi live des actions fichiers/lecture/exécution avec barre animée et coches Lucide, et boutons `primary` / `secondary` / `ghost` / `destructive`.
+- **Interface** : `Inter`, system-ui, sans-serif
+  - Titre de section : `12px`, `Medium (500)`, `--texte-muet`
+  - Item de liste / action : `13.5px`, `Regular (400)`, `--texte` / `--texte-doux`
+  - Onglet / fil d’Ariane : `12.5px`, `Medium (500)`
+- **Code & Terminal** : `JetBrains Mono` / `SF Mono` / `Consolas`, `13px`, interligne `1.6`, `tabular-nums`.
+- **Rayons** :
+  - `999px` (pill) : barre de recherche principale, onglet actif, petits compteurs (`2`, `12`).
+  - `8px` : lignes au survol, boutons icônes, menus.
+  - `12px` : panneaux flottants, cartes de code.
+- **Espacements** :
+  - Hauteur barre d’onglets : `42px`
+  - Hauteur ligne de liste : `36px` (`padding: 0 10px`, `gap: 10px` icône ↔ texte)
+  - Écart entre sections dans le Main Menu : `24px`
+
+---
+
+## 4. Anatomie de la Sidebar Droite (4 vues)
+
+1. **Barre d’onglets haute (`42px`)**
+   - Onglets ouverts en pilules discrètes (`main.js`, `Terminal`, `Navigateur`) + bouton rond `+` pour ouvrir le **Main Menu**.
+   - À droite : bouton fermer la sidebar (rien de superflu).
+2. **Main Menu (`+`)**
+   - Barre de recherche pill en haut : `Rechercher ou saisir une URL` (contour focus bleu discret).
+   - Actions principales en liste plate : `Ouvrir un fichier`, `Terminal`, `Navigateur`.
+   - Section **`Sous-agents`** + compteur gris discret : liste plate des agents lancés.
+   - Section **`Tâches en arrière-plan`** + compteur gris discret : liste plate des commandes/tâches récentes + `Tout afficher`.
+3. **Explorateur de fichiers**
+   - En-tête sur 1 ligne : badge `Fichiers` + champ `Rechercher des fichiers…`.
+   - Label `Fichiers récents` + liste plate aérée (icône fichier + nom), clic = ouvre le fichier dans un onglet Code.
+4. **Vue Code d’un fichier**
+   - Fil d’Ariane sobre (`Athena › docs › chat-demo.js`) + bouton `Copier` discret à droite.
+   - Code source plein espace sur `#0a0a0b` avec numéros de lignes gris discrets à gauche.
+5. **Navigateur**
+   - Barre unique ultra-fine : `←` `→` `⟳`, champ URL pill pleine largeur, icône `Ouvrir dans un onglet`.
+   - Contenu plein espace dessous, zéro bannière ni badge superflu.
