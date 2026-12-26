@@ -28,25 +28,27 @@ const envCommun = {
 };
 
 const services = [
-  {
-    nom: 'bridge',
-    couleur: '\x1b[36m',
-    cmd: isWin ? 'bun.exe' : 'bun',
-    args: ['run', 'index.ts'],
-    cwd: path.join(ROOT, 'mini-services', 'llm-bridge'),
-  },
-  {
-    nom: 'chat',
-    couleur: '\x1b[35m',
-    cmd: isWin ? 'python.exe' : 'python3',
-    args: ['-m', 'uvicorn', 'serveur:app', '--host', '127.0.0.1', '--port', '3010'],
-    cwd: path.join(ROOT, 'mini-services', 'llm-chat'),
-  },
+  ...(args.has('--full') ? [
+    {
+      nom: 'bridge',
+      couleur: '\x1b[36m',
+      cmd: isWin ? 'bun.exe' : 'bun',
+      args: ['run', 'index.ts'],
+      cwd: path.join(ROOT, 'mini-services', 'llm-bridge'),
+    },
+    {
+      nom: 'chat',
+      couleur: '\x1b[35m',
+      cmd: isWin ? 'python.exe' : 'python3',
+      args: ['-m', 'uvicorn', 'serveur:app', '--host', '127.0.0.1', '--port', '3010'],
+      cwd: path.join(ROOT, 'mini-services', 'llm-chat'),
+    },
+  ] : []),
   ...(args.has('--no-agent') ? [] : [{
     nom: 'agent',
     couleur: '\x1b[33m',
     cmd: process.execPath,
-    args: [path.join(ROOT, 'mini-services', 'local-agent', 'index.js')],
+    args: [path.join(ROOT, 'mini-services', 'local-agent', 'index.js'), '--auto'],
     cwd: ROOT,
   }]),
   {

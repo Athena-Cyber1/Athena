@@ -45,11 +45,12 @@ async function sonder(url: string, headers: Record<string, string>): Promise<Son
       ...(details ? { details } : {}),
     };
   } catch (e: unknown) {
+    const code = e instanceof Error && e.name === "TimeoutError" ? "timeout" : "inactif";
     return {
       ok: false,
       statut: null,
       latence_ms: Math.round(performance.now() - t0),
-      erreur: e instanceof Error ? e.name : "unreachable",
+      erreur: code,
     };
   }
 }
@@ -66,8 +67,10 @@ export async function GET(req: Request) {
     sonder(`${AGENT}/sante`, entetesAgent(req)),
   ]);
 
-  const ok = chat.ok && bridge.ok;
-  const degraded = !chat.ok || !bridge.ok || !agent.ok;
+  /* En mode moderne (Next.js + local-agent + providers cloud), l'agent local
+     est le service principal ; les sidecars :3010/:3015 sont optionnels. */
+  const ok = agent.ok;
+  const degraded = !agent.ok;
 
   return Response.json(
     {
@@ -76,30 +79,31 @@ export async function GET(req: Request) {
       latence_ms: Math.round(performance.now() - debut),
       trace_id: traceId,
       services: {
-        chat: {
-          ok: chat.ok,
-          statut: chat.statut,
-          latence_ms: chat.latence_ms,
-          version: chat.details?.version ?? null,
-          llm_disponible: chat.details?.llm_disponible ?? chat.details?.llm ?? null,
-          ...(chat.erreur ? { erreur: chat.erreur } : {}),
-        },
-        bridge: {
-          ok: bridge.ok,
-          statut: bridge.statut,
-          latence_ms: bridge.latence_ms,
-          version: bridge.details?.version ?? null,
-          llm_disponible: bridge.details?.llm_disponible ?? null,
-          ...(bridge.erreur ? { erreur: bridge.erreur } : {}),
-        },
         agent: {
           ok: agent.ok,
           statut: agent.statut,
           latence_ms: agent.latence_ms,
           version: agent.details?.version ?? null,
           mode: agent.details?.mode ?? (agent.details?.auto ? "auto" : "confirm"),
-          en_cours: agent.details?.en_cours ?? null,
           ...(agent.erreur ? { erreur: agent.erreur } : {}),
+        },
+        chat: {
+          ok: chat.ok,
+          optionnel: true,
+          statut: chat.statut,
+          latence_ms: chat.latence_ms,
+          version: chat.details?.version ?? null,
+          llm_disponible: chat.details?.llm_disponible ?? chat.details?.llm ?? null,
+          ...(chat.erreur ? { etat: chat.erreur } : {}),
+        },
+        bridge: {
+          ok: bridge.ok,
+          optionnel: true,
+          statut: bridge.statut,
+          latence_ms: bridge.latence_ms,
+          version: bridge.details?.version ?? null,
+          llm_disponible: bridge.details?.llm_disponible ?? null,
+          ...(bridge.erreur ? { etat: bridge.erreur } : {}),
         },
       },
     },
@@ -109,6 +113,6 @@ export async function GET(req: Request) {
         "Cache-Control": "no-store",
         "X-Trace-Id": traceId,
       },
-    },
+    }
   );
 }

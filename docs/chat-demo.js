@@ -4975,17 +4975,30 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chemin, test: modeTest, confirme: true }),
       }, BORNES_AGENT.exec || 30000);
-      if (rR && rR.ok) {
+      if (rR) {
         const data = await rR.json().catch(() => ({}));
-        return finir({
-          commande,
-          ok: Boolean(data.ok),
-          code: data.code != null ? data.code : (data.ok ? 0 : 1),
-          stdout: String(data.stdout || ''),
-          stderr: String(data.stderr || ''),
-          duree_ms: data.duree_ms != null ? data.duree_ms : (Date.now() - debut),
-          moteur: 'local-' + (data.interpreteur || 'run'),
-        });
+        if (rR.ok) {
+          return finir({
+            commande,
+            ok: Boolean(data.ok),
+            code: data.code != null ? data.code : (data.ok ? 0 : 1),
+            stdout: String(data.stdout || ''),
+            stderr: String(data.stderr || ''),
+            duree_ms: data.duree_ms != null ? data.duree_ms : (Date.now() - debut),
+            moteur: 'local-' + (data.interpreteur || 'run'),
+          });
+        }
+        if (rR.status !== 503 && rR.status !== 502 && data && data.erreur) {
+          return finir({
+            commande,
+            ok: false,
+            code: rR.status,
+            stdout: '',
+            stderr: String(data.erreur),
+            duree_ms: Date.now() - debut,
+            moteur: 'local-run',
+          });
+        }
       }
     } catch (_) { /* agent local absent -> sandbox navigateur */ }
   }

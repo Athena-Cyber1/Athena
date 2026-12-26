@@ -316,8 +316,80 @@ function fluxTailleMax(cibles) {
   return max;
 }
 
+let navCdpSession = null;
+let navScreencastActif = false;
+let navMoteurReel = 'chromium';
+
+async function navArreterScreencast() {
+  if (!navScreencastActif && !navCdpSession) return;
+  navScreencastActif = false;
+  const s = navCdpSession;
+  navCdpSession = null;
+  if (s) {
+    try { await s.send('Page.stopScreencast'); } catch (_) {}
+    try { await s.detach(); } catch (_) {}
+  }
+}
+
+async function navDemarrerScreencast() {
+  if (navMoteurReel !== 'chromium' || navScreencastActif || !nav.browser || !nav.page) return false;
+  try {
+    const cdp = await nav.browser.newCDPSession(nav.page);
+    navCdpSession = cdp;
+    navScreencastActif = true;
+    cdp.on('Page.screencastFrame', (ev) => {
+      cdp.send('Page.screencastFrameAck', { sessionId: ev.sessionId }).catch(() => {});
+      if (!ev || !ev.data) return;
+      const cibles = [];
+      for (const [cle, g] of fluxGroupes) {
+        if (g.abonnes.size) cibles.push(g);
+        else { g.tourne = false; fluxGroupes.delete(cle); }
+      }
+      if (!cibles.length) {
+        navArreterScreencast().catch(() => {});
+        return;
+      }
+      const buf = Buffer.from(ev.data, 'base64');
+      const w = (ev.metadata && ev.metadata.deviceWidth) || navVue.w;
+      const h = (ev.metadata && ev.metadata.deviceHeight) || navVue.h;
+      for (const g of cibles) fluxPublier(g, FLUX_IMAGE, w, h, buf);
+      navNoteFlux();
+      fluxTours.image++;
+      if (Date.now() - fluxMetaDernier >= 300) {
+        fluxMetaDernier = Date.now();
+        const meta = JSON.stringify({ navigateur: navEtat(), url: navUrlCourante(), vue: navVue.w + 'x' + navVue.h });
+        for (const g of cibles) {
+          if (meta !== g.meta) {
+            g.meta = meta;
+            fluxPublier(g, FLUX_META, 0, 0, Buffer.from(meta, 'utf8'));
+          }
+        }
+      }
+    });
+    await cdp.send('Page.startScreencast', {
+      format: 'jpeg',
+      quality: 84,
+      maxWidth: navVue.w,
+      maxHeight: navVue.h,
+      everyNthFrame: 1,
+    });
+    return true;
+  } catch (e) {
+    navScreencastActif = false;
+    navCdpSession = null;
+    return false;
+  }
+}
+
 async function fluxBoucler(groupe) {
   if (fluxTourneGlobal) return;           // une boucle tourne déjà pour tout le monde
+  if (navMoteurReel === 'chromium' && navEtat() === 'pret' && nav.page) {
+    const okCdp = await navDemarrerScreencast();
+    if (okCdp) {
+      if (groupe) groupe.tourne = true;
+      return;
+    }
+  }
   fluxTourneGlobal = true;
   if (groupe) groupe.tourne = true;
   fluxDernierBuf = null;
@@ -810,16 +882,37 @@ function navUrlCourante() {
    ouvrir ne coûtera rien. C'est ce que /sante appelle nav_pret. */
 function navPret() { return navContexteVivant(nav.browser); }
 
+const NAV_OPTS_CHROME = {
+  headless: true,
+  viewport: { width: NAV_TAILLE_VUE.w, height: NAV_TAILLE_VUE.h },
+  ignoreHTTPSErrors: false,
+  locale: 'fr-FR',
+  timezoneId: 'Europe/Paris',
+  colorScheme: 'light',
+  acceptDownloads: false,
+  args: ['--disable-dev-shm-usage', '--no-first-run', '--disable-background-timer-throttling'],
+};
+
 async function navLancerContexte() {
   const t = Date.now();
+  const preferFirefox = String(process.env.ATHENA_BROWSER || '').toLowerCase() === 'firefox';
+  if (!preferFirefox && pw.chromium) {
+    const profChrome = NAV_PROFIL + '-chromium';
+    try {
+      const ctx = await pw.chromium.launchPersistentContext(profChrome, NAV_OPTS_CHROME);
+      navMoteurReel = 'chromium';
+      navDemarrageMs = Date.now() - t;
+      return ctx;
+    } catch (eC) {
+      console.warn('[local-agent] Chromium indisponible (' + String((eC && eC.message) || eC).slice(0, 100) + ') → repli Firefox');
+    }
+  }
+  navMoteurReel = 'firefox';
   try {
     const ctx = await pw.firefox.launchPersistentContext(NAV_PROFIL, NAV_OPTS);
     navDemarrageMs = Date.now() - t;
     return ctx;
   } catch (e1) {
-    /* Verrou de profil périmé après un crash. Sans cette reconstruction,
-       plus RIEN ne marche tant qu'on n'a pas tué l'agent à la main : c'est
-       exactement le « il bug beaucoup » que l'on voit. */
     console.error('[local-agent] Firefox : lancement impossible ('
       + String((e1 && e1.message) || e1).slice(0, 160)
       + ') → profil réinitialisé, nouvelle tentative');
@@ -905,6 +998,7 @@ async function navFermer(raison) {
      pas afficher un bandeau qui explique la disparition d'un onglet qui n'a
      jamais existé. */
   const avaitSession = !nav.ferme;
+  await navArreterScreencast();
   nav.page = null;
   nav.browser = null;
   navLancement = null;
@@ -1437,17 +1531,17 @@ async function navAction(action, arg, confirme, extra) {
   }
 
   if (action === 'defiler') {
-    /* arg = « dx,dy » ou « x,y,dx,dy » (la molette, là où se trouve la souris). */
+    /* arg = « dx,dy » ou « x,y,dx,dy » (la molette, là où se trouve la souris).
+       Optimisé : un seul move + wheel sans evaluate(scrollY) bloquant (~15 ms). */
     const c = navCoords(arg, 2, 4);
     if (!c) throw navErreur('defiler : arguments invalides (attendu « dx,dy » ou « x,y,dx,dy »)');
     let x; let y; let dx; let dy;
     if (c.length === 2) {
       x = Math.round(navVue.w / 2); y = Math.round(navVue.h / 2); dx = c[0]; dy = c[1];
     } else { x = c[0]; y = c[1]; dx = c[2]; dy = c[3]; }
-    await navBorne(page.mouse.move(x, y), 5000);
+    await navBorne(page.mouse.move(x, y), 3000);
     await navBorne(page.mouse.wheel(dx, dy), NAV_TIMEOUT);
-    const scrollY = await navScrollY(page);
-    return { ok: true, url: url(), scrollY };
+    return { ok: true, url: url() };
   }
 
   if (action === 'touche') {
@@ -1898,11 +1992,185 @@ function ecrireDebordement(txt) {
   } catch (_) { return null; }
 }
 
+/* Worker PowerShell persistant sous Windows : évite le coût de démarrage à
+   froid (~1 s) de powershell.exe à chaque commande. Si occupé, timeout ou
+   tué, bascule ou recrée automatiquement un worker propre. */
+const PREAMBULE_PS = [
+  "$ProgressPreference = 'SilentlyContinue'",
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+  '[Console]::InputEncoding = [System.Text.Encoding]::UTF8',
+  '$OutputEncoding = [System.Text.Encoding]::UTF8',
+  'function which([string]$n) { $c = Get-Command $n -ErrorAction SilentlyContinue; if ($c) { $c.Source } else { $global:LASTEXITCODE = 1; Write-Error "which: $n introuvable" } }',
+  'function touch([string]$p) { if (Test-Path $p) { (Get-Item $p).LastWriteTime = Get-Date } else { New-Item -ItemType File -Path $p -Force | Out-Null } }',
+].join('; ');
+
+let psWorker = null;
+let psWorkerOccupe = false;
+
+function creerPsWorker() {
+  if (process.platform !== 'win32') return null;
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-NoExit', '-Command', '-'], {
+    cwd: process.cwd(),
+    env: { ...process.env, ATHENA_LOCAL_AGENT: '1' },
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  try { p.stdout.setEncoding('utf8'); } catch (_) {}
+  try { p.stderr.setEncoding('utf8'); } catch (_) {}
+  p.stdin.write(PREAMBULE_PS + '\n');
+  p.on('exit', () => { if (psWorker === p) { psWorker = null; psWorkerOccupe = false; } });
+  p.on('error', () => { if (psWorker === p) { psWorker = null; psWorkerOccupe = false; } });
+  psWorker = p;
+  return p;
+}
+
+function executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule) {
+  return new Promise((resolve) => {
+    const p = (psWorker && !psWorker.killed && psWorker.exitCode === null && psWorker.stdin && !psWorker.stdin.destroyed)
+      ? psWorker
+      : creerPsWorker();
+    if (!p) { resolve(null); return; }
+    psWorkerOccupe = true;
+    const debut = Date.now();
+    const marqueur = '__ATHENA_FIN_' + crypto.randomBytes(6).toString('hex') + '__';
+    let sortie = '';
+    let err = '';
+    let termine = false;
+    let diffuseOctets = 0;
+
+    const nettoyer = () => {
+      clearTimeout(coupe);
+      p.stdout.removeListener('data', onOut);
+      p.stderr.removeListener('data', onErr);
+      p.removeListener('exit', onExit);
+      psWorkerOccupe = false;
+    };
+
+    const detruireWorker = () => {
+      nettoyer();
+      if (psWorker === p) psWorker = null;
+      tuerArbre(p);
+    };
+
+    if (capsule) {
+      capsule.tuer = () => {
+        if (termine) return;
+        termine = true;
+        detruireWorker();
+      };
+    }
+
+    const coupe = setTimeout(() => {
+      if (termine) return;
+      termine = true;
+      detruireWorker();
+      resolve({
+        ok: false, code: null, signal: 'TIMEOUT',
+        stdout: sortie.slice(0, MAX_OUT),
+        stderr: (err + `\n[timeout ${timeoutMs} ms]`).slice(0, MAX_OUT),
+        duree_ms: Date.now() - debut,
+      });
+    }, timeoutMs);
+
+    const onOut = (chunk) => {
+      if (termine) return;
+      const d = String(chunk);
+      sortie += d;
+      const idx = sortie.indexOf(marqueur + ':');
+      if (idx >= 0) {
+        const reste = sortie.slice(idx + marqueur.length + 1);
+        const finLigne = reste.indexOf('\n');
+        if (finLigne >= 0) {
+          const codeStr = reste.slice(0, finLigne).trim();
+          const code = Number.isFinite(Number(codeStr)) ? Number(codeStr) : 0;
+          const avant = sortie.slice(0, idx);
+          const avantDiff = d.slice(0, Math.max(0, d.indexOf(marqueur + ':')));
+          if (surDonnees && avantDiff && diffuseOctets < MAX_OUT) {
+            diffuseOctets += avantDiff.length;
+            try { surDonnees('stdout', avantDiff); } catch (_) {}
+          }
+          termine = true;
+          nettoyer();
+          resolve({
+            ok: code === 0,
+            code,
+            signal: null,
+            stdout: avant.length <= MAX_OUT ? avant : avant.slice(0, Math.floor(MAX_OUT / 2)) + '\n…[tronqué]…\n' + avant.slice(-Math.floor(MAX_OUT / 2)),
+            stderr: err.length <= MAX_OUT ? err : err.slice(0, MAX_OUT),
+            duree_ms: Date.now() - debut,
+          });
+        }
+        return;
+      }
+      if (surDonnees && diffuseOctets < MAX_OUT) {
+        diffuseOctets += d.length;
+        try { surDonnees('stdout', d); } catch (_) {}
+      }
+    };
+
+    const onErr = (chunk) => {
+      if (termine) return;
+      const d = String(chunk);
+      err += d;
+      if (surDonnees && diffuseOctets < MAX_OUT) {
+        diffuseOctets += d.length;
+        try { surDonnees('stderr', d); } catch (_) {}
+      }
+    };
+
+    const onExit = (code) => {
+      if (termine) return;
+      termine = true;
+      nettoyer();
+      resolve({
+        ok: code === 0,
+        code: typeof code === 'number' ? code : 1,
+        signal: null,
+        stdout: sortie.slice(0, MAX_OUT),
+        stderr: err.slice(0, MAX_OUT),
+        duree_ms: Date.now() - debut,
+      });
+    };
+
+    p.stdout.on('data', onOut);
+    p.stderr.on('data', onErr);
+    p.once('exit', onExit);
+
+    const dirCible = (cwd && estDossier(cwd) ? cwd : process.cwd()).replace(/'/g, "''");
+    const cmdAdaptee = adapterPourPowerShell(commande);
+    const script = [
+      `Set-Location -LiteralPath '${dirCible}'`,
+      '$global:LASTEXITCODE = 0; $Error.Clear()',
+      cmdAdaptee,
+      '$__athena_ec = if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } elseif (-not $?) { 1 } else { 0 }',
+      `[Console]::Out.WriteLine("${marqueur}:$__athena_ec")`,
+      '',
+    ].join('\n');
+    try {
+      p.stdin.write(script);
+    } catch (_) {
+      termine = true;
+      detruireWorker();
+      resolve(null);
+    }
+  });
+}
+
 /* v1.1 (direct) : surDonnees(canal, texte) optionnel — appelé à chaque
    paquet stdout/stderr pour la diffusion EN DIRECT (NDJSON) ; sans lui,
    comportement historique (attente de la fin). capsule (optionnel) reçoit
    {tuer} pour interrompre l'arbre de process (déconnexion client en flux). */
 function executer(commande, cwd, timeoutMs, surDonnees, capsule) {
+  if (process.platform === 'win32' && !psWorkerOccupe && !/\bexit\b/i.test(String(commande || ''))) {
+    return executerPsPersistant(commande, cwd, timeoutMs, surDonnees, capsule).then((res) => {
+      if (res) return res;
+      return executerIsole(commande, cwd, timeoutMs, surDonnees, capsule);
+    });
+  }
+  return executerIsole(commande, cwd, timeoutMs, surDonnees, capsule);
+}
+
+function executerIsole(commande, cwd, timeoutMs, surDonnees, capsule) {
   return new Promise((resolve) => {
     const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
     /* v1.2 roadmap §8.3 + compat POSIX/PS 5.1 :
@@ -2397,6 +2665,10 @@ const serveur = http.createServer(async (req, res) => {
     /* Exécution directe d'un fichier (.py, .js, .mjs, .cjs, .ts, .ps1, .sh)
        ou de sa suite de tests (test:true) — utilisé par l'outil athena-run. */
     if (req.method === 'POST' && chemin === '/run') {
+      if (READ_ONLY) {
+        json(res, 403, { erreur: 'exécution refusée en mode lecture seule (--mode read)' }, origin, req);
+        return;
+      }
       const brut = await lireCorps(req);
       let corps = {};
       try { corps = JSON.parse(brut || '{}'); } catch (_) {}
@@ -2414,11 +2686,12 @@ const serveur = http.createServer(async (req, res) => {
       const modeTest = corps.test === true;
       const q = `"${abs.replace(/"/g, '\\"')}"`;
       let cmd = '';
-      if (ext === '.py') cmd = modeTest ? `python -m pytest ${q}` : `python ${q}`;
-      else if (ext === '.js' || ext === '.mjs' || ext === '.cjs') cmd = modeTest ? `node --test ${q}` : `node ${q}`;
-      else if (ext === '.ts') cmd = modeTest ? `npx tsx --test ${q}` : `npx tsx ${q}`;
-      else if (ext === '.ps1') cmd = `powershell -NoProfile -ExecutionPolicy Bypass -File ${q}`;
-      else if (ext === '.sh') cmd = `sh ${q}`;
+      let interpreteur = 'run';
+      if (ext === '.py') { cmd = modeTest ? `python -m pytest ${q}` : `python ${q}`; interpreteur = modeTest ? 'pytest' : 'python'; }
+      else if (ext === '.js' || ext === '.mjs' || ext === '.cjs') { cmd = modeTest ? `node --test ${q}` : `node ${q}`; interpreteur = 'node'; }
+      else if (ext === '.ts') { cmd = modeTest ? `npx tsx --test ${q}` : `npx tsx ${q}`; interpreteur = 'tsx'; }
+      else if (ext === '.ps1') { cmd = `powershell -NoProfile -ExecutionPolicy Bypass -File ${q}`; interpreteur = 'powershell'; }
+      else if (ext === '.sh') { cmd = `sh ${q}`; interpreteur = 'sh'; }
       else {
         json(res, 400, { erreur: 'extension non exécutable directement : ' + (ext || '(aucune)') }, origin, req);
         return;
@@ -2431,7 +2704,7 @@ const serveur = http.createServer(async (req, res) => {
       try {
         const r = await executer(cmd, path.dirname(abs), TIMEOUT_MS);
         journaliser({ ts: Date.now(), commande: `run ${cheminFich}`, ok: r.ok, code: r.code, duree_ms: r.duree_ms });
-        json(res, 200, { ...r, commande: cmd, chemin: abs }, origin, req);
+        json(res, 200, { ...r, commande: cmd, chemin: abs, interpreteur }, origin, req);
       } finally {
         execEnVol = Math.max(0, execEnVol - 1);
       }
@@ -3057,13 +3330,13 @@ const serveur = http.createServer(async (req, res) => {
       }
       let corpsB = {};
       try { corpsB = JSON.parse(brutB || '{}'); } catch (_) {}
-      const items = Array.isArray(corpsB.requetes) ? corpsB.requetes : null;
+      const items = Array.isArray(corpsB.requetes) ? corpsB.requetes : (Array.isArray(corpsB.ops) ? corpsB.ops : null);
       if (!items || items.length === 0 || items.length > 16) {
-        json(res, 400, { erreur: 'requetes doit être un tableau de 1 à 16 opérations (read|list)' }, origin, req);
+        json(res, 400, { erreur: 'requetes (ou ops) doit être un tableau de 1 à 16 opérations {action: "read"|"list", chemin}' }, origin, req);
         return;
       }
       const resultats = items.map((op) => {
-        const action = String((op && op.action) || '').trim().toLowerCase();
+        const action = String((op && (op.action || op.outil)) || '').trim().toLowerCase();
         const brutL = String((op && (op.chemin || op.path)) || '').trim();
         if (!['read', 'list'].includes(action) || !brutL || brutL.length > 500 || brutL.includes('\0')) {
           return { ok: false, status: 400, erreur: 'action (read|list) et chemin valide requis' };
@@ -3485,6 +3758,7 @@ serveur.listen(PORT, HOST, () => {
    les enfants tourner (zombies) et les requêtes en plan. */
 async function arretPropre(signal) {
   console.log(`[local-agent] ${signal} : arrêt (${enfantsActifs.size} commande(s) en cours)…`);
+  if (psWorker) { try { tuerArbre(psWorker); } catch (_) {} psWorker = null; }
   for (const e of [...enfantsActifs]) { try { tuerArbre(e); } catch (_) {} }
   enfantsActifs.clear();
   try { await navFermer('arrêt agent'); } catch (_) {}
