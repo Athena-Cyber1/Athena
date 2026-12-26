@@ -87,7 +87,10 @@ const NONCE_TTL_MS = 120_000;          // confirmation liée à la commande : 2 
 const NONCES_MAX = 500;                // borne mémoire de la table des nonces
 const EXEC_CONCURRENTS_MAX = 4;        // commandes /exec simultanées
 const FLUX_ABONNES_MAX = 16;           // abonnés /flux simultanés
-const BROWSER_ALLOW_FILE = process.env.ATHENA_BROWSER_ALLOW_FILE === '1';
+/* Autorise file:// en mode --auto (pour ouvrir et rendre les fichiers HTML
+   locaux créés par les modèles dans Chromium), tout en bloquant les dossiers système. */
+const BROWSER_ALLOW_FILE = process.env.ATHENA_BROWSER_ALLOW_FILE !== '0'
+  && (AUTO || process.env.ATHENA_BROWSER_ALLOW_FILE === '1');
 const BROWSER_ALLOW_LOCAL = process.env.ATHENA_BROWSER_ALLOW_LOCAL === '1';
 const BROWSER_ALLOW_JS = process.env.ATHENA_BROWSER_ALLOW_JS === '1';
 /* v1.1 (direct) : écriture de fichiers créés par le modèle. */
@@ -2677,7 +2680,8 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 400, { erreur: 'chemin de fichier invalide' }, origin, req);
         return;
       }
-      const abs = path.resolve(process.cwd(), cheminFich);
+      const cwdRun = (typeof corps.cwd === 'string' && corps.cwd && estDossier(corps.cwd)) ? corps.cwd : process.cwd();
+      const abs = path.resolve(cwdRun, cheminFich);
       if (!dansAllowDir(path.dirname(abs)) || !estFichier(abs)) {
         json(res, 404, { erreur: 'fichier introuvable : ' + cheminFich }, origin, req);
         return;
@@ -2720,6 +2724,33 @@ const serveur = http.createServer(async (req, res) => {
        l'appelle à l'arrêt de la conversation. L'abort côté client ne coupe
        que le flux : l'arbre serveur continuerait jusqu'au timeout, puis la
        chaîne recevrait quand même son résultat. */
+    /* Sélecteur natif de dossier PC (Windows FolderBrowserDialog) pour ouvrir
+       une conversation directement dans un dossier local. */
+    if (req.method === 'POST' && chemin === '/pick-folder') {
+      if (process.platform !== 'win32') {
+        json(res, 200, { ok: false, erreur: 'sélecteur natif disponible sous Windows uniquement — saisissez le chemin manuellement' }, origin, req);
+        return;
+      }
+      const scriptPick = [
+        'Add-Type -AssemblyName System.Windows.Forms',
+        '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
+        '$dlg.Description = "Choisir le dossier de travail pour cette conversation Athéna"',
+        '$dlg.ShowNewFolderButton = $true',
+        'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.WriteLine($dlg.SelectedPath) }',
+      ].join('; ');
+      const resPick = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-Command', scriptPick], {
+        encoding: 'utf8',
+        timeout: 120000,
+      });
+      const dossierChoisi = String((resPick && resPick.stdout) || '').trim();
+      if (!dossierChoisi || !estDossier(dossierChoisi)) {
+        json(res, 200, { ok: false, annule: true }, origin, req);
+        return;
+      }
+      json(res, 200, { ok: true, dossier: dossierChoisi }, origin, req);
+      return;
+    }
+
     if (req.method === 'POST' && chemin === '/kill') {
       const arrets = enfantsActifs.size;
       for (const e of [...enfantsActifs]) { try { tuerArbre(e); } catch (_) {} }

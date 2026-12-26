@@ -2897,6 +2897,10 @@ function saturation(err) {
     var aSystem = messages.some(function (m) { return m.role === 'system'; });
     var outilsDemandes = besoinOutils(messages, body);
     var consignes = avecPlan(outilsDemandes ? ATHENA_SYSTEM_OUTILS : ATHENA_SYSTEM_SANS_OUTILS, body.plan);
+    if (body && typeof body.dossier === 'string' && body.dossier.trim()) {
+      consignes += '\n\nDOSSIER DE TRAVAIL DE CETTE CONVERSATION : ' + body.dossier.trim()
+        + '\nToutes tes commandes, lectures et écritures relatives s\'exécutent dans ce dossier.';
+    }
     /* v20261007 (coût) : NAVIGATEUR seulement si le navigateur est en jeu. */
     if (outilsDemandes && besoinNavigateur(messages)) {
       consignes = avecPlan(ATHENA_SYSTEM_BASE
@@ -3451,6 +3455,7 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
   var ROUTES_AGENT_NEXT = {
     '/api/exec': true,
     '/api/run': true,
+    '/api/folder-pick': true,
     '/api/kill': true,
     '/api/read': true,
     '/api/list': true,

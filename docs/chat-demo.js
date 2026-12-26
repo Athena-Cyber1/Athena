@@ -843,6 +843,95 @@ conversations = conversations
 if (conversations.length === 0) conversations = [creerConversation()];
 if (!conversations.some((c) => c.id === idConversation)) idConversation = conversations[0].id;
 
+/* Dossier de travail actif pour la conversation ouverte (sinon réglage global). */
+function dossierActif() {
+  try {
+    const c = (typeof conversationOuverte === 'function') ? conversationOuverte() : null;
+    if (c && typeof c.dossier === 'string' && c.dossier.trim()) return c.dossier.trim();
+  } catch (_) {}
+  return (typeof preferences !== 'undefined' && preferences && preferences.dossierTravail) ? String(preferences.dossierTravail).trim() : '';
+}
+
+function majBoutonDossierConvo() {
+  const btn = document.getElementById('btn-dossier-convo');
+  if (!btn) return;
+  const d = dossierActif();
+  const nom = d ? (d.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || d) : 'Dossier';
+  const lbl = btn.querySelector('.dossier-convo-nom');
+  if (lbl) lbl.textContent = nom;
+  btn.title = d ? ('Dossier actif : ' + d + ' (cliquer pour changer)') : 'Ouvrir cette conversation dans un dossier du PC';
+  btn.classList.toggle('actif', Boolean(d));
+}
+
+async function choisirDossierConversation() {
+  const c = conversationOuverte();
+  if (!c) return;
+  let choisi = '';
+  try {
+    const r = await fetch('/api/folder-pick', { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (d && d.ok && d.dossier) choisi = String(d.dossier).trim();
+    else if (d && d.annule) return;
+  } catch (_) {}
+  if (!choisi) {
+    const saisi = window.prompt('Chemin complet du dossier sur le PC :', c.dossier || '');
+    if (saisi == null) return;
+    choisi = saisi.trim();
+  }
+  c.dossier = choisi || '';
+  c.maj = Date.now();
+  sauverConversations();
+  majBoutonDossierConvo();
+  if (typeof rafraichirArbreFichiersSiOuvert === 'function') rafraichirArbreFichiersSiOuvert();
+  notifier(choisi ? ('Dossier actif : ' + choisi) : 'Dossier réinitialisé');
+}
+
+/* Ouvre directement un fichier HTML/SVG (créé par un modèle ou depuis un bloc de code)
+   dans le navigateur Chromium intégré (sidebar droite). */
+async function ouvrirFichierDansNavigateur(chemin, contenu) {
+  const nom = String(chemin || 'apercu.html').trim();
+  let cheminAbs = '';
+  try {
+    const cible = /^code.(html?|svg)$/i.test(nom) ? ('_athena_' + nom) : nom;
+    const d = dossierActif();
+    const r = await fetch('/api/write', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chemin: cible,
+        contenu: String(contenu || ''),
+        confirme: true,
+        ecraser: true,
+        ...(d ? { dossier: d } : {}),
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j && j.chemin) cheminAbs = String(j.chemin);
+  } catch (_) {}
+
+  if (cheminAbs) {
+    const fileUrl = 'file:///' + cheminAbs.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (typeof ouvrirHudNavigateur === 'function') ouvrirHudNavigateur();
+    try {
+      const rb = await fetch('/api/browser', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'ouvrir', arg: fileUrl, confirme: true }),
+      });
+      const jb = await rb.json().catch(() => ({}));
+      if (rb.ok && jb && jb.ok) {
+        if (typeof hnavUrl !== 'undefined') hnavUrl = jb.url || fileUrl;
+        if (typeof hnavEtat !== 'undefined') hnavEtat = 'pret';
+        if (typeof rendreHudNavigateur === 'function') rendreHudNavigateur();
+        return;
+      }
+    } catch (_) {}
+  }
+  if (typeof ouvrirCodeDansSidebar === 'function') {
+    ouvrirCodeDansSidebar({ nom: nomBaseFichier(nom), chemin: nom, contenu: String(contenu || '') });
+  }
+}
+
 function conversationOuverte() {
   return conversations.find((c) => c.id === idConversation) || conversations[0];
 }
@@ -1311,6 +1400,7 @@ function ouvrirConversation(id) {
         }
       });
     }
+    majBoutonDossierConvo();
     rendreConversations();
     sauverConversations();
   } finally {
@@ -3320,18 +3410,7 @@ function creerBlocCode(langage, code) {
       scrollWrap.appendChild(codeEl);
     }
     pre.appendChild(scrollWrap);
-    const btnWrap = document.createElement('button');
-    btnWrap.type = 'button';
-    btnWrap.className = 'ui-code__wrap';
-    btnWrap.title = 'Retour à la ligne';
-    btnWrap.setAttribute('aria-label', 'Activer ou désactiver le retour à la ligne');
-    btnWrap.setAttribute('aria-pressed', 'false');
-    btnWrap.appendChild(icoSvg('wrapText'));
-    btnWrap.addEventListener('click', () => {
-      const actif = pre.classList.toggle('wrap');
-      btnWrap.setAttribute('aria-pressed', actif ? 'true' : 'false');
-    });
-    actionsBloc.insertBefore(btnWrap, copier);
+
     copier.replaceChildren();
     const icCopy = icoSvg('copy');
     icCopy.classList.add('ui-code__copy-icon');
@@ -3349,11 +3428,11 @@ function creerBlocCode(langage, code) {
     const interp = document.createElement('button');
     interp.type = 'button';
     interp.className = 'code-interpreter ui-button'; interp.dataset.variant = 'secondary'; interp.dataset.size = 'sm';
-    interp.title = 'Interpréter ce code dans le HUD à droite';
-    interp.textContent = 'Interpréter';
+    interp.title = 'Ouvrir directement dans le navigateur';
+    interp.textContent = 'Ouvrir';
     interp.addEventListener('click', () => {
       const ext = /^svg$/i.test((langage || '').trim()) ? 'svg' : 'html';
-      ouvrirInterpreteur('code.' + ext, code);
+      ouvrirFichierDansNavigateur('code.' + ext, code);
     });
     actionsBloc.insertBefore(interp, copier);
   }
@@ -3528,6 +3607,10 @@ function creerBlocFichier(params, contenu) {
   tete.title = 'Ouvrir l’aperçu : ' + chemin;
   const ouvrir = () => {
     const contenuReel = carte._contenuComplet != null ? carte._contenuComplet : texte;
+    if (/\.(html?|xhtml|svg)$/i.test(chemin)) {
+      ouvrirFichierDansNavigateur(chemin, contenuReel);
+      return;
+    }
     if (typeof ouvrirCodeDansSidebar === 'function') {
       ouvrirCodeDansSidebar({ nom: nomBaseFichier(chemin), chemin, contenu: contenuReel });
     }
@@ -4504,7 +4587,7 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
       const posterExec = () => fetch('/api/exec', {
         method: 'POST',
         headers: entetesFlux,
-        body: JSON.stringify({ commande: brut, confirme: true, flux: true, nonce: nonceExec || undefined }),
+        body: JSON.stringify({ commande: brut, confirme: true, flux: true, nonce: nonceExec || undefined, ...(dossierActif() ? { cwd: dossierActif() } : {}) }),
         signal: ctrlFlux ? ctrlFlux.signal : undefined,
       });
       let rf = null;
@@ -4981,7 +5064,7 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
       const rR = await appelAgent('/api/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chemin, test: modeTest, confirme: true }),
+        body: JSON.stringify({ chemin, test: modeTest, confirme: true, ...(dossierActif() ? { cwd: dossierActif() } : {}) }),
       }, BORNES_AGENT.exec || 30000);
       if (rR) {
         const data = await rR.json().catch(() => ({}));
@@ -5525,7 +5608,7 @@ async function enregistrerFichierLocal(chemin, contenu, bouton, carte, opts) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: false,
-          ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
+          ...(dossierActif() ? { dossier: dossierActif() } : {}) }),
       }, BORNES_AGENT.write);
       const dj = await probe.json().catch(() => ({}));
       if (!probe.ok && probe.status !== 428) {
@@ -5559,7 +5642,7 @@ async function enregistrerFichierLocal(chemin, contenu, bouton, carte, opts) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: true, ecraser: true,
         nonce: nonceEcriture || undefined,
-        ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
+        ...(dossierActif() ? { dossier: dossierActif() } : {}) }),
     }, BORNES_AGENT.write);
     if (r.status === 428 && auto && !nonceEcriture) {
       const d428 = await r.json().catch(() => ({}));
@@ -5570,7 +5653,7 @@ async function enregistrerFichierLocal(chemin, contenu, bouton, carte, opts) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: true, ecraser: true,
             nonce: nonceEcriture,
-            ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
+            ...(dossierActif() ? { dossier: dossierActif() } : {}) }),
         }, BORNES_AGENT.write);
       }
     }
