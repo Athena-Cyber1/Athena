@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226i" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226i" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226j" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226j" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -178,56 +178,57 @@
 
         <div id="msgs" class="msgs" role="log" aria-live="polite" aria-label="Fil de discussion"></div>
 
-        <div id="file-preview" class="file-preview" aria-live="polite"></div>
-
-        <!-- Composeur Pill (inspiré Figma) + Barre basse contextuelle -->
+        <!-- Composeur Pill (inspiré Figma + Attachments BoardUI Screen 2) + Barre basse contextuelle -->
         <form id="form" class="composeur">
           <div class="composeur-carte composeur-pill" data-layout="pill">
-            <button
-              id="attacher"
-              type="button"
-              class="btn-attacher pill-attacher ui-button"
-              data-variant="ghost"
-              data-size="sm"
-              data-icon-only="true"
-              title="Joindre un fichier (Alt+A)"
-              aria-label="Joindre un fichier"
-            ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+            <div id="file-preview" class="file-preview" aria-live="polite"></div>
+            <div class="composeur-pill-ligne">
+              <button
+                id="attacher"
+                type="button"
+                class="btn-attacher pill-attacher ui-button"
+                data-variant="ghost"
+                data-size="sm"
+                data-icon-only="true"
+                title="Joindre un fichier (Alt+A)"
+                aria-label="Joindre un fichier"
+              ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
 
-            <div class="saisie-zone composeur-haut">
-              <span id="saisie-mirror" class="saisie-mirror" aria-hidden="true"></span>
-              <textarea
-                id="saisie"
-                name="saisie"
-                class="saisie"
-                rows="1"
-                maxlength="100000"
-                autocomplete="off"
-                placeholder="Écris un message à Athéna…"
-                aria-label="Votre message"
-              ></textarea>
-            </div>
-
-            <div class="composeur-pill-droite">
-              <div class="composeur-modele">
-                <!-- Menu unifié Modèle + Effort (Figma) -->
-                <div class="hud-reglages-wrap hud-reglages-bas">
-                  <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Modèle & Effort">
-                    <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
-                    <span id="effort-actif-nom" class="reglage-val" hidden>medium</span>
-                    <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
-                  </button>
-                  <button id="btn-effort-menu" type="button" hidden aria-hidden="true" tabindex="-1"></button>
-                  <div id="hud-reglages" class="hud-modeles hud-reglages sh-ms-menu" hidden role="dialog" aria-label="Modèle et effort">
-                    <div id="hud-modeles" class="hud-reglage-section"></div>
-                    <div id="hud-efforts" class="hud-reglage-section hud-efforts-integre"></div>
-                  </div>
-                </div>
+              <div class="saisie-zone composeur-haut">
+                <span id="saisie-mirror" class="saisie-mirror" aria-hidden="true"></span>
+                <textarea
+                  id="saisie"
+                  name="saisie"
+                  class="saisie"
+                  rows="1"
+                  maxlength="100000"
+                  autocomplete="off"
+                  placeholder="Écris un message à Athéna…"
+                  aria-label="Votre message"
+                ></textarea>
               </div>
 
-              <button id="btn" type="submit" class="btn-envoyer pill-envoyer ui-button" data-variant="primary" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
-              </button>
+              <div class="composeur-pill-droite">
+                <div class="composeur-modele">
+                  <!-- Menu unifié Modèle + Effort (Figma) -->
+                  <div class="hud-reglages-wrap hud-reglages-bas">
+                    <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Modèle & Effort">
+                      <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
+                      <span id="effort-actif-nom" class="reglage-val" hidden>medium</span>
+                      <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+                    </button>
+                    <button id="btn-effort-menu" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+                    <div id="hud-reglages" class="hud-modeles hud-reglages sh-ms-menu" hidden role="dialog" aria-label="Modèle et effort">
+                      <div id="hud-modeles" class="hud-reglage-section"></div>
+                      <div id="hud-efforts" class="hud-reglage-section hud-efforts-integre"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <button id="btn" type="submit" class="btn-envoyer pill-envoyer ui-button" data-variant="primary" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -470,24 +471,24 @@
       </div>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261226i"></script>
-    <script src="./store.js?v=20261226i"></script>
-    <script src="./athena-api.js?v=20261226i"></script>
-    <script src="./keys.js?v=20261226i"></script>
-    <script src="./completion-engine.js?v=20261226i"></script>
-    <script src="./sandbox-tools.js?v=20261226i"></script>
-    <script src="./harness-pruner.js?v=20261226i"></script>
-    <script src="./api-shim.js?v=20261226i"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226i"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226i"></script>
-    <script src="./file-viewer.js?v=20261226i"></script>
-    <script src="./agent-working.js?v=20261226i"></script>
-    <script src="./chat-demo.js?v=20261226i"></script>
-    <script src="./browser-panel.js?v=20261226i"></script>
-    <script src="./ux-plus.js?v=20261226i"></script>
-    <script src="./git-memory.js?v=20261226i"></script>
-    <script src="./pty-terminal.js?v=20261226i"></script>
-    <script src="./orchestrator.js?v=20261226i"></script>
+    <script src="./tauri-bridge.js?v=20261226j"></script>
+    <script src="./store.js?v=20261226j"></script>
+    <script src="./athena-api.js?v=20261226j"></script>
+    <script src="./keys.js?v=20261226j"></script>
+    <script src="./completion-engine.js?v=20261226j"></script>
+    <script src="./sandbox-tools.js?v=20261226j"></script>
+    <script src="./harness-pruner.js?v=20261226j"></script>
+    <script src="./api-shim.js?v=20261226j"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226j"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226j"></script>
+    <script src="./file-viewer.js?v=20261226j"></script>
+    <script src="./agent-working.js?v=20261226j"></script>
+    <script src="./chat-demo.js?v=20261226j"></script>
+    <script src="./browser-panel.js?v=20261226j"></script>
+    <script src="./ux-plus.js?v=20261226j"></script>
+    <script src="./git-memory.js?v=20261226j"></script>
+    <script src="./pty-terminal.js?v=20261226j"></script>
+    <script src="./orchestrator.js?v=20261226j"></script>
   </div>
 </body>
 </html>

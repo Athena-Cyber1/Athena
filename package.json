@@ -11,6 +11,7 @@
     "typecheck:js": "tsc -p tsconfig.js.json --noEmit",
     "lint": "node tools/prepare-assets.js && tsc --noEmit && tsc -p tsconfig.js.json --noEmit",
     "eval:harness": "node tests/eval-harness.test.cjs",
+    "audit:css": "node tools/css-audit.js",
     "agent": "node mini-services/local-agent/index.js",
     "test:agent": "node tests/agent-fixes.test.cjs",
     "test:bench": "node tests/bench-jsdom.cjs",

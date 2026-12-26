@@ -2308,6 +2308,17 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       var dernierJetonPensee = 0;
       var dernierJetonContenu = 0;
       var reponseAnnoncee = false;
+      var finPenseeEmise = false;
+
+      function annoncerFinPensee() {
+        if (finPenseeEmise || !pensee.length || !onDelta) return;
+        finPenseeEmise = true;
+        if (pensee.length > emisJetonPensee) {
+          onDelta('jeton-raisonnement', pensee.slice(emisJetonPensee));
+          emisJetonPensee = pensee.length;
+        }
+        onDelta('fin-raisonnement', '');
+      }
 
       /* v20260926g (Claude) : les TRANCHES de contenu ne partent plus en
          progress — c'était la console de logs (un chunk = une « étape »).
@@ -2389,10 +2400,15 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
                 else if (typeof rd.summary === 'string' && rd.summary) pensee += rd.summary;
               }
             }
-            if (typeof delta.content === 'string') contenu += delta.content;
+            if (typeof delta.content === 'string') {
+              if (delta.content.length > 0) annoncerFinPensee();
+              contenu += delta.content;
+            }
             /* §8.7-3 : deltas tool_calls accumulés (nom/args souvent découpés
                sur plusieurs chunks) → traduits en blocs en fin de flux. */
+            if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) annoncerFinPensee();
             accumulerToolCalls(appelsNT, delta);
+            if (ch && ch.finish_reason) annoncerFinPensee();
             if (d && d.model) {
               try { entry._modeleReel = String(d.model); } catch (e) {}
             }

@@ -29,8 +29,12 @@ fn normalize_url(raw: &str, cwd: Option<&str>) -> Result<tauri::Url, String> {
     if trimmed.is_empty() {
         return Err("URL vide".into());
     }
-    // Si le modèle écrit un chemin factice avec "..." (ex. file:///C:/Users/.../arcade.html),
-    // on récupère le nom de fichier et on le résout dans le dossier projet actif.
+    let cwd_path = cwd
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+
+    // 1. Chemin factice avec "..." (ex. file:///C:/Users/.../arcade.html) -> résolu dans le dossier projet
     if trimmed.contains("/.../") || trimmed.contains("\\...\\") {
         let base_name = trimmed
             .rsplit(|c| c == '/' || c == '\\')
@@ -38,46 +42,52 @@ fn normalize_url(raw: &str, cwd: Option<&str>) -> Result<tauri::Url, String> {
             .unwrap_or("")
             .trim();
         if !base_name.is_empty() {
-            let root = cwd
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(std::path::PathBuf::from)
+            let root = cwd_path
+                .clone()
                 .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
             let resolved = root.join(base_name);
-            if resolved.exists() {
-                let p = resolved.to_string_lossy().replace('\\', "/");
-                let candidate = if p.starts_with('/') { format!("file://{p}") } else { format!("file:///{p}") };
-                return tauri::Url::parse(&candidate).map_err(|e| format!("URL invalide : {e}"));
+            if resolved.is_file() {
+                if let Some(http_url) = crate::preview_server::url_for_file(&resolved, Some(&root)) {
+                    return tauri::Url::parse(&http_url).map_err(|e| format!("URL invalide : {e}"));
+                }
             }
         }
     }
-    let candidate = if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("file://")
-    {
-        trimmed.to_string()
-    } else if std::path::Path::new(trimmed).exists() {
-        let p = std::fs::canonicalize(trimmed)
-            .unwrap_or_else(|_| std::path::PathBuf::from(trimmed))
-            .to_string_lossy()
-            .replace('\\', "/");
-        let clean = p.strip_prefix("//?/").unwrap_or(&p);
-        if clean.starts_with('/') {
-            format!("file://{clean}")
-        } else {
-            format!("file:///{clean}")
+
+    // 2. URL file:// pointant vers un fichier local existant -> servi en HTTP 127.0.0.1 (zéro CORS)
+    if let Ok(u) = tauri::Url::parse(trimmed) {
+        if u.scheme() == "file" {
+            if let Ok(p) = u.to_file_path() {
+                if p.is_file() {
+                    if let Some(http_url) = crate::preview_server::url_for_file(&p, cwd_path.as_deref()) {
+                        return tauri::Url::parse(&http_url).map_err(|e| format!("URL invalide : {e}"));
+                    }
+                }
+            }
+            return Ok(u);
         }
-    } else if let Some(dir) = cwd.map(str::trim).filter(|s| !s.is_empty()) {
-        let joined = std::path::PathBuf::from(dir).join(trimmed);
-        if joined.exists() {
-            let p = joined.to_string_lossy().replace('\\', "/");
-            if p.starts_with('/') { format!("file://{p}") } else { format!("file:///{p}") }
-        } else {
-            format!("https://{trimmed}")
+        if u.scheme() == "http" || u.scheme() == "https" {
+            return Ok(u);
         }
-    } else {
-        format!("https://{trimmed}")
-    };
+    }
+
+    // 3. Fichier absolu ou relatif existant -> servi via le serveur preview HTTP local
+    let direct_path = std::path::PathBuf::from(trimmed);
+    if direct_path.is_file() {
+        if let Some(http_url) = crate::preview_server::url_for_file(&direct_path, cwd_path.as_deref()) {
+            return tauri::Url::parse(&http_url).map_err(|e| format!("URL invalide : {e}"));
+        }
+    }
+    if let Some(ref root) = cwd_path {
+        let joined = root.join(trimmed);
+        if joined.is_file() {
+            if let Some(http_url) = crate::preview_server::url_for_file(&joined, Some(root)) {
+                return tauri::Url::parse(&http_url).map_err(|e| format!("URL invalide : {e}"));
+            }
+        }
+    }
+
+    let candidate = format!("https://{trimmed}");
     tauri::Url::parse(&candidate).map_err(|e| format!("URL invalide : {e}"))
 }
 

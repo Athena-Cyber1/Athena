@@ -431,6 +431,7 @@ pub struct WriteResult {
     pub octets: usize,
     pub lignes: usize,
     pub checkpoint: bool,
+    pub preview_url: Option<String>,
     pub syntaxe_ok: Option<bool>,
     pub syntaxe_erreur: Option<String>,
 }
@@ -454,12 +455,20 @@ pub fn athena_write(
     }
     fs::write(&abs, &contenu).map_err(|e| format!("Écriture impossible : {e}"))?;
     let (syntaxe_ok, syntaxe_erreur) = post_edit_syntax_check(&abs, &contenu);
+    let ext = abs.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let preview_url = if matches!(ext.as_str(), "html" | "htm") {
+        let cwd_p = dossier.as_deref().map(Path::new);
+        crate::preview_server::url_for_file(&abs, cwd_p)
+    } else {
+        None
+    };
     Ok(WriteResult {
         ok: true,
         chemin: abs.to_string_lossy().into_owned(),
         octets: contenu.len(),
         lignes: contenu.lines().count(),
         checkpoint: true,
+        preview_url,
         syntaxe_ok,
         syntaxe_erreur,
     })

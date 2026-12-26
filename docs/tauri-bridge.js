@@ -255,7 +255,27 @@
             browserActive = true;
             bindBrowserSync();
             setTimeout(syncEmbeddedBrowser, 80);
-            return jsonResp(Object.assign({ navigateur: 'pret', action: 'ouvrir' }, resOpen));
+            /* Render-Check léger : installe le capteur d'erreurs JS et renvoie titre + erreurs éventuelles en 1 tour */
+            var rcInfo = '';
+            try {
+              await new Promise(function (r) { setTimeout(r, 450); });
+              var rcScript = '(function(){'
+                + 'if(!window.__athenaConsoleErrs){window.__athenaConsoleErrs=[];'
+                + '  var oe=console.error;console.error=function(){try{window.__athenaConsoleErrs.push(Array.from(arguments).map(String).join(" ").slice(0,200));}catch(_){}return oe.apply(console,arguments);};'
+                + '  window.addEventListener("error",function(e){window.__athenaConsoleErrs.push("Uncaught: "+(e.message||"error"));});'
+                + '  window.addEventListener("unhandledrejection",function(e){window.__athenaConsoleErrs.push("Promise: "+String(e.reason||"rejection"));});'
+                + '}'
+                + 'return {titre:document.title||"",url:location.href,erreurs:(window.__athenaConsoleErrs||[]).slice(-6),canvas:document.querySelectorAll("canvas").length};'
+                + '})()';
+              var rc = await invoke('browser_eval_json', { script: rcScript }).catch(function () { return null; });
+              if (rc && typeof rc === 'object') {
+                rcInfo = 'Page ouverte : ' + (rc.url || (resOpen && resOpen.url) || arg)
+                  + (rc.titre ? (' · Titre : ' + rc.titre) : '')
+                  + (rc.canvas ? (' · Canvas : ' + rc.canvas) : '')
+                  + (rc.erreurs && rc.erreurs.length ? ('\nErreurs console détectées :\n- ' + rc.erreurs.join('\n- ')) : ' · Console JS : 0 erreur');
+              }
+            } catch (_) {}
+            return jsonResp(Object.assign({ navigateur: 'pret', action: 'ouvrir', sortie: rcInfo || undefined }, resOpen));
           }
           if (act === 'snapshot') {
             var snapScript = '(function(){'

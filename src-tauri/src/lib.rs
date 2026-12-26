@@ -5,6 +5,7 @@ pub mod git;
 pub mod mcp;
 pub mod memory;
 pub mod orchestrator;
+pub mod preview_server;
 pub mod pty;
 pub mod repo_map;
 pub mod shell;

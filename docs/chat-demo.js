@@ -650,67 +650,56 @@ function majBouton() {
 }
 function afficherFichiers() {
   apercuFichiersEl.replaceChildren();
+  const carteComp = apercuFichiersEl.closest ? apercuFichiersEl.closest('.composeur-carte') : null;
+  if (carteComp) carteComp.classList.toggle('has-attachments', fichiersJoints.length > 0);
   try { if (typeof majLayoutComposeur === 'function') majLayoutComposeur(); } catch (_) {}
   fichiersJoints.forEach((fichier) => {
     const chip = document.createElement('div');
     chip.className = 'file-chip';
     if (fichier.status === 'failed') chip.classList.add('echec');
-    /* v1.2 (anti-bâclage) : binaire indexé mais sans texte lisible côté
-       navigateur (PDF/image) — sur Pages, sans sidecar, le modèle n'a rien
-       à lire et invente. On le signale, mais plus dans la puce : ce texte y
-       prenait une place pour une information que l'infobulle porte déjà. */
     const sansTexte = fichier.status === 'indexed' && fichier.file_id
       && !contenusFichiers.get(fichier.file_id);
-    /* v20261007 (dz) : la puce est revenue à sa forme la plus simple — une
-       PASTILLE D'EXTENSION, le nom, et le retrait. Les libellés d'état
-       (« indexé », « texte non lisible ») et les icônes sont retirés : sur une
-       rangée de pièces jointes, ils répetaient la même information_state par
-       fichier et repoussaient le nom vers la troncature.
-       Ce qui reste n'est pas de la décoration : l'extension sert à identifier
-       le fichier d'un coup d'œil, et le retrait est le seul contrôle.
-       Une IMAGE affiche sa vignette à la place de la pastille — c'est le seul
-       élément de la puce qui porte une information impossible à écrire. */
-    const thumb = document.createElement('span');
-    thumb.className = 'sh-att-thumb';
     const image = apercuImageSur(fichier);
-    const ext = extensionFichier(fichier.name);
-    if (image) {
-      const vignette = document.createElement('img');
-      vignette.className = 'file-chip-image';
-      vignette.src = image.url;
-      vignette.alt = fichier.name;
-      vignette.loading = 'lazy';
-      vignette.decoding = 'async';
-      thumb.appendChild(vignette);
-    } else {
-      const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(ext || '');
-      thumb.appendChild(icoSvg(estCode ? 'fileCode' : 'file'));
-    }
-    const meta = document.createElement('div');
-    meta.className = 'sh-att-meta';
-    const nom = document.createElement('span');
-    nom.className = 'sh-att-name file-chip-name';
-    nom.textContent = fichier.name;
-    nom.title = fichier.name;
-    const sub = document.createElement('span');
-    sub.className = 'sh-att-sub';
+    const ext = String(extensionFichier(fichier.name) || '').toLowerCase();
     const details = [];
     if (ext) details.push(ext.toUpperCase());
     details.push(tailleFichier(fichier.size || 0));
     const resume = details.join(' · ');
-    sub.textContent = resume;
-    meta.append(nom, sub);
     chip.title = fichier.name + ' · ' + resume
       + (sansTexte ? ' · sans texte lisible' : '')
       + (fichier.status === 'failed' && fichier.erreur ? ' · ' + fichier.erreur : '');
+
+    if (image) {
+      chip.classList.add('is-image');
+      const vignette = document.createElement('img');
+      vignette.className = 'att-img-full file-chip-image';
+      vignette.src = image.url;
+      vignette.alt = fichier.name;
+      vignette.loading = 'lazy';
+      vignette.decoding = 'async';
+      chip.appendChild(vignette);
+    } else {
+      let badgeCls = 'att-ico-doc';
+      let icoNom = 'file';
+      if (ext === 'pdf') { badgeCls = 'att-ico-pdf'; icoNom = 'paperclip'; }
+      else if (/^(xlsx?|csv|tsv|ods)$/.test(ext)) { badgeCls = 'att-ico-sheet'; icoNom = 'file'; }
+      else if (/^(pptx?|key|odp)$/.test(ext)) { badgeCls = 'att-ico-slide'; icoNom = 'file'; }
+      else if (/^(mp4|webm|mov|mkv|avi)$/.test(ext)) { badgeCls = 'att-ico-video'; icoNom = 'play'; }
+      else if (/^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/.test(ext)) {
+        badgeCls = 'att-ico-code'; icoNom = 'fileCode';
+      }
+      const badge = document.createElement('span');
+      badge.className = 'att-file-badge ' + badgeCls;
+      badge.appendChild(icoSvg(icoNom));
+      const nom = document.createElement('span');
+      nom.className = 'att-card-name file-chip-name';
+      nom.textContent = fichier.name;
+      nom.title = fichier.name;
+      chip.append(badge, nom);
+    }
+
     const corps = document.createElement('div');
-    corps.className = 'file-chip-corps';
-    corps.style.display = 'inline-flex';
-    corps.style.alignItems = 'center';
-    corps.style.gap = '8px';
-    corps.style.minWidth = '0';
-    corps.style.flex = '1 1 auto';
-    corps.append(thumb, meta);
+    corps.style.display = 'none';
     const retirer = document.createElement('button');
     retirer.type = 'button';
     retirer.className = 'file-chip-remove';
@@ -733,7 +722,7 @@ function afficherFichiers() {
       afficherFichiers();
       majBouton();
     });
-    chip.append(corps, retirer);
+    chip.append(retirer);
     apercuFichiersEl.appendChild(chip);
   });
 }
@@ -5222,9 +5211,15 @@ function autoExecBlocs(bulleEl, opts) {
     const aLancer = eligibles.slice(0, MAX_BLOCS_TOUR);
     const marquerStatut = (pre, d) => {
       const stEl = pre.querySelector('.outil-statut');
-      if (stEl && !stEl.firstChild) {
-        stEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
-        stEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
+      if (!stEl) return;
+      if (d && d.ok) {
+        stEl.replaceChildren();
+        stEl.className = 'outil-statut ok';
+        stEl.hidden = true;
+      } else {
+        stEl.hidden = false;
+        stEl.replaceChildren(icoSvg('x'));
+        stEl.className = 'outil-statut err';
       }
     };
     /* Lectures pures en parallèle (Promise.all) → jusqu'à 4× plus rapide ! */
@@ -5823,8 +5818,13 @@ function autoFileBlocs(bulleEl, opts) {
         const lintOk = lint.ok && !syntaxeRustErr;
         const lintErr = syntaxeRustErr || (!lint.ok ? lint.erreurs.join(' ; ') : '');
         if (statutEl) {
-          statutEl.replaceChildren(icoSvg(okPatch && lintOk ? 'check' : (!okPatch ? 'x' : 'alert')));
-          statutEl.className = 'file-statut ' + (okPatch && lintOk ? 'ok' : 'err');
+          if (okPatch && lintOk) {
+            statutEl.replaceChildren();
+            statutEl.className = 'file-statut ok';
+          } else {
+            statutEl.replaceChildren(icoSvg(!okPatch ? 'x' : 'alert'));
+            statutEl.className = 'file-statut err';
+          }
           statutEl.title = !okPatch ? (errPatch || 'Échec patch') : (!lintOk ? lintErr : 'Patch appliqué');
         }
         const resumePatch = 'Patch appliqué sur ' + demande
@@ -5874,7 +5874,7 @@ function autoFileBlocs(bulleEl, opts) {
           commande: 'enregistrer ' + demande,
           ok: lint.ok,
           code: lint.ok ? 0 : 1,
-          stdout: 'Fichier enregistré : ' + String(d.chemin) + (d.ecrase ? ' (remplacé)' : '') + (lint.ok ? ' (syntaxe OK)' : ''),
+          stdout: 'Fichier enregistré : ' + String(d.chemin) + (d.ecrase ? ' (remplacé)' : '') + (lint.ok ? ' (syntaxe OK)' : '') + (d.preview_url ? (' · Aperçu HTTP prêt : ' + d.preview_url) : ''),
           stderr: lint.ok ? '' : ('ERREUR SYNTAXE dans ' + demande + ' : ' + lint.erreurs.join(' ; ')),
           duree_ms: null,
           verificationEcriture: verif,
@@ -6565,6 +6565,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   function ajouter(ev) {
     if (!ev || !ev.etape) return;
     if (ev.etape === 'reasoning') { marquerReflexion(); return; }
+    if (ev.etape === 'generation' || ev.etape === 'fin-raisonnement') { terminerReflexion(); return; }
     const msg = String(ev.message || ev.etape || '').trim();
     if (!msg) return;
     const dernier = etapes[etapes.length - 1];

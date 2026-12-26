@@ -6046,3 +6046,433 @@ button:active:not(:disabled),
 .athena-modal-save {
   margin-left: auto;
 }
+
+/* ============================================================================
+ * Athéna v6 — BoardUI System (Settings Screen 1, Buttons, Select,
+ * Attachments Screen 2, Local Folders Screen 3, Actions-on-Finish & Motion)
+ * ============================================================================ */
+:root {
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --bui-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --bui-shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+/* 1. Masquer Copier / Régénérer tant que le modèle n'a pas COMPLÈTEMENT fini */
+body.athena-gen-en-cours #msgs > .row.bot:last-of-type .actions,
+body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions,
+body.athena-gen-en-cours #msgs > .row.bot:last-of-type .bubble-actions,
+body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .bubble-actions {
+  display: none !important;
+}
+
+/* 2. Supprimer définitivement les coches vertes sur les lignes d'outils */
+.outil-statut.ok,
+.file-statut.ok {
+  display: none !important;
+}
+
+/* 3. Performance scroll longues conversations */
+#msgs > .row:not(:nth-last-child(-n+6)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+/* 4. BoardUI Button (https://www.boardui.com/components/button) */
+.ui-button,
+.btn-nouvelle,
+.setting-btn,
+.bui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  border-radius: 10px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-med) var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+.ui-button[data-size="sm"] {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+}
+.ui-button[data-size="sm"][data-icon-only="true"] {
+  width: 32px;
+  padding: 0;
+}
+.ui-button[data-variant="secondary"],
+.setting-btn {
+  background: var(--carte);
+  color: var(--texte);
+  border: 1px solid var(--bord-fort);
+  box-shadow: var(--bui-shadow-xs);
+}
+.ui-button[data-variant="secondary"]:hover:not(:disabled),
+.setting-btn:hover:not(:disabled) {
+  background: var(--survol);
+  border-color: var(--bord-fort);
+}
+.ui-button[data-variant="primary"] {
+  background: var(--texte);
+  color: var(--fond);
+  border: 1px solid transparent;
+  box-shadow: var(--bui-shadow-xs);
+}
+.ui-button[data-variant="primary"]:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.ui-button[data-variant="ghost"] {
+  background: transparent;
+  color: var(--texte-muet);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.ui-button[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--survol);
+  color: var(--texte);
+}
+
+/* 5. BoardUI Select (https://www.boardui.com/components/select) */
+select.setting-champ,
+.bui-select,
+.hud-parametres select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px;
+  min-width: 150px;
+  padding: 0 34px 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--bord-fort);
+  background-color: var(--carte);
+  color: var(--texte);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  box-shadow: var(--bui-shadow-xs);
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+select.setting-champ:hover,
+.bui-select:hover,
+.hud-parametres select:hover {
+  background-color: var(--survol);
+}
+select.setting-champ:focus-visible,
+.bui-select:focus-visible,
+.hud-parametres select:focus-visible {
+  outline: none;
+  border-color: var(--texte-muet);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--texte) 10%, transparent);
+}
+
+/* 6. Attachments dans le Composeur (Screen 2 : cartes carrées arrondies 74×74) */
+.composeur-carte.composeur-pill {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  padding: 6px 8px !important;
+}
+.composeur-carte.composeur-pill.has-attachments {
+  border-radius: 22px !important;
+  padding-top: 10px !important;
+}
+.composeur-pill-ligne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+}
+#file-preview.file-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 2px 4px 10px;
+}
+#file-preview.file-preview:empty {
+  display: none !important;
+  padding: 0 !important;
+}
+#file-preview .file-chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 74px;
+  height: 74px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--bui-shadow-xs);
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+#file-preview .file-chip:hover {
+  border-color: var(--texte-muet);
+}
+#file-preview .file-chip.is-image {
+  padding: 0;
+  border-color: var(--bord);
+}
+#file-preview .file-chip.is-image .att-img-full {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 13px;
+}
+#file-preview .file-chip .att-file-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+#file-preview .file-chip .att-file-badge .ico {
+  width: 15px;
+  height: 15px;
+  stroke: #ffffff;
+}
+#file-preview .file-chip .att-ico-pdf { background: #9ca3af; }
+#file-preview .file-chip .att-ico-sheet { background: #2563eb; }
+#file-preview .file-chip .att-ico-slide { background: #9333ea; }
+#file-preview .file-chip .att-ico-code { background: #10b981; }
+#file-preview .file-chip .att-ico-video { background: #6366f1; }
+#file-preview .file-chip .att-ico-doc { background: #64748b; }
+#file-preview .file-chip .att-card-name {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  max-width: 100%;
+}
+#file-preview .file-chip .file-chip-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--survol);
+  color: var(--texte-muet);
+  cursor: pointer;
+}
+#file-preview .file-chip.is-image .file-chip-remove {
+  background: rgba(24, 24, 27, 0.65);
+  color: #ffffff;
+}
+#file-preview .file-chip .file-chip-remove:hover {
+  background: var(--texte);
+  color: var(--fond);
+}
+#file-preview .file-chip .file-chip-remove .ico {
+  width: 11px;
+  height: 11px;
+}
+
+/* 7. Popover Local Folders (Screen 3 : propre, aéré, chemin muet + nom gras) */
+#hud-dossiers.hud-dossiers {
+  min-width: 280px;
+  max-width: 360px;
+  padding: 10px;
+  border-radius: 16px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--bui-shadow-pop);
+}
+#hud-dossiers .hud-dossiers-titre {
+  padding: 4px 10px 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  letter-spacing: 0;
+  text-transform: none;
+}
+#hud-dossiers .hud-dossier-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+#hud-dossiers .hud-dossier-row:hover {
+  background: var(--survol);
+}
+#hud-dossiers .hud-dossier-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+#hud-dossiers .hud-dossier-item.actif {
+  background: var(--survol);
+}
+#hud-dossiers .hud-dossier-item .ico {
+  width: 16px;
+  height: 16px;
+  color: var(--texte-muet);
+  flex-shrink: 0;
+}
+#hud-dossiers .hud-dossier-path {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#hud-dossiers .hud-dossier-parent {
+  color: var(--texte-muet);
+  font-weight: 400;
+}
+#hud-dossiers .hud-dossier-nom {
+  color: var(--texte);
+  font-weight: 500;
+}
+#hud-dossiers .hud-dossier-ext {
+  opacity: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--texte-muet);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 4px;
+  transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+#hud-dossiers .hud-dossier-row:hover .hud-dossier-ext,
+#hud-dossiers .hud-dossier-ext:focus-visible {
+  opacity: 1;
+}
+#hud-dossiers .hud-dossier-ext:hover {
+  background: var(--bord);
+  color: var(--texte);
+}
+#hud-dossiers .hud-dossier-sep {
+  height: 1px;
+  background: var(--bord);
+  margin: 6px 8px;
+}
+
+/* 8. Modale Paramètres BoardUI (Screen 1 + Figma 17:2) */
+.bui-settings-modal.hud-parametres {
+  border-radius: 20px !important;
+  border: 1px solid var(--bord-fort) !important;
+  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.32) !important;
+  overflow: hidden;
+}
+.bui-settings-modal .bui-sidebar {
+  background: color-mix(in srgb, var(--fond) 60%, var(--carte)) !important;
+  border-right: 1px solid var(--bord) !important;
+  padding: 20px 12px !important;
+}
+.bui-settings-modal .bui-nav-group-title {
+  font-size: 0.74rem !important;
+  font-weight: 500 !important;
+  color: var(--texte-muet) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  padding: 6px 10px 4px !important;
+}
+.bui-settings-modal .bui-nav-item {
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+  font-size: 0.84rem !important;
+  color: var(--texte-muet) !important;
+}
+.bui-settings-modal .bui-nav-item:hover {
+  background: var(--survol) !important;
+  color: var(--texte) !important;
+}
+.bui-settings-modal .bui-nav-item.active {
+  background: var(--survol) !important;
+  color: var(--texte) !important;
+  font-weight: 500 !important;
+}
+.bui-settings-modal .bui-main {
+  background: var(--carte) !important;
+  padding: 24px 30px !important;
+}
+.bui-settings-modal .bui-head {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  border-bottom: none !important;
+  padding: 0 0 16px !important;
+}
+.bui-settings-modal .bui-head h3 {
+  font-size: 1.25rem !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+}
+.bui-settings-modal .bui-close {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 999px !important;
+  background: var(--survol) !important;
+  border: none !important;
+  color: var(--texte-muet) !important;
+}
+.bui-settings-modal .bui-close:hover {
+  background: var(--bord-fort) !important;
+  color: var(--texte) !important;
+}
+.bui-settings-modal .bui-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bui-settings-modal .setting-row,
+.bui-settings-modal .pref-item,
+.bui-settings-modal .bui-card-row {
+  background: color-mix(in srgb, var(--fond) 55%, var(--carte));
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  padding: 14px 18px;
+}
+.bui-settings-modal input[type="checkbox"].setting-toggle,
+.bui-settings-modal .pref-toggle input:checked + .slider {
+  accent-color: #2563eb;
+}
