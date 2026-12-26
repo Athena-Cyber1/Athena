@@ -33,9 +33,9 @@
      lancé dans le shim.
      On travaille donc sur un ENREGISTREMENT par requête (`et`), transmis
      explicitement ; `etatDefaut` ne sert plus qu'à l'affichage du diagnostic. */
-  var etatDefaut = { temperature: null, effort: null, effortBaisse: false, cleTour: '', posts: 0 };
+  var etatDefaut = { effort: null, effortBaisse: false, cleTour: '', posts: 0 };
   function nouvelEtat() {
-    return { temperature: null, effort: null, effortBaisse: false, cleTour: '', posts: 0 };
+    return { effort: null, effortBaisse: false, cleTour: '', posts: 0 };
   }
   /* P0 (audit fainéant) : effort explicite transmis PAR LA REQUÊTE
      (body.effort, route.ts → gererChat). Précède la valeur localStorage :
@@ -349,15 +349,7 @@
     { provider: 'nvidia', model: 'deepseek-ai/deepseek-v4.1-flash', name: 'deepseek-v4.1-flash · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 131072 },
     { provider: 'nvidia', model: 'meta/muse-glimmer-30b', name: 'muse-glimmer-30b · nvidia', ctx: 131072 },
     { provider: 'nvidia', model: 'nvidia/nemotron-3-super-120b-a12b', name: 'nemotron-3-super 120b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'moonshotai/kimi-k3', name: 'kimi-k3 · nvidia', efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 262144, mort: true },
-    { provider: 'nvidia', model: 'z-ai/glm-5.3', name: 'glm-5.3 · nvidia', ctx: 131072, mort: true },
-    { provider: 'nvidia', model: 'google/gemma-4-31b-it', name: 'gemma-4-31b · nvidia', ctx: 262144, mort: true },
     { provider: 'nvidia', model: 'meta/llama-3.2-11b-vision-instruct', name: 'llama-3.2-11b vision · nvidia', ctx: 131072, payload: { max_tokens: 16384, seed: 0 } },
-    /* spécialisés : en ligne, mais réponses non conversationnelles */
-    { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v1.1', name: 'riva-translate v1.1 · nvidia (trad.)', payload: { max_tokens: 4096, seed: 0 }, chat: false },
-    { provider: 'nvidia', model: 'nvidia/riva-translate-4b-instruct-v2', name: 'riva-translate v2 · nvidia (trad.)', payload: { max_tokens: 2048, seed: 0 }, chat: false },
-    { provider: 'nvidia', model: 'nvidia/llama-3.1-nemotron-safety-guard-8b-v3', name: 'nemotron-safety-guard · nvidia (garde)', chat: false },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-content-safety', name: 'nemotron-content-safety · nvidia (garde)', payload: { max_tokens: 16384, seed: 0 }, chat: false },
   ];
 
   function keyFor(provider) {
@@ -979,7 +971,9 @@
   /* ---- Agent local (:3020) — exécution de commandes PC ----
      Le navigateur ne peut pas lancer un shell : on délègue à
      mini-services/local-agent (127.0.0.1). Absent → erreur honnête. */
-  var LOCAL_AGENT = 'http://127.0.0.1:3020';
+  var LOCAL_AGENT = (typeof window !== 'undefined' && typeof window.ATHENA_LOCAL_AGENT === 'string' && window.ATHENA_LOCAL_AGENT.trim()
+    ? window.ATHENA_LOCAL_AGENT.trim().replace(/\/+$/, '')
+    : 'http://127.0.0.1:3020');
 
   /* v1.2 (anti-bâclage) : préambule général — le prompt système ne parlait
      que d'outils ; le modèle n'avait aucune consigne de complétude globale. */
@@ -1162,11 +1156,12 @@
      DERNIER message user — exactement là où le modèle lit avant de générer.
      Ajouté sur une COPIE (jamais dans l'historique) pour ne pas s'empiler. */
   function consigneFin(langue) {
-    return '<consigne>AVANT DE RÉPONDRE : LANGUE — réponds en ' + langue
-      + ' et uniquement en ' + langue
-      + ' (aucun mot, aucun caractère d\'une autre langue dans le texte livré, '
-      + 'aucun mélange — le raisonnement interne, lui, peut être dans n\'importe '
-      + 'quelle langue) ; ALLER AU BOUT — livre une réponse 100 % complète jusqu\'à '
+    var regleLangue = langue
+      ? 'LANGUE — réponds en ' + langue + ' et uniquement en ' + langue
+        + ' (aucun mélange de langue dans le texte livré).'
+      : 'LANGUE — réponds strictement dans la même langue que la requête de l\'utilisateur (ne change jamais de langue).';
+    return '<consigne>AVANT DE RÉPONDRE : ' + regleLangue
+      + ' ALLER AU BOUT — livre une réponse 100 % complète jusqu\'à '
       + 'la fin, sans jamais abréger ni utiliser d\'ellipses (« ... », « reste '
       + 'inchangé », « etc. », « à compléter »), et ferme tous les blocs de code '
       + 'et balises ouverts.</consigne>';
@@ -1399,14 +1394,13 @@
      signal, vote majoritaire des messages utiles récents (égalité → le plus
      récent), français par défaut. Heuristique : écritures non latines d'abord,
      puis mots-outils + caractères propres à chaque langue. */
-  var LANGUE_DEFAUT = 'français';
   var MOTS_LANGUE = {
-    'français': /\b(le|la|les|des|une|un|est|dans|pour|avec|que|qui|pas|plus|vous|nous|sur|être|suis|fait|tout|tous|toute|cette|ces|par|comme|mais|où|comment|pourquoi|peux|peut|bonjour|merci|en|de|du|au|aux|je|tu|elles|leur|leurs|sa|son|ses|c\'est|qu\'est|s\'il|plaît|explique|expliquez|deux|trois|phrases|très|aussi|donc|ensuite|puis|donne|dis|montre|oui|veut|veux)\b/gi,
-    'anglais': /\b(the|and|is|of|to|in|for|with|that|not|you|are|this|from|have|what|how|why|when|where|which|who|can|should|would|could|must|please|thanks|hello|explain|sentences?|two|three|write|give|list|show|tell|about|into|over|then|also|because|these|those)\b/gi,
-    'espagnol': /\b(el|los|las|una|es|en|para|con|que|no|más|usted|por|cómo|qué|gracias|explica|haz|hola|dos|frases|este|esta|pero|muy|también|puedes|puede|hacer)\b/gi,
-    'italien': /\b(il|lo|gli|una|è|di|per|con|che|non|più|nel|come|cosa|grazie|spiega|questo|questa|molto|anche|puoi|può|fare|ciao)\b/gi,
-    'allemand': /\b(der|die|das|ist|und|mit|für|nicht|sie|ein|eine|zu|wie|was|bitte|danke|erkläre|schreibe|auch|aber|noch|wenn)\b/gi,
-    'portugais': /\b(um|uma|é|em|para|com|que|não|você|por|como|obrigado|explica|esta|este|muito|também|pode|fazer|olá)\b/gi,
+    'français': /\b(le|la|les|des|une|un|est|dans|pour|avec|que|qui|pas|plus|vous|nous|sur|être|suis|fait|tout|tous|toute|cette|ces|par|comme|mais|où|comment|pourquoi|peux|peut|bonjour|salut|merci|en|de|du|au|aux|je|tu|elles|leur|leurs|sa|son|ses|c\'est|qu\'est|s\'il|plaît|explique|expliquez|deux|trois|phrases|très|aussi|donc|ensuite|puis|donne|dis|montre|oui|veut|veux|ouvre|fais|aide|corrige|crée)\b/gi,
+    'anglais': /\b(the|and|is|of|to|in|for|with|that|not|you|are|this|from|have|what|how|why|when|where|which|who|can|should|would|could|must|please|thanks|hello|hi|hey|explain|sentences?|two|three|write|give|list|show|tell|about|into|over|then|also|because|these|those|open|fix|help|create|make|run|build|check)\b/gi,
+    'espagnol': /\b(el|los|las|una|es|en|para|con|que|no|más|usted|por|cómo|qué|gracias|explica|haz|hola|dos|frases|este|esta|pero|muy|también|puedes|puede|hacer|abre|ayuda)\b/gi,
+    'italien': /\b(il|lo|gli|una|è|di|per|con|che|non|più|nel|come|cosa|grazie|spiega|questo|questa|molto|anche|puoi|può|fare|ciao|apri|aiuta)\b/gi,
+    'allemand': /\b(der|die|das|ist|und|mit|für|nicht|sie|ein|eine|zu|wie|was|bitte|danke|erkläre|schreibe|auch|aber|noch|wenn|hallo|öffne|hilf)\b/gi,
+    'portugais': /\b(um|uma|é|em|para|com|que|não|você|por|como|obrigado|explica|esta|este|muito|também|pode|fazer|olá|abra|ajuda)\b/gi,
     'néerlandais': /\b(de|het|een|is|van|en|voor|met|dat|niet|u|wat|hoe|leg|uit)\b/gi,
     'polonais': /\b(jest|nie|się|że|co|jak|dla|przez|dziękuję|napisz|wyjaśnij)\b/gi,
     'russe': /[а-яё]/i,
@@ -1416,8 +1410,6 @@
     'arabe': /[؀-ۿ]/,
     'grec': /[Ͱ-Ͽ]/,
   };
-  /* caractères propres (ou très typiques) : départagent les courtes demandes
-     qui ne contiennent pas assez de mots-outils. */
   var SIGNES_LANGUE = {
     'français': /[âçêëîïôûœÿ]/g,
     'espagnol': /[ñ¿¡]/g,
@@ -1427,14 +1419,12 @@
   };
   var ECRITURES = ['japonais', 'coréen', 'chinois', 'arabe', 'grec', 'russe'];
   function langueDeTexte(txt) {
-    var s = String(txt || '');
+    var s = String(txt || '').trim();
     if (!s) return null;
-    /* écritures non latines : détermination certaine, AVANT tout seuil —
-       « 你好 » ne pèse que 4 caractères mais est sans ambiguïté. */
     for (var e = 0; e < ECRITURES.length; e++) {
       if (MOTS_LANGUE[ECRITURES[e]].test(s)) return ECRITURES[e];
     }
-    if (s.replace(/\s/g, '').length < 6) return null;
+    var mots = s.split(/\s+/).filter(Boolean);
     var scores = {};
     Object.keys(MOTS_LANGUE).forEach(function (lang) {
       if (ECRITURES.indexOf(lang) >= 0) return;
@@ -1444,11 +1434,15 @@
       var sg = SIGNES_LANGUE[lang];
       if (sg) { sg.lastIndex = 0; scores[lang] += (s.match(sg) || []).length; }
     });
-    var best = null, bestN = 0;
-    Object.keys(scores).forEach(function (k) { if (scores[k] > bestN) { bestN = scores[k]; best = k; } });
-    /* 1 seul mot-outil isolé : insuffisant pour trancher (un « est » anglais
-       ou un « for » technique ne font pas une langue) */
+    var best = null, bestN = 0, secondN = 0;
+    Object.keys(scores).forEach(function (k) {
+      if (scores[k] > bestN) { secondN = bestN; bestN = scores[k]; best = k; }
+      else if (scores[k] > secondN) { secondN = scores[k]; }
+    });
     if (best && bestN >= 2) return best;
+    /* Requête courte (1 à 4 mots, ex. "hello", "open calc", "hola") :
+       1 mot caractéristique unique suffit pour ne pas forcer le français. */
+    if (best && bestN === 1 && secondN === 0 && mots.length <= 4) return best;
     return null;
   }
   function langueDemande(msgs) {
@@ -1456,21 +1450,15 @@
       var utiles = (msgs || []).filter(function (m) {
         if (!m || m.role !== 'user' || typeof m.content !== 'string') return false;
         var c = m.content;
-        if (c.indexOf('<resultat_commande>') >= 0) return false;   // enveloppe FR
+        if (c.indexOf('<resultat_commande>') >= 0) return false;
         if (c.indexOf('=== RÉSULTAT') === 0) return false;
         if (c.indexOf('<consigne>') >= 0) return false;
         if (c.indexOf('Commande(s) exécutée(s)') === 0) return false;
         return true;
       }).slice(-6);
-      if (!utiles.length) return LANGUE_DEFAUT;
-      /* 1) LA requête = le dernier message utilisateur réel : s'il porte un
-         signal, il prime. Sans cela, une conversation antérieure en français
-         faisait basculer en français une nouvelle demande rédigée en anglais
-         (constaté en test : 4 demandes sur 5 détectées à tort « français »). */
+      if (!utiles.length) return null;
       var lDernier = langueDeTexte(utiles[utiles.length - 1].content);
       if (lDernier) return lDernier;
-      /* 2) à défaut : vote majoritaire des messages utiles récents, l'égalité
-         étant départagée en faveur du PLUS RÉCENT (parcours de la fin). */
       var score = {};
       var ordre = [];
       utiles.forEach(function (m) {
@@ -1481,8 +1469,8 @@
       for (var i = ordre.length - 1; i >= 0; i--) {
         if (!best || score[ordre[i]] >= score[best]) best = ordre[i];
       }
-      return best || LANGUE_DEFAUT;
-    } catch (e) { return LANGUE_DEFAUT; }
+      return best || null;
+    } catch (e) { return null; }
   }
 
   /* v20261224 : le jeton de l'agent local est OBLIGATOIRE sur toutes ses

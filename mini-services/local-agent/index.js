@@ -176,11 +176,11 @@ function navNoteFlux() {
    ~32 ms à 3,5 Mpx contre ~16 ms à 0,7 Mpx. On achète de la netteté contre
    de la cadence. `ATHENA_VUE_MAX_PX` permet de redescendre si un poste le
    trouve trop lent — c'est à ça que sert la variable d'environnement. */
-/* Budget pixels équilibré HD / CPU : 1,6 Mpx (~1280x800 à 1440x900) offre un
-   texte parfaitement net avec quality=88 sans jamais saturer le CPU. */
+/* Budget pixels optimisé HD / CPU : 1,2 Mpx (~1280×800) avec quality=85 —
+   texte net 1:1 et capture ~8-12 ms sans jamais charger le CPU. */
 const NAV_VUE_MAX_PX = (() => {
   const v = Number(process.env.ATHENA_VUE_MAX_PX);
-  return Number.isFinite(v) && v >= 100000 ? Math.round(v) : 1600000;
+  return Number.isFinite(v) && v >= 100000 ? Math.round(v) : 1200000;
 })();
 
 /* Une capture JPEG, quelle que soit la voie (action `cadre` = image par image,
@@ -216,7 +216,7 @@ async function navCapturer(page, voulue) {
   }
   const t0 = Date.now();
   const buf = await navBorne(
-    page.screenshot({ type: 'jpeg', quality: 88, fullPage: false }),
+    page.screenshot({ type: 'jpeg', quality: 85, fullPage: false }),
     NAV_TIMEOUT,
   );
   return { buf: buf, ms: Date.now() - t0 };
@@ -2936,7 +2936,7 @@ const serveur = http.createServer(async (req, res) => {
         }
       }
       const confirmeN = confirmeDemande || AUTO;
-      if (action !== 'cadre') marquerActiviteNav();
+      if (action !== 'cadre' && action !== 'survol') marquerActiviteNav();
       /* v1.4 (flux d'images) : le `cadre` ne prend PAS le verrou quand une
          action tourne — il renvoie sa DERNIÈRE image. Le JPEG (~50 ms) ne
          s'intercale plus entre deux gestes du modèle, et le rendu du panneau

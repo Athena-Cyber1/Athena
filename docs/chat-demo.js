@@ -7478,9 +7478,8 @@ function bulle(role, contenu, outil, meta, options) {
     b.textContent = contenu; // un message TAPÉ n'est pas du Markdown
   }
   if (meta && Array.isArray(meta.traces) && meta.traces.length) {
-    const groupe = creerGroupeActivite();
-    meta.traces.forEach((trace) => ajouterTraceAuGroupe(groupe, trace));
-    b.appendChild(groupe);
+    /* Supprimé : les blocs outils portent déjà leur propre sortie sans doublon « Exécuté N commandes ». */
+
   }
   /* v9.5 : fichiers joints du message (affichés, pas cousus dans le texte) */
   if (meta && meta.attachments && meta.attachments.length) {
@@ -11097,7 +11096,7 @@ let hnavBoiteSuivie = false;
    la pixelisation. Un tres grand panneau sur un ecran dense depasse donc le
    budget plutot que d'etre flou — c'est le bon arbitrage : un exces de pixels
    coute du transport, un manque coute de la lisibilite. */
-const HNAV_PIXELS_MAX = 3500000;
+const HNAV_PIXELS_MAX = 1200000;
 /* v20261007 (ff) : INSTRUMENTATION DE LA LATENCE DU PANNEAU NAVIGATEUR.
    Trois etapes mesurees par image :
      decodage  — de la pose de `src` a l image prete a etre affichee
@@ -11358,7 +11357,16 @@ function hnavFluxImage(charge, w, h) {
   if (hnavBlobAttente && hnavBlobAttente !== u) hnavRevoquer(hnavBlobAttente);
   hnavBlobAttente = u;
   hnavCapture = u;
-  if (hudNavigateurOuvert()) rendreHudNavigateur();
+  if (!hudNavigateurOuvert()) return;
+  const imgExistante = document.querySelector('#navigateur-corps img.navigateur-img');
+  if (imgExistante && !hnavWebActif && hnavEtat === 'pret') {
+    const ancien = imgExistante.dataset.blobUrl || '';
+    imgExistante.src = u;
+    imgExistante.dataset.blobUrl = u;
+    if (ancien && ancien !== u) hnavRevoquer(ancien);
+    return;
+  }
+  rendreHudNavigateur();
 }
 
 /* Métadonnées : changement d'URL / d'état poussé avec l'image. */
@@ -12052,10 +12060,10 @@ function ouvrirHudNavigateur(depuisSidebar) {
     hnavEchoPoint(e);
     if (hnavSaisie || hnavGlisse) return;
     const maintenant = Date.now();
-    if (maintenant - survolT < 80) return;
+    if (maintenant - survolT < 220) return;
     const p = hnavVersPage(corps, e);
     if (!p) return;
-    if (Math.abs(p.x - survolX) < 5 && Math.abs(p.y - survolY) < 5) return;
+    if (Math.abs(p.x - survolX) < 16 && Math.abs(p.y - survolY) < 16) return;
     survolT = maintenant;
     survolX = p.x;
     survolY = p.y;
