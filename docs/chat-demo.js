@@ -1281,30 +1281,42 @@ function ouvrirConversation(id) {
   try {
     msgsEl.replaceChildren();
     if (c.messages.length === 0) exemplesInitiaux();
-    else c.messages.forEach((m) => {
-      /* v1.2 : les messages _exec (journal technique des commandes, pour le
-         modèle uniquement) ne REJOUENT pas en bulles visibles — avant, à
-         chaque réouverture on voyait des bulles « Vous : Commande(s)
-         exécutée(s)… === RÉSULTAT DE TA DERNIÈRE COMMANDE === », comme si le
-         modèle recréait des messages. C'est le défaut exact « il recrée un
-         message au lieu de continuer ». */
-      if (m && m._exec) return;
-      /* v7.2.2 : UN message corrompu (ancien format, champ inattendu) ne doit
-         JAMAIS tuer tout le rejeu ni la sidebar - on rend un placeholder et on
-         continue (avant : exception -> module mort au chargement). */
-      try {
-        bulle(m.role === 'user' ? 'user' : 'assistant', m.content, m.outil, { verification: m.verification, rag: m.rag, raisonnement: m.raisonnement, attachments: m.attachments || null, traces: m.traces || null });
-      } catch (e) {
-        if (console && console.warn) console.warn('rejeu : message non rendu', e);
-        bulle('assistant', '(message non affiché - erreur de rejeu)');
+    else {
+      /* Regroupe les tours consécutifs d'une même chaîne d'outils assistant
+         (séparés uniquement par des messages techniques _exec) en UN SEUL
+         message visuel propre, avec une seule barre d'actions en bas. */
+      const groupes = [];
+      for (const m of c.messages) {
+        if (!m || m._exec) continue;
+        const role = m.role === 'user' ? 'user' : 'assistant';
+        const prec = groupes[groupes.length - 1];
+        if (role === 'assistant' && prec && prec.role === 'assistant') {
+          prec.content = [prec.content, m.content].filter(Boolean).join('\n\n');
+          if (m.raisonnement) {
+            prec.raisonnement = [prec.raisonnement, m.raisonnement].filter(Boolean).join('\n\n---\n\n');
+          }
+          if (m.outil) prec.outil = m.outil;
+          if (m.verification) prec.verification = m.verification;
+          if (m.rag) prec.rag = m.rag;
+        } else {
+          groupes.push({ ...m, role });
+        }
       }
-    });
+      groupes.forEach((m) => {
+        try {
+          bulle(m.role, m.content, m.outil, { verification: m.verification, rag: m.rag, raisonnement: m.raisonnement, attachments: m.attachments || null, traces: null });
+        } catch (e) {
+          if (console && console.warn) console.warn('rejeu : message non rendu', e);
+          bulle('assistant', '(message non affiché - erreur de rejeu)');
+        }
+      });
+    }
     rendreConversations();
     sauverConversations();
   } finally {
     setTimeout(() => { renduVueEnCours = false; }, 0);
   }
-  saisieEl.focus();
+  try { saisieEl.focus({ preventScroll: true }); } catch (_) {}
   /* v1.2 (audit UI) : après (re)chargement ou changement de conversation, on
      repart d'en BAS (dernier message) — sans ça l'utilisateur atterrit en
      haut, au premier message. Respecte defilementAuto. */
@@ -3515,14 +3527,10 @@ function creerBlocFichier(params, contenu) {
   tete.setAttribute('role', 'button');
   tete.title = 'Ouvrir l’aperçu : ' + chemin;
   const ouvrir = () => {
-    if (/\.(html?|xhtml|svg)$/i.test(chemin) && texte) {
-      ouvrirInterpreteur(nomBaseFichier(chemin), texte);
-      return;
+    const contenuReel = carte._contenuComplet != null ? carte._contenuComplet : texte;
+    if (typeof ouvrirCodeDansSidebar === 'function') {
+      ouvrirCodeDansSidebar({ nom: nomBaseFichier(chemin), chemin, contenu: contenuReel });
     }
-    document.querySelectorAll('.file-bloc.ouvert').forEach((c) => { if (c !== carte) c.classList.remove('ouvert'); });
-    carte.classList.add('ouvert');
-    ouvrirHudFichier(chemin, carte._contenuComplet != null ? carte._contenuComplet : texte, carte);
-    if (document.getElementById('hud-fichier')?.hidden) carte.classList.remove('ouvert');
   };
   tete.addEventListener('click', ouvrir);
   tete.addEventListener('keydown', (e) => {
@@ -7946,8 +7954,8 @@ async function genererReponse(convo, opts) {
   /* v20260926b (direct) : la frappe et la réflexion s'affichent EN DIRECT. */
   const diffusion = creerZoneDiffusion(think, panneau, vueOuverte);
   diffusionActive = diffusion;
-  utilisateurRemonte = false;
-  if (vueOuverte() && preferences.defilementAuto) msgsEl.scrollTop = msgsEl.scrollHeight;
+  if (!suiteBox) utilisateurRemonte = false;
+  if (vueOuverte() && preferences.defilementAuto && !utilisateurRemonte) msgsEl.scrollTop = msgsEl.scrollHeight;
   controleurEnCours = new AbortController();
   /* v20261007 : le ■ doit arrêter TOUTES les générations, pas seulement la
      dernière. Un slot unique était écrasé par chaque nouvelle génération
@@ -8334,7 +8342,7 @@ if (dernierTracer) { try { dernierTracer = null; } catch (_) {} }
        frappe non interruptible, occupe bloqué, texte non persisté si F5. */
 controleurEnCours = null;
     if (ctrlGenLocal) ctrlsGenerations.delete(ctrlGenLocal);
-    if (vueOuverte() && preferences.defilementAuto) msgsEl.scrollTop = msgsEl.scrollHeight;
+    if (vueOuverte() && preferences.defilementAuto && !utilisateurRemonte && presDuBas()) msgsEl.scrollTop = msgsEl.scrollHeight;
     /* §8.7 : le dé-verrouillage est COMPTEUR-driven (une suite en cours
        garde ■) et subordonné au verrou de chaîne (le finally précède le
        .then de la chaîne). */
@@ -8342,7 +8350,7 @@ controleurEnCours = null;
     if (!generationsEnCours && !verrouChaine) occupe = false;
     majBoutonArret();
     majBouton();
-    if (vueOuverte()) saisieEl.focus();
+    if (vueOuverte()) { try { saisieEl.focus({ preventScroll: true }); } catch (_) {} }
   }
 }
 /* v9.4 — limite de saisie (audit : aucune borne) : 8 000 caractères, côté
@@ -9345,7 +9353,11 @@ window.addEventListener('resize', () => {
    largeur du HUD en padding (conversation + barre latérale se réadaptent,
    jamais recouvertes). Code masqué par défaut : le rendu occupe tout le
    HUD, le bouton « Code » révèle l'éditeur (split interne réglable). */
-function ouvrirInterpreteur(nom, code, opts) {
+function ouvrirInterpreteur(nom, code) {
+  if (typeof ouvrirCodeDansSidebar === 'function' && nom && code != null) {
+    ouvrirCodeDansSidebar({ nom: String(nom), chemin: String(nom), contenu: String(code) });
+  }
+  return;
   if (!interpreteurEl) return;
   adaptationHudManuelle = false;
   if (interpreteurNomEl) interpreteurNomEl.textContent = nom || 'sans-titre.html';
@@ -10910,17 +10922,9 @@ function majBadgeNavigateur() {
 }
 
 /* v1.6 : bandeau d'état du HUD (rangée 3 de l'en-tête). Vide = caché. */
-function hnavInfo(msg, err) {
+function hnavInfo() {
   const el = document.getElementById('navigateur-info');
-  if (!el) return;
-  const t = msg ? String(msg) : '';
-  if (!t) {
-    if (!el.hidden) { el.hidden = true; el.textContent = ''; el.classList.remove('hnav-info-err'); }
-    return;
-  }
-  if (el.textContent !== t) el.textContent = t;
-  el.classList.toggle('hnav-info-err', Boolean(err));
-  el.hidden = false;
+  if (el) { el.hidden = true; el.textContent = ''; }
 }
 
 /* Dernière action du MODÈLE — appelé depuis clore(). On n'y garde QUE l'état

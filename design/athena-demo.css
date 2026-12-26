@@ -3851,6 +3851,12 @@ dl.hud-contexte-lignes dd {
 }
 .rside-more-link:hover { color: var(--texte); background: var(--carte-doux); }
 
+/* Suppression définitive de l'ancien HUD interpréteur et du bandeau #navigateur-info */
+#interpreteur,
+#navigateur-info {
+  display: none !important;
+}
+
 /* Vue 2 : Explorateur de fichiers centré au milieu de l'écran, sans flou arrière */
 .rside-fichiers {
   position: fixed;
