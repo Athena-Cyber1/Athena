@@ -2,8 +2,8 @@
 /* ============================================================================
  * Athéna — Indicateur d'activité BoardUI Agent Thinking ("working")
  * Reproduction fidèle de https://www.boardui.com/components/agent-thinking
- * (variant="wave" : grille 3×3 vague diagonale + label "working" shimmer +
- * chronomètre temps réel 0.0s) qui suit automatiquement le fil de discussion.
+ * (variant="wave" : grille 3×3 vague diagonale + label "working" shimmer,
+ * sans chronomètre), aligné dans la colonne du fil et masqué pendant la réflexion.
  * ============================================================================ */
 (function () {
   'use strict';
@@ -44,17 +44,12 @@
   var rootEl = null;
   /** @type {HTMLSpanElement[]} */
   var dotEls = [];
-  /** @type {HTMLSpanElement | null} */
-  var timerEl = null;
   /** @type {ReturnType<typeof setInterval> | null} */
   var waveInterval = null;
-  /** @type {ReturnType<typeof setInterval> | null} */
-  var timerInterval = null;
   /** @type {MutationObserver | null} */
   var msgsObserver = null;
   var active = false;
   var phase = 0;
-  var startedAt = 0;
   var repositioning = false;
 
   function prefersReducedMotion() {
@@ -95,12 +90,7 @@
     label.setAttribute('aria-label', 'working');
     label.textContent = 'working';
 
-    var timer = document.createElement('span');
-    timer.className = 'bui-agent-thinking-timer';
-    timer.textContent = '0.0s';
-    timerEl = timer;
-
-    wrap.append(dots, label, timer);
+    wrap.append(dots, label);
     rootEl = wrap;
     return rootEl;
   }
@@ -130,17 +120,7 @@
     msgsObserver.observe(msgs, { childList: true });
   }
 
-  function startLoops() {
-    startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (timerEl) timerEl.textContent = '0.0s';
-    if (!timerInterval) {
-      timerInterval = setInterval(function () {
-        if (!active || !timerEl) return;
-        var now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        var sec = Math.max(0, (now - startedAt) / 1000);
-        timerEl.textContent = sec.toFixed(1) + 's';
-      }, 100);
-    }
+  function startLoop() {
     if (!waveInterval && !prefersReducedMotion()) {
       phase = 0;
       waveInterval = setInterval(function () {
@@ -154,16 +134,19 @@
     }
   }
 
-  function stopLoops() {
+  function stopLoop() {
     if (waveInterval) { clearInterval(waveInterval); waveInterval = null; }
-    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  }
+
+  function isReasoningNow() {
+    return typeof document !== 'undefined' && Boolean(document.body && document.body.classList.contains('athena-reflexion-en-cours'));
   }
 
   /**
    * @param {boolean} on
    */
   function setActive(on) {
-    var next = Boolean(on);
+    var next = Boolean(on) && !isReasoningNow();
     if (next === active) {
       if (next) keepAtBottom();
       return;
@@ -175,9 +158,9 @@
       bindMsgsObserver();
       el.hidden = false;
       keepAtBottom();
-      startLoops();
+      startLoop();
     } else {
-      stopLoops();
+      stopLoop();
       el.hidden = true;
       if (el.parentNode) el.parentNode.removeChild(el);
     }
@@ -185,7 +168,9 @@
 
   function syncFromBody() {
     if (typeof document === 'undefined' || !document.body) return;
-    setActive(document.body.classList.contains('athena-gen-en-cours'));
+    var enGen = document.body.classList.contains('athena-gen-en-cours');
+    var enRefl = document.body.classList.contains('athena-reflexion-en-cours');
+    setActive(enGen && !enRefl);
   }
 
   function init() {
@@ -202,6 +187,7 @@
 
   var api = {
     setActive: setActive,
+    syncFromBody: syncFromBody,
     isActive: function () { return active; },
     keepAtBottom: keepAtBottom,
   };

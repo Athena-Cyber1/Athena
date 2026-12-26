@@ -448,6 +448,10 @@ function libererApercu(fichier) {
     try { URL.revokeObjectURL(fichier.apercu); } catch (_) {}
     fichier.apercu = null;
   }
+  if (fichier && fichier.apercuVideo) {
+    try { URL.revokeObjectURL(fichier.apercuVideo); } catch (_) {}
+    fichier.apercuVideo = null;
+  }
 }
 /* Doublon extensionFichier supprimé (audit JS) — définition unique en tête de fichier. */
 
@@ -467,8 +471,29 @@ async function ajouterFichiers(liste) {
         labelOk: 'OK', info: true }).catch(() => {});
       continue;
     }
-    /* puce immédiate (« … envoi »), mise à jour à la fin du transfert */
-    const attente = { name: fichier.name, size: fichier.size, status: 'uploading', chunks: 0, file_id: null, erreur: null };
+    /* puce immédiate (« … envoi »), avec aperçu visuel instantané pour photos & vidéos */
+    const extInit = String(extensionFichier(fichier.name) || '').toLowerCase();
+    const estImgInit = (fichier.type && fichier.type.indexOf('image/') === 0)
+      || /^(png|jpe?g|gif|webp|bmp|avif|ico|svg)$/.test(extInit);
+    const estVidInit = (fichier.type && fichier.type.indexOf('video/') === 0)
+      || /^(mp4|webm|mov|mkv|avi|m4v|ogv)$/.test(extInit);
+    let apercuInit = null;
+    let apercuVideoInit = null;
+    try {
+      if (estImgInit && typeof URL !== 'undefined' && URL.createObjectURL) apercuInit = URL.createObjectURL(fichier);
+      else if (estVidInit && typeof URL !== 'undefined' && URL.createObjectURL) apercuVideoInit = URL.createObjectURL(fichier);
+    } catch (_) {}
+    const attente = {
+      name: fichier.name,
+      size: fichier.size,
+      type: fichier.type || '',
+      status: 'uploading',
+      chunks: 0,
+      file_id: null,
+      erreur: null,
+      apercu: apercuInit,
+      apercuVideo: apercuVideoInit,
+    };
     fichiersJoints.push(attente);
     afficherFichiers(); majBouton();
     const texteLocal = await lireTexteSiPossible(fichier);
@@ -669,15 +694,30 @@ function afficherFichiers() {
       + (sansTexte ? ' · sans texte lisible' : '')
       + (fichier.status === 'failed' && fichier.erreur ? ' · ' + fichier.erreur : '');
 
-    if (image) {
+    const imgUrl = (image && image.url) || fichier.apercu || (fichier.file_id && imagesFichiers.get(fichier.file_id)) || null;
+    const vidUrl = fichier.apercuVideo || null;
+    if (imgUrl) {
       chip.classList.add('is-image');
       const vignette = document.createElement('img');
       vignette.className = 'att-img-full file-chip-image';
-      vignette.src = image.url;
+      vignette.src = imgUrl;
       vignette.alt = fichier.name;
       vignette.loading = 'lazy';
       vignette.decoding = 'async';
       chip.appendChild(vignette);
+    } else if (vidUrl) {
+      chip.classList.add('is-video');
+      const vid = document.createElement('video');
+      vid.className = 'att-img-full';
+      vid.src = vidUrl + '#t=0.1';
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'metadata';
+      const playBadge = document.createElement('span');
+      playBadge.className = 'att-video-play';
+      playBadge.setAttribute('aria-hidden', 'true');
+      playBadge.appendChild(icoSvg('play'));
+      chip.append(vid, playBadge);
     } else {
       let badgeCls = 'att-ico-doc';
       let icoNom = 'file';
@@ -2250,34 +2290,34 @@ function creerLigneOption(titre, description, controle) {
 }
 /* v20260926l : choix du thème Sombre/Clair (toute la page). */
 function creerChoixTheme() {
-  const groupe = document.createElement('div');
-  groupe.className = 'theme-choix';
-  groupe.setAttribute('role', 'group');
-  groupe.setAttribute('aria-label', 'Thème de l’interface');
-  const boutons = {};
-  const rafraichir = () => {
-    const clair = preferences.theme === 'light';
-    boutons.sombre.setAttribute('aria-pressed', String(!clair));
-    boutons.clair.setAttribute('aria-pressed', String(clair));
-  };
-  [['sombre', 'Sombre', 'dark'], ['clair', 'Clair', 'light']].forEach(([cle, libelle, valeur]) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = libelle;
-    b.addEventListener('click', () => { enregistrerPreference('theme', valeur); rafraichir(); });
-    groupe.appendChild(b);
-    boutons[cle] = b;
+  const sel = document.createElement('select');
+  sel.className = 'bui-select';
+  sel.setAttribute('aria-label', 'Thème de l’interface');
+  [['dark', 'Sombre'], ['light', 'Clair']].forEach(([val, lbl]) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = lbl;
+    sel.appendChild(opt);
   });
-  rafraichir();
-  const ligne = creerLigneOption('Thème', 'Sombre ou clair, sur toute la page.', groupe);
-  return ligne;
+  sel.value = preferences.theme === 'light' ? 'light' : 'dark';
+  sel.addEventListener('change', () => enregistrerPreference('theme', sel.value));
+  return creerLigneOption('Thème', 'Sombre ou clair, sur toute la page.', sel);
 }
 function creerInterrupteur(cle, titre, description) {
+  const wrap = document.createElement('span');
+  wrap.className = 'bui-switch';
   const check = document.createElement('input');
   check.type = 'checkbox';
+  check.className = 'bui-switch-input';
   check.checked = Boolean(preferences[cle]);
   check.addEventListener('change', () => enregistrerPreference(cle, check.checked));
-  return creerLigneOption(titre, description, check);
+  const track = document.createElement('span');
+  track.className = 'bui-switch-track';
+  const thumb = document.createElement('span');
+  thumb.className = 'bui-switch-thumb';
+  track.appendChild(thumb);
+  wrap.append(check, track);
+  return creerLigneOption(titre, description, wrap);
 }
 /* v1.2 (anti-bâclage, item 15) : ligne de réglage numérique (contexte local). */
 function creerLigneNombre(cle, titre, description) {
@@ -2616,37 +2656,27 @@ function afficherParametres(ongletActif = 'Apparence') {
       );
     } else if (nom === 'Confidentialité') {
       description.textContent = 'Les données de cette démo restent sur cet appareil.';
-      const bouton = document.createElement('button');
-      bouton.type = 'button';
-      bouton.className = 'settings-tab';
-      bouton.style.marginTop = '18px';
-      bouton.textContent = 'Effacer l’historique de cette session';
-      bouton.addEventListener('click', () => {
+      const mkBuiBtn = (txt, variant, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ui-button';
+        b.dataset.variant = variant;
+        b.dataset.size = 'sm';
+        b.textContent = txt;
+        b.addEventListener('click', onClick);
+        return b;
+      };
+      const rowExp = creerLigneOption('Exporter la discussion', 'Télécharger la conversation courante au format Markdown.', mkBuiBtn('Exporter (.md)', 'secondary', () => exporterConversation(idConversation)));
+      const rowAll = creerLigneOption('Exporter tout l’historique', 'Sauvegarder toutes les discussions locales.', mkBuiBtn('Tout exporter', 'secondary', exporterToutesConversations));
+      const rowImp = creerLigneOption('Importer des discussions', 'Restaurer un ou plusieurs fichiers Markdown.', mkBuiBtn('Importer', 'secondary', () => entreeImportFichiers.click()));
+      const rowClr = creerLigneOption('Effacer cette session', 'Supprime les messages de la discussion ouverte.', mkBuiBtn('Effacer', 'danger', () => {
         const c = conversationOuverte();
         c.messages = [];
         c.maj = Date.now();
         sauverConversations();
         ouvrirConversation(c.id);
-      });
-      const exporterCourante = document.createElement('button');
-      exporterCourante.type = 'button';
-      exporterCourante.className = 'settings-tab';
-      exporterCourante.style.marginTop = '8px';
-      exporterCourante.textContent = 'Exporter la conversation courante (.md)';
-      exporterCourante.addEventListener('click', () => exporterConversation(idConversation));
-      const exporterTout = document.createElement('button');
-      exporterTout.type = 'button';
-      exporterTout.className = 'settings-tab';
-      exporterTout.style.marginTop = '8px';
-      exporterTout.textContent = 'Exporter toutes les conversations (.md)';
-      exporterTout.addEventListener('click', exporterToutesConversations);
-      const importerFichiers = document.createElement('button');
-      importerFichiers.type = 'button';
-      importerFichiers.className = 'settings-tab';
-      importerFichiers.style.marginTop = '8px';
-      importerFichiers.textContent = 'Importer des conversations (.md)';
-      importerFichiers.addEventListener('click', () => entreeImportFichiers.click());
-      contenu.append(bouton, exporterCourante, exporterTout, importerFichiers);
+      }));
+      contenu.append(rowExp, rowAll, rowImp, rowClr);
     } else if (nom === 'Entraînement') {
       description.textContent = 'Vos échanges et vos corrections servent à ré-entraîner l’IA. Tout reste sur cet appareil.';
       const info = document.createElement('p');
@@ -6436,6 +6466,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   const details = document.createElement('details');
   details.className = 'activite-live sh-reasoning';
   details.open = false;
+  details.hidden = true;
 
   const summary = document.createElement('summary');
   summary.className = 'activite-tete ui-tl';
@@ -6509,13 +6540,19 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   function marquerReflexion() {
     if (termine || reflexionClose) return;
     aPensee = true;
+    details.hidden = false;
     if (!enReflexion) {
       enReflexion = true;
       tReflDebut = performance.now();
       animerTitre('Réflexion');
       details.classList.add('en-cours');
-      /* shadcn Reasoning : s’ouvre automatiquement pendant le flux de pensée, puis se replie dès la fin */
       details.open = true;
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.add('athena-reflexion-en-cours');
+      }
+      if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.syncFromBody === 'function') {
+        window.AthenaWorking.syncFromBody();
+      }
       demarrerChrono();
     }
   }
@@ -6525,9 +6562,16 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
     arreterChrono();
     details.classList.remove('en-cours');
     details.open = false;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('athena-reflexion-en-cours');
+    }
+    if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.syncFromBody === 'function') {
+      window.AthenaWorking.syncFromBody();
+    }
     if (reflexionClose) return;
     reflexionClose = true;
     if (aPensee) {
+      details.hidden = false;
       const base = tReflDebut != null ? tReflDebut : t0;
       dureeReflSec = Math.max(0, Math.round((performance.now() - base) / 1000));
       animerTitre(dureeReflSec >= 1 ? 'Réfléchi pendant' : 'Réfléchi');
@@ -7870,11 +7914,14 @@ function majBoutonArret() {
   if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setActive === 'function') {
     window.AthenaWorking.setActive(enTravail);
   }
-  if (!enTravail && typeof msgsEl !== 'undefined' && msgsEl && typeof msgsEl.querySelectorAll === 'function') {
-    msgsEl.querySelectorAll('.activite-live.en-cours').forEach((el) => {
-      el.classList.remove('en-cours');
-      if (el.open) el.open = false;
-    });
+  if (!enTravail) {
+    if (document.body) document.body.classList.remove('athena-reflexion-en-cours');
+    if (typeof msgsEl !== 'undefined' && msgsEl && typeof msgsEl.querySelectorAll === 'function') {
+      msgsEl.querySelectorAll('.activite-live.en-cours').forEach((el) => {
+        el.classList.remove('en-cours');
+        if (el.open) el.open = false;
+      });
+    }
   }
   if (occupe) {
     btnEl.replaceChildren(icoSvg('stop'));

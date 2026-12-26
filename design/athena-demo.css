@@ -1308,9 +1308,10 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte-muet);
 }
 .activite-corps {
-  margin: 5px 0 4px 2px;
-  padding: 4px 0 4px 12px;
-  border-left: 2px solid var(--bord);
+  margin: 4px 0 4px 0;
+  padding: 2px 0;
+  border-left: none;
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3149,11 +3150,13 @@ dl.hud-contexte-lignes dd {
 
 .bui-agent-thinking {
   --bui-agent-thinking-tone: var(--texte-muet, #737373);
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 2px 10px;
-  margin: 4px 0 6px;
+  width: 100%;
+  max-width: var(--colonne);
+  margin: 0 auto;
+  padding: 2px 0 6px;
   color: var(--bui-agent-thinking-tone);
   user-select: none;
   animation: buiWorkingFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -5746,11 +5749,11 @@ button:active:not(:disabled),
   color: var(--texte);
 }
 .activite-live.sh-reasoning > .activite-corps {
-  margin: 6px 0 6px 6px;
-  padding: 8px 12px;
-  border-left: 2px solid var(--bord-fort);
-  background: color-mix(in srgb, var(--carte) 45%, transparent);
-  border-radius: 0 8px 8px 0;
+  margin: 4px 0 6px 0;
+  padding: 2px 0;
+  border-left: none;
+  background: transparent;
+  border-radius: 0;
 }
 @media (max-width: 680px) {
   .bui-settings-modal {
@@ -6060,10 +6063,10 @@ button:active:not(:disabled),
 }
 
 /* 1. Masquer Copier / Régénérer tant que le modèle n'a pas COMPLÈTEMENT fini */
+body.athena-gen-en-cours #msgs > .row.bot:last-of-type .message-actions,
+body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .message-actions,
 body.athena-gen-en-cours #msgs > .row.bot:last-of-type .actions,
-body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions,
-body.athena-gen-en-cours #msgs > .row.bot:last-of-type .bubble-actions,
-body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .bubble-actions {
+body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions {
   display: none !important;
 }
 
@@ -6408,13 +6411,17 @@ select.setting-champ:focus-visible,
   border-right: 1px solid var(--bord) !important;
   padding: 20px 12px !important;
 }
+.bui-settings-modal .bui-nav-group,
 .bui-settings-modal .bui-nav-group-title {
   font-size: 0.74rem !important;
   font-weight: 500 !important;
   color: var(--texte-muet) !important;
   text-transform: none !important;
   letter-spacing: 0 !important;
-  padding: 6px 10px 4px !important;
+  padding: 10px 10px 4px !important;
+}
+.bui-settings-modal .bui-nav-group:first-child {
+  padding-top: 2px !important;
 }
 .bui-settings-modal .bui-nav-item {
   border-radius: 10px !important;
@@ -6467,12 +6474,128 @@ select.setting-champ:focus-visible,
 .bui-settings-modal .setting-row,
 .bui-settings-modal .pref-item,
 .bui-settings-modal .bui-card-row {
-  background: color-mix(in srgb, var(--fond) 55%, var(--carte));
-  border: 1px solid var(--bord);
-  border-radius: 14px;
-  padding: 14px 18px;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 16px !important;
+  background: color-mix(in srgb, var(--fond) 52%, var(--carte)) !important;
+  border: 1px solid var(--bord) !important;
+  border-radius: 14px !important;
+  padding: 14px 18px !important;
+  margin: 0 !important;
 }
-.bui-settings-modal input[type="checkbox"].setting-toggle,
-.bui-settings-modal .pref-toggle input:checked + .slider {
-  accent-color: #2563eb;
+.bui-settings-modal .setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.bui-settings-modal .setting-copy > span {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--texte);
+}
+.bui-settings-modal .setting-copy > small {
+  font-size: 0.78rem;
+  color: var(--texte-muet);
+  line-height: 1.4;
+}
+
+/* BoardUI Switch (Toggle pill bleu Screen 1) */
+.bui-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.bui-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+}
+.bui-switch-track {
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--bord-fort);
+  padding: 3px;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 180ms var(--ease-out);
+}
+.bui-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transform: translateX(0);
+  transition: transform 180ms var(--ease-out);
+}
+.bui-switch-input:checked + .bui-switch-track {
+  background: #2563eb;
+}
+.bui-switch-input:checked + .bui-switch-track .bui-switch-thumb {
+  transform: translateX(16px);
+}
+.bui-switch-input:focus-visible + .bui-switch-track {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+}
+
+/* Attachments vidéo : miniature première frame + pastille play discrète */
+#file-preview .file-chip.is-video {
+  padding: 0;
+  border-color: var(--bord);
+  background: #0f172a;
+}
+#file-preview .file-chip.is-video .att-img-full {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 13px;
+}
+#file-preview .file-chip.is-video .att-video-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+#file-preview .file-chip.is-video .att-video-play .ico {
+  width: 12px;
+  height: 12px;
+  margin-left: 1px;
+}
+#file-preview .file-chip.is-video .file-chip-remove {
+  background: rgba(24, 24, 27, 0.65);
+  color: #ffffff;
+}
+
+/* Danger variant BoardUI Button */
+.ui-button[data-variant="danger"] {
+  background: color-mix(in srgb, #ef4444 12%, var(--carte));
+  color: #ef4444;
+  border: 1px solid color-mix(in srgb, #ef4444 30%, var(--bord));
+  box-shadow: var(--bui-shadow-xs);
+}
+.ui-button[data-variant="danger"]:hover:not(:disabled) {
+  background: color-mix(in srgb, #ef4444 20%, var(--carte));
+}
+.bui-actions-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
 }
