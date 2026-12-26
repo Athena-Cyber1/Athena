@@ -8,9 +8,9 @@
   <title>Athéna — assistant</title>
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226e" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226e" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226f" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226f" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -470,18 +470,21 @@
       </div>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261226e"></script>
-    <script src="./keys.js?v=20261226e"></script>
-    <script src="./completion-engine.js?v=20261226e"></script>
-    <script src="./sandbox-tools.js?v=20261226e"></script>
-    <script src="./api-shim.js?v=20261226e"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226e"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226e"></script>
-    <script src="./chat-demo.js?v=20261226e"></script>
-    <script src="./ux-plus.js?v=20261226e"></script>
-    <script src="./git-memory.js?v=20261226e"></script>
-    <script src="./pty-terminal.js?v=20261226e"></script>
-    <script src="./orchestrator.js?v=20261226e"></script>
+    <script src="./tauri-bridge.js?v=20261226f"></script>
+    <script src="./keys.js?v=20261226f"></script>
+    <script src="./completion-engine.js?v=20261226f"></script>
+    <script src="./sandbox-tools.js?v=20261226f"></script>
+    <script src="./harness-pruner.js?v=20261226f"></script>
+    <script src="./api-shim.js?v=20261226f"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226f"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226f"></script>
+    <script src="./file-viewer.js?v=20261226f"></script>
+    <script src="./chat-demo.js?v=20261226f"></script>
+    <script src="./browser-panel.js?v=20261226f"></script>
+    <script src="./ux-plus.js?v=20261226f"></script>
+    <script src="./git-memory.js?v=20261226f"></script>
+    <script src="./pty-terminal.js?v=20261226f"></script>
+    <script src="./orchestrator.js?v=20261226f"></script>
   </div>
 </body>
 </html>

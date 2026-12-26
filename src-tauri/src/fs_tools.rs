@@ -183,12 +183,93 @@ pub fn athena_list(chemin: Option<String>, cwd: Option<String>) -> Result<ListRe
     })
 }
 
+fn checkpoint_key(abs: &Path) -> String {
+    let mut h: u64 = 14695981039346656037;
+    for b in abs.to_string_lossy().to_lowercase().as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    format!("{h:016x}")
+}
+
+fn checkpoints_dir() -> Option<PathBuf> {
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok()?;
+    let dir = PathBuf::from(home).join(".athena").join("checkpoints");
+    let _ = fs::create_dir_all(&dir);
+    Some(dir)
+}
+
+fn save_checkpoint(abs: &Path) {
+    let Some(dir) = checkpoints_dir() else { return };
+    let key = checkpoint_key(abs);
+    let snap = dir.join(format!("{key}.bak"));
+    if abs.is_file() {
+        if let Ok(bytes) = fs::read(abs) {
+            if bytes.len() <= MAX_WRITE_BYTES {
+                let _ = fs::write(&snap, bytes);
+            }
+        }
+    } else {
+        let _ = fs::write(&snap, b"__ATHENA_NEW_FILE__");
+    }
+}
+
+/// Vérification syntaxique rapide post-édition (Edit -> Check -> Self-Heal).
+fn post_edit_syntax_check(abs: &Path, contenu: &str) -> (Option<bool>, Option<String>) {
+    let ext = abs
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ext == "json" {
+        return match serde_json::from_str::<serde_json::Value>(contenu) {
+            Ok(_) => (Some(true), None),
+            Err(e) => (Some(false), Some(format!("JSON invalide : {e}"))),
+        };
+    }
+    if matches!(ext.as_str(), "js" | "cjs" | "mjs") {
+        let mut cmd = std::process::Command::new("node");
+        cmd.arg("--check").arg(abs);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                return (Some(true), None);
+            }
+            let err = String::from_utf8_lossy(&out.stderr).trim().chars().take(400).collect();
+            return (Some(false), Some(err));
+        }
+    }
+    if ext == "py" {
+        let mut cmd = std::process::Command::new("python");
+        cmd.args(["-m", "py_compile"]).arg(abs);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                return (Some(true), None);
+            }
+            let err = String::from_utf8_lossy(&out.stderr).trim().chars().take(400).collect();
+            return (Some(false), Some(err));
+        }
+    }
+    (None, None)
+}
+
 #[derive(Serialize)]
 pub struct WriteResult {
     pub ok: bool,
     pub chemin: String,
     pub octets: usize,
     pub lignes: usize,
+    pub checkpoint: bool,
+    pub syntaxe_ok: Option<bool>,
+    pub syntaxe_erreur: Option<String>,
 }
 
 #[tauri::command]
@@ -204,15 +285,20 @@ pub fn athena_write(
     if is_system_blocked(&abs) {
         return Err("Écriture dans un dossier système interdite".into());
     }
+    save_checkpoint(&abs);
     if let Some(parent) = abs.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible : {e}"))?;
     }
     fs::write(&abs, &contenu).map_err(|e| format!("Écriture impossible : {e}"))?;
+    let (syntaxe_ok, syntaxe_erreur) = post_edit_syntax_check(&abs, &contenu);
     Ok(WriteResult {
         ok: true,
         chemin: abs.to_string_lossy().into_owned(),
         octets: contenu.len(),
         lignes: contenu.lines().count(),
+        checkpoint: true,
+        syntaxe_ok,
+        syntaxe_erreur,
     })
 }
 
@@ -228,6 +314,9 @@ pub struct PatchResult {
     pub chemin: String,
     pub appliques: usize,
     pub octets: usize,
+    pub checkpoint: bool,
+    pub syntaxe_ok: Option<bool>,
+    pub syntaxe_erreur: Option<String>,
 }
 
 #[tauri::command]
@@ -252,6 +341,7 @@ pub fn athena_patch(
     if ops.is_empty() {
         return Err("Aucun bloc de remplacement fourni".into());
     }
+    save_checkpoint(&abs);
     let mut applied = 0usize;
     for b in ops {
         if b.old.is_empty() {
@@ -265,11 +355,53 @@ pub fn athena_patch(
         }
     }
     fs::write(&abs, &text).map_err(|e| format!("Écriture impossible : {e}"))?;
+    let (syntaxe_ok, syntaxe_erreur) = post_edit_syntax_check(&abs, &text);
     Ok(PatchResult {
         ok: true,
         chemin: abs.to_string_lossy().into_owned(),
         appliques: applied,
         octets: text.len(),
+        checkpoint: true,
+        syntaxe_ok,
+        syntaxe_erreur,
+    })
+}
+
+#[derive(Serialize)]
+pub struct RevertResult {
+    pub ok: bool,
+    pub chemin: String,
+    pub action: String,
+}
+
+/// Restaure un fichier à son état exact d'avant la dernière écriture/patch.
+#[tauri::command]
+pub fn athena_checkpoint_revert(chemin: String, cwd: Option<String>) -> Result<RevertResult, String> {
+    let abs = resolve_path(cwd.as_deref(), &chemin);
+    if is_system_blocked(&abs) {
+        return Err("Restauration dans un dossier système interdite".into());
+    }
+    let dir = checkpoints_dir().ok_or_else(|| "Dossier checkpoints introuvable".to_string())?;
+    let snap = dir.join(format!("{}.bak", checkpoint_key(&abs)));
+    if !snap.is_file() {
+        return Err("Aucun checkpoint trouvé pour ce fichier".into());
+    }
+    let bytes = fs::read(&snap).map_err(|e| format!("Lecture checkpoint impossible : {e}"))?;
+    if bytes == b"__ATHENA_NEW_FILE__" {
+        if abs.is_file() {
+            let _ = fs::remove_file(&abs);
+        }
+        return Ok(RevertResult {
+            ok: true,
+            chemin: abs.to_string_lossy().into_owned(),
+            action: "supprime_nouveau_fichier".into(),
+        });
+    }
+    fs::write(&abs, bytes).map_err(|e| format!("Restauration impossible : {e}"))?;
+    Ok(RevertResult {
+        ok: true,
+        chemin: abs.to_string_lossy().into_owned(),
+        action: "restaure".into(),
     })
 }
 

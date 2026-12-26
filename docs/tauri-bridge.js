@@ -73,6 +73,8 @@
     '/api/read-raw': true,
     '/api/list': true,
     '/api/search-files': true,
+    '/api/repo-map': true,
+    '/api/checkpoint-revert': true,
     '/api/write': true,
     '/api/patch': true,
     '/api/grep': true,
@@ -152,6 +154,18 @@
           limit: q.limit ? parseInt(q.limit, 10) : 60,
         });
         return jsonResp({ ok: true, entrees: hits });
+      }
+      if (path === '/api/repo-map' && m === 'GET') {
+        return jsonResp(await invoke('athena_repo_map', {
+          cwd: q.cwd || null,
+          force: q.force === '1' || q.force === 'true',
+        }));
+      }
+      if (path === '/api/checkpoint-revert' && m === 'POST') {
+        return jsonResp(await invoke('athena_checkpoint_revert', {
+          chemin: String(b.chemin || b.path || ''),
+          cwd: b.cwd || null,
+        }));
       }
       if (path === '/api/mcp') {
         if (m === 'GET') {
@@ -335,6 +349,33 @@
             var capRes = await invoke('browser_capture');
             return jsonResp(Object.assign({ ok: true, navigateur: 'pret', action: 'capture' }, capRes || {}));
           }
+          if (act === 'inspect' || act === 'inspecter') {
+            var inspScript = '(function(){'
+              + 'if(!window.__athenaConsoleErrs){window.__athenaConsoleErrs=[];'
+              + '  var origErr=console.error;console.error=function(){try{window.__athenaConsoleErrs.push(Array.from(arguments).map(String).join(" ").slice(0,220));}catch(_){}return origErr.apply(console,arguments);};'
+              + '  window.addEventListener("error",function(e){window.__athenaConsoleErrs.push("Uncaught: "+(e.message||"error"));});'
+              + '  window.addEventListener("unhandledrejection",function(e){window.__athenaConsoleErrs.push("Promise: "+String(e.reason||"rejection"));});'
+              + '}'
+              + 'var ovX=document.documentElement.scrollWidth>window.innerWidth+2;'
+              + 'var bodyTxt=(document.body&&(document.body.innerText||"")).replace(/\\s+/g," ").trim().slice(0,3000);'
+              + 'return {url:location.href,titre:document.title||"",viewport:window.innerWidth+"x"+window.innerHeight,overflow_x:ovX,erreurs_console:(window.__athenaConsoleErrs||[]).slice(-15),texte:bodyTxt};'
+              + '})()';
+            var inspDom = await invoke('browser_eval_json', { script: inspScript }).catch(function () { return {}; });
+            var inspCap = await invoke('browser_capture').catch(function () { return null; });
+            var resume = 'URL: ' + (inspDom.url || '') + '\nTitre: ' + (inspDom.titre || '')
+              + '\nViewport: ' + (inspDom.viewport || '') + (inspDom.overflow_x ? ' (ATTENTION: débordement horizontal CSS détecté)' : ' (pas de débordement X)')
+              + (inspDom.erreurs_console && inspDom.erreurs_console.length ? ('\nErreurs console:\n- ' + inspDom.erreurs_console.join('\n- ')) : '\nErreurs console: aucune')
+              + (inspDom.texte ? ('\n\nExtrait texte:\n' + inspDom.texte) : '');
+            return jsonResp({
+              ok: true,
+              navigateur: 'pret',
+              action: 'inspect',
+              url: inspDom.url || '',
+              titre: inspDom.titre || '',
+              snapshot: resume,
+              image_data_url: inspCap && inspCap.image_data_url ? inspCap.image_data_url : null,
+            });
+          }
           if (act === 'retour' || act === 'suivant' || act === 'recharger') {
             await invoke('browser_nav', { action: act });
             return jsonResp({ ok: true, navigateur: 'pret', action: act, sortie: 'Action ' + act + ' effectuée' });
@@ -374,20 +415,25 @@
 
   var browserActive = false;
   var browserSyncBound = false;
+  var browserDragging = false;
 
   function getBrowserRect() {
     var el = document.getElementById('navigateur-corps');
-    if (!el) return { x: 760, y: 86, w: 560, h: 700 };
+    if (!el) return { x: 768, y: 86, w: 552, h: 700 };
     var r = el.getBoundingClientRect();
+    /* Laisse 8 px libres sur le bord gauche pour que la poignée de redimensionnement
+       #navigateur-bord reste TOUJOURS cliquable dans le HWND principal (hors SetWindowRgn). */
+    var insetLeft = 8;
     return {
-      x: Math.max(0, Math.round(r.left)),
+      x: Math.max(0, Math.round(r.left + insetLeft)),
       y: Math.max(0, Math.round(r.top)),
-      w: Math.max(200, Math.round(r.width)),
+      w: Math.max(200, Math.round(r.width - insetLeft)),
       h: Math.max(200, Math.round(r.height)),
     };
   }
 
   function isBrowserPanelVisible() {
+    if (browserDragging) return false;
     var rside = document.getElementById('sidebar-droite');
     var nav = document.getElementById('hud-navigateur');
     var hasModal = !!document.querySelector('.bui-settings-backdrop, .athena-modal-overlay, #panneau-fichiers:not([hidden])');
@@ -463,6 +509,10 @@
     closeNativeBrowser: function () {
       browserActive = false;
       return invoke('browser_close');
+    },
+    setBrowserDragging: function (dragging) {
+      browserDragging = !!dragging;
+      syncEmbeddedBrowser();
     },
     syncBrowserBounds: syncEmbeddedBrowser,
     isBrowserActive: function () { return browserActive; },

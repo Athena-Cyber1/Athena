@@ -6,6 +6,7 @@ pub mod mcp;
 pub mod memory;
 pub mod orchestrator;
 pub mod pty;
+pub mod repo_map;
 pub mod shell;
 pub mod storage;
 
@@ -45,7 +46,9 @@ pub fn run() {
             fs_tools::athena_patch,
             fs_tools::athena_grep,
             fs_tools::athena_search_files,
+            fs_tools::athena_checkpoint_revert,
             fs_tools::athena_pick_folder,
+            repo_map::athena_repo_map,
             docs_extract::athena_read_binary,
             mcp::mcp_list_servers,
             mcp::mcp_list_tools,

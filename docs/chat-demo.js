@@ -4352,7 +4352,7 @@ function conclureExec(codeEl, brut, d, auto, convoId) {
    exécute. `point`/`cadre` restent la surface de l'humain dans le panneau,
    mais on les autorise aussi (un modèle qui les invente ne doit pas se
    faire jeter). v1.7 : + `glisser` (vraie souris : presser-glider-relâcher). */
-const NAV_ACTIONS = ['ouvrir', 'snapshot', 'texte', 'html', 'cliquer', 'taper',
+const NAV_ACTIONS = ['ouvrir', 'snapshot', 'texte', 'html', 'inspect', 'inspecter', 'capture', 'capturer', 'cliquer', 'taper',
   'js', 'capture', 'attente', 'fermer', 'point', 'defiler', 'touche', 'cadre',
   'retour', 'suivant', 'recharger', 'survol', 'glisser'];
 
@@ -4903,6 +4903,35 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
           max_occurrences: p.max_occurrences ? parseInt(p.max_occurrences, 10) : undefined,
         }),
       };
+    } else if (type === 'research') {
+      const qRes = p.question || p.q || brut;
+      if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.deleguerRecherche === 'function') {
+        const resSub = await window.AthenaHarness.deleguerRecherche(qRes, p.chemin || '.', dossierActif());
+        return finir({
+          commande, lecture: true, type, ok: Boolean(resSub && resSub.ok),
+          code: resSub && resSub.ok ? 0 : 1,
+          stdout: (resSub && resSub.stdout) || '',
+          stderr: (resSub && resSub.erreur) || '',
+          duree_ms: Date.now() - debut, meta: resSub || {},
+        });
+      }
+      return finir({ commande, lecture: true, type, ok: false, code: 1, stdout: '', stderr: 'AthenaHarness indisponible', duree_ms: Date.now() - debut, meta: {} });
+    } else if (type === 'revert') {
+      const cibleRv = p.chemin || p.fichier || p.path || '';
+      if (!cibleRv) return finir({ commande, lecture: true, type, ok: false, code: 1, stdout: '', stderr: 'athena-revert : chemin requis', duree_ms: Date.now() - debut, meta: {} });
+      const rRv = await appelAgent('/api/checkpoint-revert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chemin: cibleRv, ...(dossierActif() ? { cwd: dossierActif() } : {}) }),
+      }, BORNES_AGENT.lecture);
+      const dRv = await rRv.json().catch(() => ({}));
+      const okRv = Boolean(rRv.ok && dRv && dRv.ok !== false);
+      return finir({
+        commande, lecture: true, type, ok: okRv, code: okRv ? 0 : 1,
+        stdout: okRv ? ('Checkpoint restauré : ' + (dRv.chemin || cibleRv) + ' (' + (dRv.action || 'restaure') + ')') : '',
+        stderr: okRv ? '' : String((dRv && dRv.erreur) || ('HTTP ' + rRv.status)),
+        duree_ms: Date.now() - debut, meta: dRv || {},
+      });
     } else {
       return finir({ commande, lecture: true, type, ok: false, code: null, stdout: '', stderr: 'outil de lecture inconnu : ' + typeBloc, duree_ms: Date.now() - debut, meta: {} });
     }
@@ -8985,361 +9014,22 @@ function decouperHtmlHljsParLigne(html) {
     return prefixe + ligne + suffixe;
   });
 }
-function formaterOctetsViewer(n) {
-  if (!Number.isFinite(n) || n < 0) return '';
-  if (n < 1024) return n + ' o';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' Ko';
-  return (n / (1024 * 1024)).toFixed(2) + ' Mo';
-}
-
-function parserCsvLignes(texte) {
-  const lignes = String(texte || '').replace(/\r\n?/g, '\n').split('\n').filter((l) => l.length > 0);
-  if (!lignes.length) return [];
-  const first = lignes[0];
-  const sep = (first.split('\t').length > 2) ? '\t' : ((first.split(';').length > first.split(',').length) ? ';' : ',');
-  return lignes.slice(0, 500).map((line) => {
-    const cells = [];
-    let cur = '';
-    let inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQ = !inQ;
-      } else if (ch === sep && !inQ) {
-        cells.push(cur); cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    cells.push(cur);
-    return cells;
-  });
-}
-
 function ouvrirCodeDansSidebar(f) {
   if (!f) return;
   rsideFichierActif = f;
   const tabId = 'code:' + String(f.chemin || f.nom || 'fichier');
   rsideAssurerOnglet({ id: tabId, type: 'code', label: f.nom || nomBaseFichier(f.chemin || 'fichier'), icon: 'fileCode', file: f });
   ouvrirSidebarDroite(tabId);
-  const crumb = document.getElementById('rside-code-crumb');
-  const body = document.getElementById('rside-code-body');
-  const prevBtn = document.getElementById('rside-code-preview');
-  const copyBtn = document.getElementById('rside-code-copy');
-  const dlBtn = document.getElementById('rside-code-dl');
-  const findBtn = document.getElementById('rside-code-find-btn');
-  const findBar = document.getElementById('rside-code-findbar');
-  const findIn = document.getElementById('rside-code-find-input');
-  const findCnt = document.getElementById('rside-code-find-count');
-  const findPrev = document.getElementById('rside-code-find-prev');
-  const findNext = document.getElementById('rside-code-find-next');
-  const findClose = document.getElementById('rside-code-find-close');
-  const chemin = String(f.chemin || f.nom || 'fichier').replace(/\\/g, '/');
-  if (crumb) { crumb.textContent = chemin.split('/').join('  ›  '); crumb.title = chemin; }
-  let contenu = String(f.contenu != null ? f.contenu : '');
-  const extBrut = (chemin.split('.').pop() || '').toLowerCase();
-  const cat = String(f.categorie || '').toLowerCase()
-    || (/^(png|jpe?g|gif|webp|bmp|ico|avif)$/.test(extBrut) ? 'image'
-      : extBrut === 'svg' ? 'svg'
-      : extBrut === 'pdf' ? 'pdf'
-      : /^(mp3|wav|ogg|oga|flac|m4a|aac)$/.test(extBrut) ? 'audio'
-      : /^(mp4|webm|mov|mkv)$/.test(extBrut) ? 'video'
-      : /^(csv|tsv)$/.test(extBrut) ? 'csv'
-      : /^(md|markdown|mdx)$/.test(extBrut) ? 'markdown'
-      : /^(html?|xhtml)$/.test(extBrut) ? 'html'
-      : /^(docx|xlsx|odt)$/.test(extBrut) ? extBrut
-      : f.hex_apercu ? 'binary'
-      : 'code');
-  const lang = String(f.langage || extBrut || 'text').toLowerCase();
-  const estDiff = lang === 'diff' || /^diff\b/i.test(chemin);
-  const estHtml = cat === 'html';
-  const estMarkdown = cat === 'markdown';
-  const estSvg = cat === 'svg';
-  const estPdf = cat === 'pdf';
-  const estCsv = cat === 'csv';
-  const estMedia = cat === 'image' || cat === 'audio' || cat === 'video';
-  const estBinary = cat === 'binary';
-
-  if (lang === 'json' && contenu && contenu.length < 250000) {
-    try { contenu = JSON.stringify(JSON.parse(contenu), null, 2); } catch (_) {}
-  }
-
-  let modeApercu = estMarkdown || estSvg || estPdf || estCsv;
-  let matchRows = [];
-  let matchIdx = -1;
-
-  function rendreCodeLignes(texteSource, langForce) {
-    const pre = document.createElement('pre');
-    pre.className = 'rside-code-pre';
-    const codeEl = document.createElement('code');
-    const lignesBrutes = String(texteSource || '').replace(/\r\n?/g, '\n').split('\n');
-    const lg = langForce || lang;
-    const colore = (!estDiff && typeof colorerCodeBloc === 'function') ? colorerCodeBloc(lg, texteSource) : null;
-    const lignesHtml = colore ? decouperHtmlHljsParLigne(colore) : null;
-    codeEl.className = colore ? ('hljs language-' + lg) : 'hljs';
-    const frag = document.createDocumentFragment();
-    for (let idx = 0; idx < lignesBrutes.length; idx++) {
-      const raw = lignesBrutes[idx];
-      const row = document.createElement('span');
-      row.className = 'rside-code-row';
-      row.dataset.line = String(idx + 1);
-      if (estDiff) {
-        if (/^\+(?!\+\+)/.test(raw)) row.classList.add('diff-add');
-        else if (/^-(?!--)/.test(raw)) row.classList.add('diff-del');
-        else if (/^@@/.test(raw) || /^diff --git/.test(raw)) row.classList.add('diff-hunk');
-      }
-      const ln = document.createElement('span');
-      ln.className = 'rside-code-ln';
-      ln.textContent = String(idx + 1);
-      ln.addEventListener('click', () => {
-        const prev = body.querySelector('.rside-code-row.is-selected');
-        if (prev && prev !== row) prev.classList.remove('is-selected');
-        row.classList.toggle('is-selected');
-      });
-      const txt = document.createElement('span');
-      txt.className = 'rside-code-txt';
-      if (lignesHtml && lignesHtml[idx] != null) txt.innerHTML = lignesHtml[idx] || ' ';
-      else txt.textContent = raw || ' ';
-      row.append(ln, txt);
-      frag.appendChild(row);
-    }
-    codeEl.appendChild(frag);
-    pre.appendChild(codeEl);
-    body.appendChild(pre);
-  }
-
-  function rendreLignes() {
-    if (!body) return;
-    body.replaceChildren();
-    body.classList.toggle('is-md-preview', estMarkdown && modeApercu);
-
-    if (cat === 'image' && f.data_url) {
-      const wrap = document.createElement('div');
-      wrap.className = 'rside-media-wrap';
-      const img = document.createElement('img');
-      img.className = 'rside-media-img';
-      img.src = f.data_url;
-      img.alt = f.nom || chemin;
-      const meta = document.createElement('div');
-      meta.className = 'rside-media-meta';
-      meta.textContent = (f.mime || 'image') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
-      img.onload = () => {
-        meta.textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' px · ' + (f.mime || 'image') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
-      };
-      img.addEventListener('click', () => img.classList.toggle('zoom-100'));
-      wrap.append(img, meta);
-      body.appendChild(wrap);
-      return;
-    }
-
-    if (cat === 'audio' && f.data_url) {
-      const wrap = document.createElement('div');
-      wrap.className = 'rside-media-wrap';
-      const aud = document.createElement('audio');
-      aud.className = 'rside-audio-player';
-      aud.controls = true;
-      aud.src = f.data_url;
-      const meta = document.createElement('div');
-      meta.className = 'rside-media-meta';
-      meta.textContent = (f.nom || chemin) + ' · ' + (f.mime || 'audio') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
-      wrap.append(aud, meta);
-      body.appendChild(wrap);
-      return;
-    }
-
-    if (cat === 'video' && f.data_url) {
-      const wrap = document.createElement('div');
-      wrap.className = 'rside-media-wrap';
-      const vid = document.createElement('video');
-      vid.className = 'rside-video-player';
-      vid.controls = true;
-      vid.src = f.data_url;
-      const meta = document.createElement('div');
-      meta.className = 'rside-media-meta';
-      meta.textContent = (f.nom || chemin) + ' · ' + (f.mime || 'video') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
-      wrap.append(vid, meta);
-      body.appendChild(wrap);
-      return;
-    }
-
-    if (estSvg && modeApercu && f.data_url) {
-      const wrap = document.createElement('div');
-      wrap.className = 'rside-media-wrap';
-      const img = document.createElement('img');
-      img.className = 'rside-media-img';
-      img.src = f.data_url;
-      img.alt = f.nom || chemin;
-      img.addEventListener('click', () => img.classList.toggle('zoom-100'));
-      const meta = document.createElement('div');
-      meta.className = 'rside-media-meta';
-      meta.textContent = 'SVG vectoriel' + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
-      wrap.append(img, meta);
-      body.appendChild(wrap);
-      return;
-    }
-
-    if (estPdf) {
-      if (modeApercu && f.data_url) {
-        const ifr = document.createElement('iframe');
-        ifr.className = 'rside-pdf-frame';
-        ifr.src = f.data_url;
-        ifr.title = f.nom || 'Aperçu PDF';
-        body.appendChild(ifr);
-        return;
-      }
-      const txtPdf = contenu || '(Aucun texte extractible dans ce PDF — basculez en aperçu visuel.)';
-      rendreCodeLignes(txtPdf, 'plaintext');
-      return;
-    }
-
-    if (estCsv && modeApercu) {
-      const rows = parserCsvLignes(contenu);
-      if (rows.length) {
-        const wrap = document.createElement('div');
-        wrap.className = 'rside-csv-wrap';
-        const tbl = document.createElement('table');
-        tbl.className = 'rside-csv-table';
-        const thead = document.createElement('thead');
-        const trH = document.createElement('tr');
-        rows[0].forEach((c) => { const th = document.createElement('th'); th.textContent = c; trH.appendChild(th); });
-        thead.appendChild(trH);
-        tbl.appendChild(thead);
-        const tbody = document.createElement('tbody');
-        rows.slice(1).forEach((r) => {
-          const tr = document.createElement('tr');
-          r.forEach((c) => { const td = document.createElement('td'); td.textContent = c; td.title = c; tr.appendChild(td); });
-          tbody.appendChild(tr);
-        });
-        tbl.appendChild(tbody);
-        wrap.appendChild(tbl);
-        body.appendChild(wrap);
-        return;
-      }
-    }
-
-    if (estMarkdown && modeApercu) {
-      const mdWrap = document.createElement('div');
-      mdWrap.className = 'rside-md-preview md';
-      mdWrap.appendChild(formater(contenu));
-      body.appendChild(mdWrap);
-      return;
-    }
-
-    if (estBinary) {
-      const barB = document.createElement('div');
-      barB.className = 'rside-binary-bar';
-      barB.textContent = 'Fichier binaire · ' + (f.mime || 'application/octet-stream') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
-      const hexPre = document.createElement('pre');
-      hexPre.className = 'rside-hex-view';
-      hexPre.textContent = f.hex_apercu || '(Aperçu hexadécimal indisponible)';
-      body.append(barB, hexPre);
-      return;
-    }
-
-    rendreCodeLignes(contenu, (cat === 'docx' || cat === 'xlsx' || cat === 'odt') ? 'plaintext' : lang);
-  }
-
-  function executerRecherche(q) {
-    if (!body) return;
-    body.querySelectorAll('.rside-code-row.is-match, .rside-code-row.is-current-match').forEach((r) => {
-      r.classList.remove('is-match', 'is-current-match');
+  if (typeof window !== 'undefined' && window.AthenaFileViewer && typeof window.AthenaFileViewer.renderUniversalFile === 'function') {
+    window.AthenaFileViewer.renderUniversalFile(f, {
+      colorerCodeBloc,
+      decouperHtmlHljsParLigne,
+      formater,
+      icoSvg,
+      copierTexte,
+      ouvrirFichierDansNavigateur,
     });
-    matchRows = [];
-    matchIdx = -1;
-    const needle = String(q || '').trim().toLowerCase();
-    if (!needle) { if (findCnt) findCnt.textContent = '0/0'; return; }
-    body.querySelectorAll('.rside-code-row').forEach((r) => {
-      const t = (r.querySelector('.rside-code-txt') || r).textContent || '';
-      if (t.toLowerCase().includes(needle)) { r.classList.add('is-match'); matchRows.push(r); }
-    });
-    if (matchRows.length) {
-      matchIdx = 0;
-      matchRows[0].classList.add('is-current-match');
-      matchRows[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-    if (findCnt) findCnt.textContent = matchRows.length ? ((matchIdx + 1) + '/' + matchRows.length) : '0/0';
   }
-
-  function allerOccurrence(delta) {
-    if (!matchRows.length) return;
-    matchRows[matchIdx].classList.remove('is-current-match');
-    matchIdx = (matchIdx + delta + matchRows.length) % matchRows.length;
-    matchRows[matchIdx].classList.add('is-current-match');
-    matchRows[matchIdx].scrollIntoView({ block: 'center', behavior: 'smooth' });
-    if (findCnt) findCnt.textContent = (matchIdx + 1) + '/' + matchRows.length;
-  }
-
-  if (prevBtn) {
-    const peutBasculer = estMarkdown || estSvg || (estPdf && Boolean(contenu)) || estCsv;
-    prevBtn.hidden = !(estHtml || peutBasculer);
-    const majPrevBtn = () => {
-      if (peutBasculer) {
-        prevBtn.title = modeApercu ? 'Voir le texte / code brut' : 'Voir l’aperçu rendu';
-        prevBtn.setAttribute('aria-label', prevBtn.title);
-        prevBtn.replaceChildren(icoSvg(modeApercu ? 'code' : 'eye'));
-      } else {
-        prevBtn.title = 'Ouvrir dans le navigateur';
-        prevBtn.setAttribute('aria-label', 'Ouvrir dans le navigateur');
-        prevBtn.replaceChildren(icoSvg('globe'));
-      }
-    };
-    majPrevBtn();
-    prevBtn.onclick = () => {
-      if (peutBasculer) {
-        modeApercu = !modeApercu;
-        if (findBar && modeApercu) findBar.hidden = true;
-        majPrevBtn();
-        rendreLignes();
-        return;
-      }
-      ouvrirFichierDansNavigateur(chemin, contenu);
-    };
-  }
-  if (copyBtn) {
-    copyBtn.hidden = estMedia && !contenu;
-    copyBtn.onclick = () => copierTexte(contenu || f.hex_apercu || '', copyBtn);
-  }
-  if (dlBtn) {
-    dlBtn.onclick = () => {
-      if (f.data_url) {
-        const a = document.createElement('a');
-        a.href = f.data_url;
-        a.download = f.nom || nomBaseFichier(chemin);
-        a.click();
-        return;
-      }
-      const blob = new Blob([contenu], { type: 'text/plain;charset=utf-8' });
-      const u = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = u;
-      a.download = f.nom || nomBaseFichier(chemin);
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(u), 1500);
-    };
-  }
-  if (findBtn && findBar && findIn) {
-    findBtn.hidden = estMedia || estBinary || (estPdf && modeApercu);
-    findBtn.onclick = () => {
-      if (modeApercu && (estMarkdown || estSvg || estCsv)) {
-        modeApercu = false;
-        rendreLignes();
-      }
-      findBar.hidden = !findBar.hidden;
-      if (!findBar.hidden) { findIn.focus(); findIn.select(); executerRecherche(findIn.value); }
-      else executerRecherche('');
-    };
-    findIn.oninput = () => executerRecherche(findIn.value);
-    findIn.onkeydown = (ev) => {
-      if (ev.key === 'Enter') { ev.preventDefault(); allerOccurrence(ev.shiftKey ? -1 : 1); }
-      else if (ev.key === 'Escape') { findBar.hidden = true; executerRecherche(''); }
-    };
-    if (findPrev) findPrev.onclick = () => allerOccurrence(-1);
-    if (findNext) findNext.onclick = () => allerOccurrence(1);
-    if (findClose) findClose.onclick = () => { findBar.hidden = true; executerRecherche(''); };
-  }
-  if (findBar) findBar.hidden = true;
-  rendreLignes();
 }
 
 function ouvrirSidebarDroite(onglet) {
@@ -12835,33 +12525,7 @@ function ouvrirHudNavigateur(depuisSidebar) {
     if (e.key === 'Escape' && !panneau.hidden) fermerHudNavigateur();
   });
 
-  /* Poignée de redimensionnement : même mécanique (et même largeur mémorisée)
-     que #interpreteur-bord — un seul --hud-largeur pour les deux HUD. */
-  if (bord) {
-    let glisse = false;
-    bord.addEventListener('pointerdown', (e) => {
-      glisse = true;
-      bord.classList.add('drague');
-      try { bord.setPointerCapture(e.pointerId); } catch (err) { /* capture facultative */ }
-      e.preventDefault();
-    });
-    bord.addEventListener('pointermove', (e) => {
-      if (!glisse) return;
-      appliquerLargeurHud(window.innerWidth - e.clientX);
-    });
-    const finGlisse = () => {
-      if (!glisse) return;
-      glisse = false;
-      bord.classList.remove('drague');
-      const rsideEl = document.getElementById('sidebar-droite');
-      const w = Math.round((rsideEl || panneau).getBoundingClientRect().width);
-      if (w > 0) {
-        try { localStorage.setItem('athena_largeur_hud', String(w)); } catch (err) { /* stockage facultatif */ }
-      }
-    };
-    bord.addEventListener('pointerup', finGlisse);
-    bord.addEventListener('pointercancel', finGlisse);
-  }
+  /* Poignée de redimensionnement gérée par docs/browser-panel.js */
 
   /* Une seule requête au chargement : badge juste dès la première frame
      (une session survivant à un rechargement reste visible). Borné à

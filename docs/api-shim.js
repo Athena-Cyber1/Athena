@@ -1310,14 +1310,43 @@
       type: 'function',
       function: {
         name: 'browser',
-        description: 'Pilote le navigateur intégré (ouvrir <url>, snapshot, texte, cliquer <ref>, taper <texte>, touche <touche>, defiler <dx,dy>, capture, fermer).',
+        description: 'Pilote le navigateur intégré (ouvrir <url>, snapshot, texte, inspect, capture, cliquer <ref>, taper <texte>, touche <touche>, defiler <dx,dy>, fermer). Utilise `inspect` pour capturer la page + erreurs console JS + débordements CSS.',
         parameters: {
           type: 'object',
           properties: {
-            action: { type: 'string', description: 'Action navigateur (ouvrir, snapshot, texte, cliquer, taper, touche, defiler, capture, fermer)' },
+            action: { type: 'string', description: 'Action navigateur (ouvrir, snapshot, texte, inspect, capture, cliquer, taper, touche, defiler, fermer)' },
             arg: { type: 'string', description: 'Argument de l\'action (ex. URL, ref e13, texte)' },
           },
           required: ['action'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'delegate_research',
+        description: 'Lance un sous-agent lecture seule isolé pour explorer le projet (recherche floue, grep, extraits) sans encombrer ta fenêtre de contexte.',
+        parameters: {
+          type: 'object',
+          properties: {
+            question: { type: 'string', description: 'Question de recherche précise sur le code ou le projet' },
+            chemin: { type: 'string', description: 'Sous-dossier cible optionnel (défaut ".")' },
+          },
+          required: ['question'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'revert_file',
+        description: 'Restaure un fichier à son checkpoint exact d\'avant ta dernière écriture ou patch.',
+        parameters: {
+          type: 'object',
+          properties: {
+            chemin: { type: 'string', description: 'Chemin RELATIF du fichier à restaurer' },
+          },
+          required: ['chemin'],
         },
       },
     },
@@ -1449,6 +1478,13 @@
         var actB = String(obj.action || '').trim();
         var argB = obj.arg != null ? String(obj.arg) : '';
         if (actB) morceaux.push('```athena-browser\n' + actB + (argB ? ' ' + argB : '') + '\n```');
+      } else if (nom === 'delegate_research') {
+        var qR = String(obj.question || '').replace(/"/g, "'").replace(/[\r\n]+/g, ' ').trim();
+        var pR = String(obj.chemin || '.').replace(/"/g, '').trim();
+        if (qR) morceaux.push('```athena-research question="' + qR + '" chemin="' + pR + '"\n```');
+      } else if (nom === 'revert_file') {
+        var rvC = String(obj.chemin || '').replace(/"/g, '').trim();
+        if (rvC) morceaux.push('```athena-revert chemin="' + rvC + '"\n```');
       } else if (nom === 'delete_file') {
         var delC = String(obj.chemin || '').trim();
         if (delC && !delC.includes('..')) {
@@ -2919,6 +2955,10 @@ function saturation(err) {
       }
     }
 
+    if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.elaguerHistoriqueOutils === 'function') {
+      messages = window.AthenaHarness.elaguerHistoriqueOutils(messages);
+    }
+
     await refreshDyn();
 
     var aSystem = messages.some(function (m) { return m.role === 'system'; });
@@ -2944,6 +2984,10 @@ function saturation(err) {
         + '\nL\'utilisateur a sélectionné ce dossier comme projet actif. '
         + 'Toutes tes commandes (`athena-exec`), lectures (`athena-read`, `athena-list`, `athena-grep`), '
         + 'écritures (`athena-file`, `athena-patch`) et exécutions (`athena-run`) relatives opèrent DIRECTEMENT dans ce dossier.';
+      if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.rafraichirRepoMap === 'function') {
+        var repoMap = window.AthenaHarness.repoMapActuelle() || await window.AthenaHarness.rafraichirRepoMap(dossierProjet, false);
+        if (repoMap) consignes += '\n\n' + repoMap;
+      }
     }
     if (typeof window !== 'undefined' && typeof window.__athenaProjectMemory === 'string' && window.__athenaProjectMemory.trim()) {
       consignes += '\n\nMÉMOIRE PROJET PERSISTANTE (ATHENA.md) :\n' + window.__athenaProjectMemory.trim().slice(0, 12000);
