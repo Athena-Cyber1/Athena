@@ -51,11 +51,33 @@ pub struct ReadResult {
     pub ok: bool,
     pub chemin: String,
     pub contenu: String,
+    pub texte: String,
+    pub octets: u64,
     pub lignes: usize,
+    pub lignes_total: usize,
     pub debut: usize,
     pub fin: usize,
     pub total_lignes: usize,
     pub tronque: bool,
+}
+
+fn decode_bytes_lossy(bytes: &[u8]) -> String {
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&u16s);
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&u16s);
+    }
+    let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    String::from_utf8_lossy(slice).into_owned()
 }
 
 #[tauri::command]
@@ -76,7 +98,8 @@ pub fn athena_read(
     if meta.len() > MAX_READ_BYTES {
         return Err(format!("Fichier trop volumineux ({} octets)", meta.len()));
     }
-    let text = fs::read_to_string(&abs).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let raw_bytes = fs::read(&abs).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let text = decode_bytes_lossy(&raw_bytes);
     let all_lines: Vec<&str> = text.lines().collect();
     let total = all_lines.len();
     let start = debut.unwrap_or(1).max(1);
@@ -89,8 +112,11 @@ pub fn athena_read(
     Ok(ReadResult {
         ok: true,
         chemin: abs.to_string_lossy().into_owned(),
+        texte: slice.clone(),
         contenu: slice,
+        octets: meta.len(),
         lignes: end.saturating_sub(start.saturating_sub(1)),
+        lignes_total: total,
         debut: start,
         fin: end,
         total_lignes: total,
@@ -102,6 +128,8 @@ pub fn athena_read(
 pub struct ListEntry {
     pub nom: String,
     pub chemin: String,
+    #[serde(rename = "type")]
+    pub entry_type: String,
     pub dossier: bool,
     pub taille: u64,
 }
@@ -137,6 +165,7 @@ pub fn athena_list(chemin: Option<String>, cwd: Option<String>) -> Result<ListRe
         entrees.push(ListEntry {
             nom: name,
             chemin: entry.path().to_string_lossy().into_owned(),
+            entry_type: if is_dir { "d".into() } else { "f".into() },
             dossier: is_dir,
             taille,
         });

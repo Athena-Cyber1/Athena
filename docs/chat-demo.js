@@ -584,13 +584,31 @@ function compteOctetsDeControle(texte) {
 }
 async function lireTexteSiPossible(fichier) {
   if (!fichier || fichier.size <= 0) return null;
-  /* v1.2 (audit) : un texte de 219 Ko n'est ni « binaire » ni « trop
-     volumineux » — on lit le début (1 Mo) avec mention, au lieu de null. */
   const tronque = fichier.size > MAX_CONTENU_JOINT;
   const source = tronque && typeof fichier.slice === 'function' ? fichier.slice(0, MAX_CONTENU_JOINT) : fichier;
-  const texte = await lectureTexte(source);
+  let texte = null;
+  try {
+    if (typeof source.arrayBuffer === 'function' && typeof TextDecoder === 'function') {
+      const buf = new Uint8Array(await source.arrayBuffer());
+      if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) {
+        texte = new TextDecoder('utf-16le').decode(buf.subarray(2));
+      } else if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) {
+        texte = new TextDecoder('utf-16be').decode(buf.subarray(2));
+      } else if ((/\.pdf$/i.test(fichier.name || '') || fichier.type === 'application/pdf') && buf.length > 4) {
+        const latin = new TextDecoder('latin1').decode(buf);
+        const matches = latin.match(/\((?:[^()\\]|\\.){2,400}\)/g) || [];
+        const clean = matches
+          .map((m) => m.slice(1, -1).replace(/\\n/g, '\n').replace(/\\r/g, '').replace(/\\([()\\])/g, '$1'))
+          .filter((t) => /[A-Za-zÀ-ÿ0-9]{2}/.test(t) && compteOctetsDeControle(t) === 0);
+        if (clean.length) texte = clean.join(' ').replace(/\s{2,}/g, ' ').trim();
+      }
+    }
+  } catch (_) {}
+  if (texte == null) {
+    texte = await lectureTexte(source);
+  }
   if (texte == null || !texte.length) return null;
-  if (compteOctetsDeControle(texte) / texte.length > 0.02) return null;
+  if (compteOctetsDeControle(texte) / texte.length > 0.03) return null;
   return tronque ? texte + '\n[…fichier volumineux : début seul transmis…]' : texte;
 }
 /* v20260926a : le contenu lu part UNIQUEMENT au moment de l'appel (jamais
@@ -4882,9 +4900,12 @@ function lireParamsBloc(texte) {
 function formaterLecture(type, data) {
   if (!data) return '';
   if (type === 'list') {
-    const lignes = (data.entrees || []).map((e) => (e.type === 'd' ? 'd         ' : '          ')
-      + e.nom + (e.type === 'd' ? '/' : '') + (e.type === 'f' && e.taille != null ? '  ' + e.taille + ' o' : ''));
-    return '[' + String(data.chemin || '') + '] ' + data.total + ' entrees'
+    const lignes = (data.entrees || []).map((e) => {
+      const estDir = e.type === 'd' || e.dossier === true;
+      return (estDir ? 'd         ' : '          ')
+        + e.nom + (estDir ? '/' : '') + (!estDir && e.taille != null ? '  ' + e.taille + ' o' : '');
+    });
+    return '[' + String(data.chemin || '') + '] ' + (data.total != null ? data.total : (data.entrees || []).length) + ' entrees'
       + (data.tronque ? ' (500 premieres)' : '') + '\n' + lignes.join('\n');
   }
   if (type === 'grep') {
@@ -4894,7 +4915,7 @@ function formaterLecture(type, data) {
       + (data.tronque ? ' (tronque' + (data.arret ? ' : ' + data.arret : '') + ')' : '')
       + '\n' + lignes.join('\n');
   }
-  return String(data.texte || '');
+  return String(data.texte != null ? data.texte : (data.contenu != null ? data.contenu : ''));
 }
 async function lancerLectureLocale(texte, bouton, codeEl, opts) {
   const brut = String(texte || '').trim();
@@ -5116,7 +5137,9 @@ const rV = await appelAgent('/api/read?chemin=' + encodeURIComponent(String(chem
     if (!rV.ok || !dV || dV.ok === false) {
       return { ok: false, erreur: String((dV && dV.erreur) || ('HTTP ' + rV.status)).slice(0, 300) };
     }
-    return { ok: true, octets: dV.octets, lignes_total: dV.lignes_total, apercu: String(dV.texte || '').slice(0, 4000), tronque: Boolean(dV.tronque) };
+    const txtV = dV.texte != null ? dV.texte : (dV.contenu != null ? dV.contenu : '');
+    const ligV = dV.lignes_total != null ? dV.lignes_total : dV.total_lignes;
+    return { ok: true, octets: dV.octets, lignes_total: ligV, apercu: String(txtV).slice(0, 4000), tronque: Boolean(dV.tronque) };
   } catch (eV) {
     return { ok: false, erreur: 'agent injoignable : ' + String((eV && eV.message) || eV).slice(0, 160) };
   }
@@ -7105,12 +7128,15 @@ function preparerHistorique(messages) {
     return c.slice(0, tete) + MARQUEUR_COUPURE + c.slice(-(utile - tete));
   };
   const propres = messages
-    .filter((m) => m && typeof m === 'object'
-      && typeof m.content === 'string' && m.content.trim() !== '')
+    .filter((m) => m && typeof m === 'object' && typeof m.content === 'string'
+      && (m.content.trim() !== '' || (Array.isArray(m.attachments) && m.attachments.length > 0)))
     .map((m) => {
-      const content = m.content.length > MAX_CONTENU_API
-        ? coupure(m.content)
-        : m.content;
+      const brutM = m.content.trim() !== ''
+        ? m.content
+        : ('Analyse le(s) fichier(s) joint(s) : ' + m.attachments.map((a) => (a && a.name) || 'fichier').join(', '));
+      const content = brutM.length > MAX_CONTENU_API
+        ? coupure(brutM)
+        : brutM;
       const role = m.role === 'assistant' || m.role === 'system' ? m.role : 'user';
       return { role, content };
     });
