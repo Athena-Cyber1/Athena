@@ -1,11 +1,11 @@
 /* ============================================================================
- * Athéna — Intégration Git native & Mémoire Projet persistante (ATHENA.md)
+ * Athéna — Git natif (sidebar droite), Mémoire ATHENA.md & Garde Popovers
  * Fonctionne de manière identique en mode Desktop Rust (Tauri) et Web local.
  * ============================================================================ */
 (function () {
   'use strict';
 
-  var gitState = { is_repo: false, branch: '', modified_count: 0, files: [], cwd: '' };
+  var gitState = { is_repo: false, branch: '', ahead: 0, behind: 0, modified_count: 0, files: [], cwd: '' };
   var memState = { existe: false, chemin: '', contenu: '', dossier: '' };
   var lastCwdChecked = null;
   var pollTimer = null;
@@ -59,25 +59,25 @@
     body.appendChild(pre);
   }
 
-  /* ==================== 1. GIT NATIF ==================== */
+  /* ==================== 1. GIT NATIF (DANS SIDEBAR DROITE) ==================== */
   function updateGitButton() {
     var btn = document.getElementById('btn-git-branche');
     var nomEl = document.getElementById('git-branche-nom');
     var badgeEl = document.getElementById('git-branche-badge');
     if (!btn || !nomEl) return;
-    if (!gitState.is_repo || !gitState.branch) {
-      btn.hidden = true;
-      return;
-    }
-    btn.hidden = false;
-    nomEl.textContent = gitState.branch;
-    if (badgeEl) {
-      if (gitState.modified_count > 0) {
-        badgeEl.textContent = String(gitState.modified_count);
-        badgeEl.hidden = false;
-      } else {
-        badgeEl.hidden = true;
+    if (gitState.is_repo && gitState.branch) {
+      nomEl.textContent = 'Git · ' + gitState.branch;
+      if (badgeEl) {
+        if (gitState.modified_count > 0) {
+          badgeEl.textContent = String(gitState.modified_count);
+          badgeEl.hidden = false;
+        } else {
+          badgeEl.hidden = true;
+        }
       }
+    } else {
+      nomEl.textContent = 'Git';
+      if (badgeEl) badgeEl.hidden = true;
     }
   }
 
@@ -109,6 +109,8 @@
       gitState.is_repo = false;
     }
     updateGitButton();
+    var vueGit = document.getElementById('rside-git');
+    if (vueGit && !vueGit.hidden) renderGitSidebarView();
     return gitState;
   }
 
@@ -122,93 +124,87 @@
       var txt = '';
       if (d.stat) txt += d.stat.trim() + '\n\n';
       txt += (d.diff && d.diff.trim()) ? d.diff : 'Aucune différence non commitée par rapport à HEAD.';
-      openInCodeViewer(fichier ? ('git diff — ' + fichier) : ('git diff (' + (d.branch || 'HEAD') + ')'), txt, 'diff');
+      openInCodeViewer(fichier ? ('diff · ' + fichier) : ('diff · ' + (d.branch || 'HEAD')), txt, 'diff');
     } catch (_) {
-      openInCodeViewer('git diff', 'Impossible de charger le diff Git.', 'text');
+      openInCodeViewer('diff · git', 'Impossible de charger le diff Git.', 'text');
     }
   }
 
-  function renderGitPopover() {
-    var pan = document.getElementById('hud-git');
-    if (!pan) return;
-    pan.replaceChildren();
+  function renderGitSidebarView() {
+    var titleEl = document.getElementById('rside-git-title');
+    var body = document.getElementById('rside-git-body');
+    if (!body) return;
+    if (titleEl) {
+      var extra = '';
+      if (gitState.ahead) extra += ' ↑' + gitState.ahead;
+      if (gitState.behind) extra += ' ↓' + gitState.behind;
+      titleEl.textContent = gitState.is_repo
+        ? ('Git  ›  ' + gitState.branch + extra)
+        : 'Git — Aucun dépôt détecté';
+    }
+    body.replaceChildren();
 
-    var header = document.createElement('div');
-    header.className = 'hud-dossiers-titre hud-git-head';
-    var titleSpan = document.createElement('span');
-    titleSpan.textContent = 'Git · ' + (gitState.branch || 'main');
-    header.appendChild(titleSpan);
-
-    var btnRefresh = document.createElement('button');
-    btnRefresh.type = 'button';
-    btnRefresh.className = 'rside-ico-btn';
-    btnRefresh.title = 'Actualiser Git';
-    btnRefresh.setAttribute('aria-label', 'Actualiser Git');
-    btnRefresh.appendChild(svgEl([
-      ['path', { d: 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8' }],
-      ['path', { d: 'M21 3v5h-5' }],
-    ]));
-    btnRefresh.addEventListener('click', function (e) {
-      e.stopPropagation();
-      refreshGit().then(renderGitPopover);
-    });
-    header.appendChild(btnRefresh);
-    pan.appendChild(header);
-
-    if (!gitState.files.length) {
-      var clean = document.createElement('div');
-      clean.className = 'hud-git-empty';
-      clean.textContent = 'Arbre de travail propre';
-      pan.appendChild(clean);
-    } else {
-      var list = document.createElement('div');
-      list.className = 'hud-git-list';
-      for (var i = 0; i < Math.min(gitState.files.length, 30); i++) {
-        (function (f) {
-          var row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'hud-dossier-item hud-git-file';
-          var st = document.createElement('span');
-          st.className = 'hud-git-st';
-          st.textContent = f.status || 'M';
-          var pathEl = document.createElement('span');
-          pathEl.className = 'hud-dossier-nom';
-          pathEl.textContent = f.path;
-          row.append(st, pathEl);
-          row.addEventListener('click', function () {
-            pan.hidden = true;
-            var b = document.getElementById('btn-git-branche');
-            if (b) b.setAttribute('aria-expanded', 'false');
-            openGitDiff(f.path);
-          });
-          list.appendChild(row);
-        })(gitState.files[i]);
-      }
-      pan.appendChild(list);
+    if (!gitState.is_repo) {
+      var noRepo = document.createElement('div');
+      noRepo.className = 'rside-git-empty';
+      noRepo.textContent = 'Le dossier actif n’est pas un dépôt Git (ou l’agent local est hors ligne).';
+      body.appendChild(noRepo);
+      return;
     }
 
-    var sep = document.createElement('div');
-    sep.className = 'hud-dossier-sep';
-    pan.appendChild(sep);
+    var summary = document.createElement('div');
+    summary.className = 'rside-git-summary';
+    var sumTxt = document.createElement('span');
+    sumTxt.textContent = gitState.files.length
+      ? (gitState.files.length + ' fichier' + (gitState.files.length > 1 ? 's' : '') + ' modifié' + (gitState.files.length > 1 ? 's' : ''))
+      : 'Arbre de travail propre';
+    summary.appendChild(sumTxt);
+    if (gitState.files.length) {
+      var btnAll = document.createElement('button');
+      btnAll.type = 'button';
+      btnAll.className = 'rside-git-diff-btn';
+      btnAll.textContent = 'Voir le diff complet';
+      btnAll.addEventListener('click', function () { openGitDiff(''); });
+      summary.appendChild(btnAll);
+    }
+    body.appendChild(summary);
 
-    var btnDiffAll = document.createElement('button');
-    btnDiffAll.type = 'button';
-    btnDiffAll.className = 'hud-dossier-item';
-    btnDiffAll.appendChild(svgEl([
-      ['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }],
-      ['polyline', { points: '14 2 14 8 20 8' }],
-    ]));
-    var sp = document.createElement('span');
-    sp.className = 'hud-dossier-nom';
-    sp.textContent = 'Voir le diff complet';
-    btnDiffAll.appendChild(sp);
-    btnDiffAll.addEventListener('click', function () {
-      pan.hidden = true;
-      var b = document.getElementById('btn-git-branche');
-      if (b) b.setAttribute('aria-expanded', 'false');
-      openGitDiff('');
-    });
-    pan.appendChild(btnDiffAll);
+    if (!gitState.files.length) return;
+
+    var list = document.createElement('div');
+    list.className = 'rside-flat-list rside-git-files';
+    for (var i = 0; i < gitState.files.length; i++) {
+      (function (f) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'rside-flat-item rside-git-file-row';
+        var st = document.createElement('span');
+        st.className = 'hud-git-st';
+        st.textContent = f.status || 'M';
+        var pEl = document.createElement('span');
+        pEl.className = 'rside-git-file-path';
+        pEl.textContent = f.path;
+        row.title = f.path;
+        row.append(st, pEl);
+        row.addEventListener('click', function () { openGitDiff(f.path); });
+        list.appendChild(row);
+      })(gitState.files[i]);
+    }
+    body.appendChild(list);
+  }
+
+  function openGitSidebarView() {
+    var rside = document.getElementById('sidebar-droite');
+    var vueGit = document.getElementById('rside-git');
+    if (!rside || !vueGit) return;
+    rside.hidden = false;
+    var vues = rside.querySelectorAll('.rside-vue');
+    for (var i = 0; i < vues.length; i++) vues[i].hidden = true;
+    vueGit.hidden = false;
+    var btnMenu = document.getElementById('rside-btn-menu');
+    if (btnMenu) btnMenu.classList.remove('actif');
+    renderGitSidebarView();
+    refreshGit();
   }
 
   /* ==================== 2. MÉMOIRE PROJET (ATHENA.md) ==================== */
@@ -227,15 +223,12 @@
         };
       }
     } catch (_) {
-      /* repli localStorage si hors-ligne */
       var k = 'athena_memory_' + (cwd || 'default');
       memState = { existe: false, chemin: 'ATHENA.md', contenu: localStorage.getItem(k) || '', dossier: cwd };
     }
     window.__athenaProjectMemory = memState.contenu;
     var badge = document.getElementById('rside-memory-badge');
-    if (badge) {
-      badge.textContent = memState.contenu.trim() ? 'Actif' : 'Vide';
-    }
+    if (badge) badge.textContent = memState.contenu.trim() ? 'Actif' : 'Vide';
     return memState;
   }
 
@@ -283,10 +276,7 @@
     btnClose.type = 'button';
     btnClose.className = 'rside-ico-btn';
     btnClose.setAttribute('aria-label', 'Fermer');
-    btnClose.appendChild(svgEl([
-      ['path', { d: 'M18 6 6 18' }],
-      ['path', { d: 'm6 6 12 12' }],
-    ]));
+    btnClose.appendChild(svgEl([['path', { d: 'M18 6 6 18' }], ['path', { d: 'm6 6 12 12' }]]));
     btnClose.addEventListener('click', function () { overlay.remove(); });
     head.append(hTitle, btnClose);
 
@@ -329,20 +319,11 @@
     ta.focus();
   }
 
-  function refreshAll(force) {
-    var cwd = activeCwd();
-    if (!force && cwd === lastCwdChecked) return;
-    lastCwdChecked = cwd;
-    refreshGit();
-    refreshMemory();
-  }
-
   /* ==================== 3. ANTI-CHEVAUCHEMENT & CLAMP VIEWPORT ==================== */
-  var POPOVERS = ['hud-reglages', 'hud-dossiers', 'hud-git', 'hud-contexte', 'menu-compte'];
+  var POPOVERS = ['hud-reglages', 'hud-dossiers', 'hud-contexte', 'menu-compte'];
   var POPOVER_TRIGGERS = {
     'hud-reglages': 'btn-reglages',
     'hud-dossiers': 'btn-dossiers-locaux',
-    'hud-git': 'btn-git-branche',
     'hud-contexte': 'btn-contexte',
     'menu-compte': 'ouvrir-compte',
   };
@@ -360,12 +341,9 @@
     if (r.right > vw - pad) dx = (vw - pad) - r.right;
     if (r.left + dx < pad) dx = pad - r.left;
     if (r.top < pad) {
-      /* Pas assez de place au-dessus : ajuster maxHeight + décalage vers le bas */
-      var overflowTop = pad - r.top;
-      dy = overflowTop;
+      dy = pad - r.top;
       if (r.bottom + dy > vh - pad) {
-        var avail = Math.max(200, vh - pad * 2);
-        el.style.maxHeight = avail + 'px';
+        el.style.maxHeight = Math.max(200, vh - pad * 2) + 'px';
         dy = pad - r.top;
       }
     } else if (r.bottom > vh - pad) {
@@ -382,7 +360,6 @@
       if (!el) return;
       var obs = new MutationObserver(function () {
         if (!el.hidden) {
-          /* Fermer les autres popovers pour éviter tout chevauchement */
           POPOVERS.forEach(function (otherId) {
             if (otherId === id) return;
             var other = document.getElementById(otherId);
@@ -407,25 +384,28 @@
     });
   }
 
+  function refreshAll(force) {
+    var cwd = activeCwd();
+    if (!force && cwd === lastCwdChecked) return;
+    lastCwdChecked = cwd;
+    refreshGit();
+    refreshMemory();
+  }
+
   function init() {
     setupPopoverGuards();
+
     var btnGit = document.getElementById('btn-git-branche');
-    var panGit = document.getElementById('hud-git');
-    if (btnGit && panGit) {
+    if (btnGit) {
       btnGit.addEventListener('click', function (e) {
         e.stopPropagation();
-        var open = panGit.hidden;
-        panGit.hidden = !open;
-        btnGit.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (open) refreshGit().then(renderGitPopover);
-      });
-      document.addEventListener('click', function (e) {
-        if (!panGit.hidden && !panGit.contains(e.target) && !btnGit.contains(e.target)) {
-          panGit.hidden = true;
-          btnGit.setAttribute('aria-expanded', 'false');
-        }
+        openGitSidebarView();
       });
     }
+    var btnGitRef = document.getElementById('rside-git-refresh');
+    if (btnGitRef) btnGitRef.addEventListener('click', function () { refreshGit(); });
+    var btnGitAll = document.getElementById('rside-git-diff-all');
+    if (btnGitAll) btnGitAll.addEventListener('click', function () { openGitDiff(''); });
 
     var btnMem = document.getElementById('rside-btn-memory');
     if (btnMem) {
@@ -440,9 +420,12 @@
     pollTimer = setInterval(function () {
       if (document.visibilityState === 'visible') refreshGit();
     }, 20000);
+    window.addEventListener('pagehide', function () {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    });
   }
 
-  window.AthenaGit = { refresh: refreshGit, openDiff: openGitDiff, state: function () { return gitState; } };
+  window.AthenaGit = { refresh: refreshGit, openDiff: openGitDiff, openView: openGitSidebarView, state: function () { return gitState; } };
   window.AthenaMemory = { refresh: refreshMemory, save: saveMemory, openEditor: openMemoryModal, state: function () { return memState; } };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

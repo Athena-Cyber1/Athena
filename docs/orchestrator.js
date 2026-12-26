@@ -400,11 +400,16 @@
     }
 
     render();
-    setInterval(function () {
+    var tickTimer = setInterval(function () {
+      var rside = document.getElementById('sidebar-droite');
+      if (rside && rside.hidden) return;
       var hasRunning = subagents.some(function (x) { return x.status === 'running'; })
         || bgTasks.some(function (x) { return x.status === 'running'; });
       if (hasRunning) render();
     }, 1000);
+    window.addEventListener('pagehide', function () {
+      clearInterval(tickTimer);
+    });
   }
 
   window.AthenaOrchestrator = {

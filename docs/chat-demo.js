@@ -448,10 +448,7 @@ function libererApercu(fichier) {
     fichier.apercu = null;
   }
 }
-function extensionFichier(nom) {
-  const m = /\.([a-z0-9]{1,6})$/i.exec(String(nom || ''));
-  return m ? m[1].toLowerCase() : '';
-}
+/* Doublon extensionFichier supprimé (audit JS) — définition unique en tête de fichier. */
 
 async function ajouterFichiers(liste) {
   for (const fichier of Array.from(liste || [])) {
@@ -3907,14 +3904,15 @@ function mettreAJourFichierConversation(chemin, nouveau) {
     let i = 0;
     let change = false;
     while (i < lignes.length) {
-      const ouv = /^\s*```\s*athena-file\s*(.*)$/.exec(lignes[i]);
-      if (ouv && analyserCheminFichier(ouv[1] || '') === String(chemin || '')) {
+      const ouv = /^\s*(`{3,})\s*athena-file\s*(.*)$/.exec(lignes[i]);
+      if (ouv && analyserCheminFichier(ouv[2] || '') === String(chemin || '')) {
+        const cloreRe = new RegExp('^\\s*`{' + ouv[1].length + ',}\\s*$');
         sortie.push(lignes[i]);
         i++;
-        while (i < lignes.length && !/^\s*```\s*$/.test(lignes[i])) i++;
+        while (i < lignes.length && !cloreRe.test(lignes[i])) i++;
         sortie.push(String(nouveau == null ? '' : nouveau).replace(/\n$/, ''));
         if (i < lignes.length) { sortie.push(lignes[i]); i++; }
-        else sortie.push('```');
+        else sortie.push(ouv[1]);
         change = true;
       } else { sortie.push(lignes[i]); i++; }
     }
@@ -5571,59 +5569,39 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
      générations possibles, soit des centaines de requêtes sur UNE question).
      Au plafond : on n'enchaîne plus, on le dit, et l'utilisateur peut
      reprendre avec « Continuer ». */
+  if (typeof window !== 'undefined' && window.AthenaGit && typeof window.AthenaGit.refresh === 'function') {
+    window.AthenaGit.refresh();
+  }
   const rounds = (Number(convo._roundsChaine) || 0) + 1;
   convo._roundsChaine = rounds;
-  if (rounds > ROUNDS_MAX_CHAINE) {
-    convo._roundsChaine = ROUNDS_MAX_CHAINE;
-    try {
-      convo.messages.push({
-        role: 'user',
-        _exec: true,
-        content: 'BUDGET DE TOURs ATTEINT (' + ROUNDS_MAX_CHAINE + ' tours pour cette question). '
-          + 'Tu ne peux plus enchaîner une génération : REND TON VERDICT MAINTENANT — ce que '
-          + 'tu as trouvé, ce que tu as corrigé, ce qui reste à faire. '
-          + 'Si le travail est incomplet, termine-le au prochain tour.',
-      });
-      convo.maj = Date.now();
-      sauverConversations();
-    } catch (_) {}
-    notifier('Plafond de ' + ROUNDS_MAX_CHAINE + ' tours pour cette question — le modèle doit rendre son verdict.');
-    deverrouillerChaine();
-    return;
-  }
-  /* MÉMOIRE BORNÉE : sans ça, chaque tour ajoutait 8 000 caractères et le
-     modèle oubliait le début de son propre travail (puis dérape — observé :
-     20 commandes de déversement, aucun verdict). On ne garde QUE les
-     FENETRE derniers résultats au mot, plus un relevé des commandes
-     anciennes : la tâche avance sans que le contexte n'explose. */
+  const budgetToursAtteint = rounds >= ROUNDS_MAX_CHAINE;
+  const forceVerdict = presse || budgetToursAtteint;
+  if (forceVerdict) convo._budgetEpuise = true;
+  /* MÉMOIRE BORNÉE : fenêtre glissante des FENETRE_EXEC derniers résultats. */
   if (!Array.isArray(convo._fenetreExec)) convo._fenetreExec = [];
   blocs.forEach((b) => convo._fenetreExec.push(b));
   while (convo._fenetreExec.length > FENETRE_EXEC) convo._fenetreExec.shift();
-  const anciens = convo._toursExec - convo._fenetreExec.length;
-  const enonce = presse
-    ? 'BUDGET DE COMMANDES ATTEINT (' + ABSOLU_TOURS_EXEC + '). Tu ne peux plus lancer '
-      + 'de commande : RENDRE TON VERDICT MAINTENANT — ce que tu as trouvé, ce que '
-      + 'tu as corrigé, ce qui reste. Ne réponds pas par une nouvelle commande.'
-    : 'Poursuis : autre commande si elle sert la demande, sinon ton analyse et ton '
-      + 'verdict. Ne réponds pas UNIQUEMENT par une commande.';
-  /* v1.2 (association) : le DERNIER résultat est isolé et nommé. Sans ça les
-     6 résultats de la fenêtre formaient une seule liste indistincte et le
-     modèle ne retrouvait plus SA commande dans sa sortie — d'où son verdict
-     exact en fin de run réel (173 commandes) : « une série de réponses
-     successives sans résultat exploitable ». Il avait bien les sorties, il ne
-     pouvait plus savoir laquelle était la sienne. */
-  const dernier = convo._fenetreExec[convo._fenetreExec.length - 1] || '(aucun)';
-  const precedents = convo._fenetreExec.slice(0, -1);
-    let contenu = 'Commande(s) exécutée(s) : ' + convo._toursExec + '.'
-    /* v20261007 (Q1) : le tour de chaîne est visible pour le modèle (sinon il
-       ne comprend pas pourquoi on lui dit d'arrêter). */
-    + ' Tour de chaîne ' + rounds + '/' + ROUNDS_MAX_CHAINE + '.'
+  const anciens = Math.max(0, convo._toursExec - convo._fenetreExec.length);
+  const enonce = forceVerdict
+    ? 'BUDGET DE CHAÎNE ATTEINT (' + rounds + '/' + ROUNDS_MAX_CHAINE + ' tours, ' + convo._toursExec + ' commandes). '
+      + 'Ne lance PLUS aucune commande : RENDS TON VERDICT FINAL COMPLET MAINTENANT (ce qui est fait, vérifié, et ce qui reste éventuel).'
+    : 'Analyse ces résultats. Si d’autres étapes sont nécessaires, enchaîne directement les outils sans bavardage ; sinon rends ta réponse finale complète et vérifiée.';
+  /* Audit Harnais : TOUS les résultats du tour courant (1 ou N outils en parallèle)
+     sont isolés ensemble — les tours précédents restent séparés en contexte. */
+  const nbCourant = Math.min(blocs.length, convo._fenetreExec.length);
+  const courantBlocs = convo._fenetreExec.slice(-nbCourant);
+  const precedents = convo._fenetreExec.slice(0, -nbCourant);
+  const titreCourant = nbCourant > 1
+    ? ('=== RÉSULTATS DE CE TOUR (' + nbCourant + ' actions — ce sont ceux qui comptent) ===')
+    : '=== RÉSULTAT DE TA DERNIÈRE COMMANDE (c\'est celui-là qui compte) ===';
+  let contenu = 'Commande(s) exécutée(s) : ' + convo._toursExec + '.'
+    + ' Tour de chaîne ' + Math.min(rounds, ROUNDS_MAX_CHAINE) + '/' + ROUNDS_MAX_CHAINE + '.'
     + (anciens > 0 ? ' Les ' + anciens + ' plus anciennes ne sont plus en mémoire ; '
       + 'elles étaient : ' + convo._cmdExecutees.slice(0, anciens).map((c) => c.slice(0, 90)).join(' | ') + '.'
       : '') + '\n\n'
-    + '=== RÉSULTAT DE TA DERNIÈRE COMMANDE (c\'est celui-là qui compte) ===\n' + dernier
+    + titreCourant + '\n' + (courantBlocs.join('\n\n') || '(aucun)')
     + (precedents.length
-      ? '\n\n=== RÉSULTATS PRÉCÉDENTS (contexte, pas la dernière commande) ===\n'
+      ? '\n\n=== RÉSULTATS DES TOURS PRÉCÉDENTS (contexte) ===\n'
         + precedents.join('\n\n')
       : '')
     + '\n\n' + enonce;
@@ -6073,11 +6051,13 @@ function markdownVersFragment(texte) {
        On borne l'étiquette aux caractères de langage, on détache les étiquettes
        connues collées au code, et le reste de la ligne devient la 1re ligne du
        corps — fermeture collée comprise. */
-    const ouverture = /^(\s*)```([A-Za-z0-9_+#.-]*)(.*)$/.exec(ligne);
+    const ouverture = /^(\s*)(`{3,})([A-Za-z0-9_+#.-]*)(.*)$/.exec(ligne);
     if (ouverture) {
       viderParagraphe();
-      let langage = ouverture[2] || '';
-      let resteLigne = ouverture[3] || '';
+      const fenceMarque = ouverture[2];
+      const fenceLen = fenceMarque.length;
+      let langage = ouverture[3] || '';
+      let resteLigne = ouverture[4] || '';
       const bas = langage.toLowerCase();
       /* §8.7-2 : outils de lecture dédiés + plan. Les arguments (comme
          athena-file) vivent sur la ligne d'ouverture : fichier="..." etc. */
@@ -6089,8 +6069,8 @@ function markdownVersFragment(texte) {
         }
       });
       let apresBloc = '';
-      const fc = resteLigne.indexOf('```');
-      if (fc >= 0) { apresBloc = resteLigne.slice(fc + 3); resteLigne = resteLigne.slice(0, fc); }
+      const fc = resteLigne.indexOf(fenceMarque);
+      if (fc >= 0) { apresBloc = resteLigne.slice(fc + fenceLen); resteLigne = resteLigne.slice(0, fc); }
       const basBloc = langage.toLowerCase();
       const estFichier = basBloc === 'athena-file';
       const estPatch = basBloc === 'athena-patch';
@@ -6108,7 +6088,8 @@ function markdownVersFragment(texte) {
       const premiere = (estFichier || estPatch || estLecture || estRun) ? '' : resteLigne.replace(/\s+$/, '');
       if (premiere) corps.push(dedenter(premiere));
       i++;
-      while (i < lignes.length && !/^\s*```/.test(lignes[i])) { corps.push(dedenter(lignes[i])); i++; }
+      const cloreBlocRe = fenceLen > 3 ? new RegExp('^\\s*`{' + fenceLen + ',}\\s*$') : /^\s*```/;
+      while (i < lignes.length && !cloreBlocRe.test(lignes[i])) { corps.push(dedenter(lignes[i])); i++; }
       i++; // sauter le ``` de fermeture (ou dépasser la fin)
       if (estFichier) {
         fragment.appendChild(creerBlocFichier(params, corps.join('\n')));
@@ -9085,6 +9066,26 @@ function rsideRendreTerminal() {
 }
 
 if (typeof window !== 'undefined') { window.athenaDossierActif = dossierActif; window.athenaOuvrirCode = ouvrirCodeDansSidebar; }
+function decouperHtmlHljsParLigne(html) {
+  const brut = String(html || '').replace(/\r\n?/g, '\n').split('\n');
+  const pile = [];
+  return brut.map((ligne) => {
+    const prefixe = pile.join('');
+    const re = /<(\/)?span\b([^>]*)>/gi;
+    let m;
+    while ((m = re.exec(ligne)) !== null) {
+      if (m[1]) { if (pile.length) pile.pop(); }
+      else pile.push('<span' + m[2] + '>');
+    }
+    const suffixe = '</span>'.repeat(pile.length);
+    return prefixe + ligne + suffixe;
+  });
+}
+function formaterTailleCode(str) {
+  const octets = new Blob([str]).size;
+  if (octets < 1024) return octets + ' o';
+  return (octets / 1024).toFixed(1) + ' Ko';
+}
 function ouvrirCodeDansSidebar(f) {
   if (!f) return;
   rsideFichierActif = f;
@@ -9092,41 +9093,205 @@ function ouvrirCodeDansSidebar(f) {
   rsideAssurerOnglet({ id: tabId, type: 'code', label: f.nom || nomBaseFichier(f.chemin || 'fichier'), icon: 'fileCode', file: f });
   ouvrirSidebarDroite(tabId);
   const crumb = document.getElementById('rside-code-crumb');
+  const metaEl = document.getElementById('rside-code-meta');
   const body = document.getElementById('rside-code-body');
   const prevBtn = document.getElementById('rside-code-preview');
   const copyBtn = document.getElementById('rside-code-copy');
+  const wrapBtn = document.getElementById('rside-code-wrap');
+  const editBtn = document.getElementById('rside-code-edit');
+  const dlBtn = document.getElementById('rside-code-dl');
+  const findBtn = document.getElementById('rside-code-find-btn');
+  const findBar = document.getElementById('rside-code-findbar');
+  const findIn = document.getElementById('rside-code-find-input');
+  const findCnt = document.getElementById('rside-code-find-count');
+  const findPrev = document.getElementById('rside-code-find-prev');
+  const findNext = document.getElementById('rside-code-find-next');
+  const findClose = document.getElementById('rside-code-find-close');
   const chemin = String(f.chemin || f.nom || 'fichier').replace(/\\/g, '/');
-  if (crumb) crumb.textContent = chemin.split('/').join('  ›  ');
-  const contenu = String(f.contenu != null ? f.contenu : '');
-  const ext = (chemin.split('.').pop() || '').toLowerCase();
+  if (crumb) { crumb.textContent = chemin.split('/').join('  ›  '); crumb.title = chemin; }
+  let contenu = String(f.contenu != null ? f.contenu : '');
+  const extBrut = (chemin.split('.').pop() || '').toLowerCase();
+  const lang = String(f.langage || extBrut || 'text').toLowerCase();
+  const estDiff = lang === 'diff' || /^diff\b/i.test(chemin);
+  let modeEdition = false;
+  let matchRows = [];
+  let matchIdx = -1;
+
+  function majMeta() {
+    if (!metaEl) return;
+    const nbL = contenu ? contenu.replace(/\r\n?/g, '\n').split('\n').length : 0;
+    metaEl.textContent = (lang ? lang.toUpperCase() + ' · ' : '') + nbL + ' L · ' + formaterTailleCode(contenu);
+    metaEl.hidden = false;
+  }
+
+  function rendreLignes() {
+    if (!body) return;
+    majMeta();
+    body.replaceChildren();
+    if (modeEdition) {
+      const wrap = document.createElement('div');
+      wrap.className = 'rside-code-editor-wrap';
+      const ta = document.createElement('textarea');
+      ta.className = 'rside-code-editor';
+      ta.spellcheck = false;
+      ta.value = contenu;
+      const foot = document.createElement('div');
+      foot.className = 'rside-code-editor-foot';
+      const hint = document.createElement('span');
+      hint.textContent = 'Ctrl+S pour enregistrer';
+      const btnSave = document.createElement('button');
+      btnSave.type = 'button';
+      btnSave.className = 'ui-button';
+      btnSave.dataset.variant = 'primary';
+      btnSave.dataset.size = 'sm';
+      btnSave.textContent = 'Enregistrer';
+      const sauver = async () => {
+        contenu = ta.value;
+        f.contenu = contenu;
+        btnSave.disabled = true;
+        btnSave.textContent = 'Enregistrement…';
+        try {
+          if (window.AthenaSandbox && window.AthenaSandbox.vfs) {
+            window.AthenaSandbox.vfs.write(chemin, contenu);
+          }
+          if (!estDiff && !chemin.startsWith('diff')) {
+            await fetch('/api/write', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chemin, contenu, confirme: true, ecraser: true, ...(dossierActif() ? { dossier: dossierActif() } : {}) }),
+            }).catch(() => {});
+            if (window.AthenaGit && typeof window.AthenaGit.refresh === 'function') window.AthenaGit.refresh();
+          }
+          notifier('Fichier enregistré : ' + (f.nom || chemin));
+        } finally {
+          modeEdition = false;
+          if (editBtn) editBtn.setAttribute('aria-pressed', 'false');
+          rendreLignes();
+        }
+      };
+      btnSave.addEventListener('click', sauver);
+      ta.addEventListener('keydown', (ev) => {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); sauver(); }
+      });
+      foot.append(hint, btnSave);
+      wrap.append(ta, foot);
+      body.appendChild(wrap);
+      ta.focus();
+      return;
+    }
+
+    const pre = document.createElement('pre');
+    pre.className = 'rside-code-pre';
+    const codeEl = document.createElement('code');
+    const lignesBrutes = contenu.replace(/\r\n?/g, '\n').split('\n');
+    const colore = (!estDiff && typeof colorerCodeBloc === 'function') ? colorerCodeBloc(lang, contenu) : null;
+    const lignesHtml = colore ? decouperHtmlHljsParLigne(colore) : null;
+    codeEl.className = colore ? ('hljs language-' + lang) : 'hljs';
+    const frag = document.createDocumentFragment();
+    for (let idx = 0; idx < lignesBrutes.length; idx++) {
+      const raw = lignesBrutes[idx];
+      const row = document.createElement('span');
+      row.className = 'rside-code-row';
+      row.dataset.line = String(idx + 1);
+      if (estDiff) {
+        if (/^\+(?!\+\+)/.test(raw)) row.classList.add('diff-add');
+        else if (/^-(?!--)/.test(raw)) row.classList.add('diff-del');
+        else if (/^@@/.test(raw) || /^diff --git/.test(raw)) row.classList.add('diff-hunk');
+      }
+      const ln = document.createElement('span');
+      ln.className = 'rside-code-ln';
+      ln.textContent = String(idx + 1);
+      ln.addEventListener('click', () => {
+        const prev = body.querySelector('.rside-code-row.is-selected');
+        if (prev && prev !== row) prev.classList.remove('is-selected');
+        row.classList.toggle('is-selected');
+      });
+      const txt = document.createElement('span');
+      txt.className = 'rside-code-txt';
+      if (lignesHtml && lignesHtml[idx] != null) txt.innerHTML = lignesHtml[idx] || ' ';
+      else txt.textContent = raw || ' ';
+      row.append(ln, txt);
+      frag.appendChild(row);
+    }
+    codeEl.appendChild(frag);
+    pre.appendChild(codeEl);
+    body.appendChild(pre);
+  }
+
+  function executerRecherche(q) {
+    if (!body) return;
+    const rows = Array.from(body.querySelectorAll('.rside-code-row'));
+    rows.forEach((r) => r.classList.remove('is-match', 'is-match-cur'));
+    matchRows = [];
+    matchIdx = -1;
+    const needle = String(q || '').trim().toLowerCase();
+    if (!needle) { if (findCnt) findCnt.textContent = '0/0'; return; }
+    rows.forEach((r) => {
+      const t = (r.querySelector('.rside-code-txt')?.textContent || '').toLowerCase();
+      if (t.includes(needle)) { r.classList.add('is-match'); matchRows.push(r); }
+    });
+    if (matchRows.length) allerOccurrence(0);
+    else if (findCnt) findCnt.textContent = '0/0';
+  }
+  function allerOccurrence(delta) {
+    if (!matchRows.length) return;
+    if (matchIdx >= 0 && matchRows[matchIdx]) matchRows[matchIdx].classList.remove('is-match-cur');
+    matchIdx = (matchIdx < 0 ? 0 : (matchIdx + delta + matchRows.length) % matchRows.length);
+    const cur = matchRows[matchIdx];
+    cur.classList.add('is-match-cur');
+    cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (findCnt) findCnt.textContent = (matchIdx + 1) + '/' + matchRows.length;
+  }
+
   if (prevBtn) {
-    const estHtml = /^(html?|xhtml|svg)$/i.test(ext);
+    const estHtml = /^(html?|xhtml|svg)$/i.test(lang);
     prevBtn.hidden = !estHtml;
     prevBtn.onclick = estHtml ? () => ouvrirHtmlDansNavigateur(f.nom || chemin, contenu) : null;
   }
   if (copyBtn) copyBtn.onclick = () => copierTexte(contenu, copyBtn);
-  if (body) {
-    body.replaceChildren();
-    const grid = document.createElement('div');
-    grid.className = 'rside-code-grid';
-    const lignes = contenu.replace(/\r\n?/g, '\n').split('\n');
-    const nums = document.createElement('div');
-    nums.className = 'rside-code-nums';
-    nums.textContent = lignes.map((_, i) => String(i + 1)).join('\n');
-    const pre = document.createElement('pre');
-    pre.className = 'rside-code-pre';
-    const codeEl = document.createElement('code');
-    const colore = typeof colorerCodeBloc === 'function' ? colorerCodeBloc(ext, contenu) : null;
-    if (colore) {
-      codeEl.className = 'hljs language-' + ext;
-      codeEl.innerHTML = colore;
-    } else {
-      codeEl.textContent = contenu || '(fichier vide)';
-    }
-    pre.appendChild(codeEl);
-    grid.append(nums, pre);
-    body.appendChild(grid);
+  if (wrapBtn) {
+    wrapBtn.onclick = () => {
+      const on = body ? body.classList.toggle('is-wrap') : false;
+      wrapBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    };
   }
+  if (editBtn) {
+    editBtn.hidden = estDiff;
+    editBtn.setAttribute('aria-pressed', 'false');
+    editBtn.onclick = () => {
+      modeEdition = !modeEdition;
+      editBtn.setAttribute('aria-pressed', modeEdition ? 'true' : 'false');
+      rendreLignes();
+    };
+  }
+  if (dlBtn) {
+    dlBtn.onclick = () => {
+      const blob = new Blob([contenu], { type: 'text/plain;charset=utf-8' });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = u;
+      a.download = f.nom || chemin.split('/').pop() || 'fichier.txt';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(u), 2000);
+    };
+  }
+  if (findBtn && findBar && findIn) {
+    findBtn.onclick = () => {
+      findBar.hidden = !findBar.hidden;
+      if (!findBar.hidden) { findIn.focus(); findIn.select(); executerRecherche(findIn.value); }
+      else executerRecherche('');
+    };
+    findIn.oninput = () => executerRecherche(findIn.value);
+    findIn.onkeydown = (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); allerOccurrence(ev.shiftKey ? -1 : 1); }
+      else if (ev.key === 'Escape') { findBar.hidden = true; executerRecherche(''); }
+    };
+    if (findPrev) findPrev.onclick = () => allerOccurrence(-1);
+    if (findNext) findNext.onclick = () => allerOccurrence(1);
+    if (findClose) findClose.onclick = () => { findBar.hidden = true; executerRecherche(''); };
+  }
+  if (findBar) findBar.hidden = true;
+  rendreLignes();
 }
 
 function ouvrirSidebarDroite(onglet) {
@@ -9158,6 +9323,8 @@ function ouvrirSidebarDroite(onglet) {
     return;
   }
   if (vueFichiers) vueFichiers.hidden = true;
+  const vueGit = document.getElementById('rside-git');
+  if (vueGit) vueGit.hidden = cible !== 'git';
   if (vueMenu) vueMenu.hidden = cible !== 'menu';
   if (vueCode) vueCode.hidden = !String(cible).startsWith('code:');
   if (vueTerm) vueTerm.hidden = cible !== 'terminal';
@@ -12080,12 +12247,20 @@ async function hnavOuvrirAdresse(brut) {
       const d = rep.d || {};
       hnavSeq++;
       if (typeof d.navigateur === 'string') hnavEtat = d.navigateur;
-      if (typeof d.url === 'string' && d.url) hnavUrl = d.url;
+      else if (rep.st === 200 && d.ok !== false) hnavEtat = 'pret';
+      if (typeof d.url === 'string' && d.url) {
+        hnavUrl = d.url;
+        const champUrl = document.getElementById('navigateur-url');
+        if (champUrl) champUrl.value = d.url;
+      }
       if (rep.st !== 200 || d.ok === false) hnavInfo(d.erreur || ('HTTP ' + rep.st), true);
       else hnavInfo('');
       majBadgeNavigateur();
       await hudNavCapture(true);
-      if (hudNavigateurOuvert()) rendreHudNavigateur();
+      if (hudNavigateurOuvert()) {
+        rendreHudNavigateur();
+        if (!hnavFluxActif) hnavFluxDemarrer();
+      }
     } finally { hnavSaisie--; hnavOccupe = false; majBadgeNavigateur(); }
   }).catch(() => {
     hnavOccupe = false; majBadgeNavigateur();
@@ -12327,12 +12502,11 @@ function ouvrirHudNavigateur(depuisSidebar) {
     }
   });
   if (adresse) {
-    /* v1.5 : l'intention est NÉE de la saisie — le démarrage de Firefox se
-       glisse dans la frappe, donc le Enter arrive sur un moteur prêt. */
-    adresse.addEventListener('input', () => { if (adresse.value.trim()) hnavPrechauffer(); });
+    /* Lancement navigateur uniquement sur validation Enter (zéro spawn par frappe). */
     adresse.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
+        adresse.blur();
         hnavOuvrirAdresse(adresse.value);
         return;
       }

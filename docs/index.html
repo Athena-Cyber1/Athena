@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226s" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226s" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226t" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226t" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -231,17 +231,9 @@
             </div>
           </div>
 
-          <!-- Barre contextuelle basse (Figma : Git Branch + Local Folders + Contexte) -->
+          <!-- Barre contextuelle basse (Figma : Local Folders + Contexte) -->
           <div class="composeur-meta-bar">
             <div class="composeur-meta-gauche">
-              <div class="hud-git-wrap">
-                <button id="btn-git-branche" type="button" class="meta-pill-btn" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-git" title="Branche Git active et modifications">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" /></svg>
-                  <span id="git-branche-nom">main</span>
-                  <span id="git-branche-badge" class="git-badge" hidden>0</span>
-                </button>
-                <div id="hud-git" class="hud-dossiers hud-git" hidden role="dialog" aria-label="État Git"></div>
-              </div>
               <div class="hud-dossiers-wrap">
                 <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux (ouvrir via Explorateur)">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
@@ -302,6 +294,11 @@
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
                 <span class="hnav-lbl">Navigateur</span>
               </button>
+              <button id="btn-git-branche" type="button" class="rside-flat-item" role="menuitem" aria-controls="rside-git" title="Branche Git, fichiers modifiés et diff">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" /></svg>
+                <span id="git-branche-nom">Git</span>
+                <span id="git-branche-badge" class="rside-count" hidden>0</span>
+              </button>
               <button id="rside-btn-memory" type="button" class="rside-flat-item" role="menuitem" title="Mémoire projet persistante (ATHENA.md)">
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" /></svg>
                 <span>Mémoire ATHENA.md</span>
@@ -340,11 +337,26 @@
         <!-- Vue 2 : Explorateur de fichiers -->
         <div id="panneau-fichiers" class="rside-vue rside-fichiers" hidden role="tabpanel" aria-label="Explorateur de fichiers"></div>
 
-        <!-- Vue 3 : Vue Code d'un fichier -->
+        <!-- Vue 3 : Vue Code d'un fichier (IDE-grade : hljs, recherche, wrap, édition, téléchargement) -->
         <div id="rside-code" class="rside-vue rside-code" hidden role="tabpanel" aria-label="Code du fichier">
           <div class="rside-code-bar">
-            <span id="rside-code-crumb" class="rside-code-crumb"></span>
+            <div class="rside-code-head-left">
+              <span id="rside-code-crumb" class="rside-code-crumb"></span>
+              <span id="rside-code-meta" class="rside-code-meta" hidden></span>
+            </div>
             <div class="rside-code-acts">
+              <button id="rside-code-find-btn" type="button" class="rside-ico-btn" title="Rechercher dans le fichier (Ctrl+F)" aria-label="Rechercher dans le fichier">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+              </button>
+              <button id="rside-code-wrap" type="button" class="rside-ico-btn" title="Retour à la ligne" aria-label="Retour à la ligne" aria-pressed="false">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="3" x2="21" y1="6" y2="6" /><path d="M3 12h15a3 3 0 1 1 0 6h-4" /><polyline points="16 16 14 18 16 20" /><line x1="3" x2="10" y1="18" y2="18" /></svg>
+              </button>
+              <button id="rside-code-edit" type="button" class="rside-ico-btn" title="Modifier / Enregistrer le fichier" aria-label="Modifier le fichier" aria-pressed="false">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9" /><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" /></svg>
+              </button>
+              <button id="rside-code-dl" type="button" class="rside-ico-btn" title="Télécharger le fichier" aria-label="Télécharger le fichier">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17V3" /><path d="m6 11 6 6 6-6" /><path d="M19 21H5" /></svg>
+              </button>
               <button id="rside-code-preview" type="button" class="rside-ico-btn" hidden title="Aperçu dans le navigateur" aria-label="Aperçu dans le navigateur">
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
               </button>
@@ -353,7 +365,36 @@
               </button>
             </div>
           </div>
-          <div id="rside-code-body" class="rside-code-body"></div>
+          <div id="rside-code-findbar" class="rside-code-findbar" hidden>
+            <input id="rside-code-find-input" type="search" class="rside-code-find-input" placeholder="Rechercher…" aria-label="Rechercher dans le code" autocomplete="off" spellcheck="false" />
+            <span id="rside-code-find-count" class="rside-code-find-count">0/0</span>
+            <button id="rside-code-find-prev" type="button" class="rside-ico-btn" title="Précédent" aria-label="Occurrence précédente">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg>
+            </button>
+            <button id="rside-code-find-next" type="button" class="rside-ico-btn" title="Suivant" aria-label="Occurrence suivante">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <button id="rside-code-find-close" type="button" class="rside-ico-btn" title="Fermer" aria-label="Fermer la recherche">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+            </button>
+          </div>
+          <div id="rside-code-body" class="rside-code-body md"></div>
+        </div>
+
+        <!-- Vue 3b : Git (branche, fichiers modifiés, diff) -->
+        <div id="rside-git" class="rside-vue rside-git" hidden role="tabpanel" aria-label="État Git">
+          <div class="rside-code-bar">
+            <span id="rside-git-title" class="rside-code-crumb">Git</span>
+            <div class="rside-code-acts">
+              <button id="rside-git-refresh" type="button" class="rside-ico-btn" title="Actualiser Git" aria-label="Actualiser Git">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>
+              </button>
+              <button id="rside-git-diff-all" type="button" class="rside-ico-btn" title="Voir le diff complet" aria-label="Voir le diff complet">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+              </button>
+            </div>
+          </div>
+          <div id="rside-git-body" class="rside-git-body"></div>
         </div>
 
         <!-- Vue 4 : Terminal (style PowerShell / PTY Rust natif) -->
@@ -436,18 +477,18 @@
       </div>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261226s"></script>
-    <script src="./keys.js?v=20261226s"></script>
-    <script src="./completion-engine.js?v=20261226s"></script>
-    <script src="./sandbox-tools.js?v=20261226s"></script>
-    <script src="./api-shim.js?v=20261226s"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226s"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226s"></script>
-    <script src="./chat-demo.js?v=20261226s"></script>
-    <script src="./ux-plus.js?v=20261226s"></script>
-    <script src="./git-memory.js?v=20261226s"></script>
-    <script src="./pty-terminal.js?v=20261226s"></script>
-    <script src="./orchestrator.js?v=20261226s"></script>
+    <script src="./tauri-bridge.js?v=20261226t"></script>
+    <script src="./keys.js?v=20261226t"></script>
+    <script src="./completion-engine.js?v=20261226t"></script>
+    <script src="./sandbox-tools.js?v=20261226t"></script>
+    <script src="./api-shim.js?v=20261226t"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226t"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226t"></script>
+    <script src="./chat-demo.js?v=20261226t"></script>
+    <script src="./ux-plus.js?v=20261226t"></script>
+    <script src="./git-memory.js?v=20261226t"></script>
+    <script src="./pty-terminal.js?v=20261226t"></script>
+    <script src="./orchestrator.js?v=20261226t"></script>
   </div>
 </body>
 </html>

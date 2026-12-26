@@ -4560,59 +4560,246 @@ button:active:not(:disabled),
 }
 .rside-fexp-more:hover { background: var(--carte-survol); }
 
-/* Vue 3 : Vue Code d'un fichier (Screen 3 style) */
+/* Vue 3 : Vue Code IDE-grade (coloration hljs, gouttière sticky, recherche, wrap, édition, diff) */
 .rside-code-bar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 38px;
+  height: 40px;
   padding: 0 10px 0 14px;
   border-bottom: 1px solid var(--bord);
   background: var(--sidebar);
 }
+.rside-code-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .rside-code-crumb {
   font-size: 0.76rem;
-  color: var(--texte-doux);
+  font-weight: 500;
+  color: var(--texte);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rside-code-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.rside-code-meta {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--texte-muet);
+  background: var(--carte-doux);
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.rside-code-acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.rside-code-acts .rside-ico-btn[aria-pressed="true"] {
+  background: var(--carte-survol);
+  color: var(--texte);
+}
+.rside-code-findbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--bord);
+  background: var(--sidebar);
+}
+.rside-code-findbar[hidden] { display: none; }
+.rside-code-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.78rem;
+  outline: none;
+}
+.rside-code-find-input:focus { border-color: var(--texte-doux); }
+.rside-code-find-count {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--texte-muet);
+  min-width: 34px;
+  text-align: center;
+}
 .rside-code-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  background: var(--fond);
-  padding: 14px 0;
+  background: var(--code-fond);
+  padding: 8px 0 18px;
   font-family: var(--mono);
   font-size: 0.8rem;
   line-height: 1.62;
 }
-.rside-code-grid {
-  display: flex;
-  min-width: max-content;
-}
-.rside-code-nums {
-  flex: 0 0 auto;
-  padding: 0 14px 0 16px;
-  text-align: right;
-  color: var(--texte-muet);
-  user-select: none;
-  white-space: pre;
-  font-variant-numeric: tabular-nums;
-}
-.rside-code-pre {
+.rside-code-body pre.rside-code-pre {
   margin: 0;
-  padding: 0 18px 0 0;
+  padding: 0;
   background: transparent !important;
   border: none !important;
-  color: var(--texte);
+  border-radius: 0;
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;
+  overflow: visible;
+}
+.rside-code-body pre.rside-code-pre > code {
+  display: block;
+  padding: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.rside-code-row {
+  display: flex;
+  align-items: flex-start;
+  min-width: max-content;
+  padding-right: 18px;
+  transition: background-color 90ms ease;
+}
+.rside-code-body.is-wrap .rside-code-row {
+  min-width: 0;
+}
+.rside-code-row:hover {
+  background: color-mix(in srgb, var(--carte-doux) 75%, transparent);
+}
+.rside-code-row.is-selected {
+  background: color-mix(in srgb, var(--carte-survol) 85%, transparent);
+}
+.rside-code-row.is-match {
+  background: color-mix(in srgb, #3b82f6 16%, transparent);
+}
+.rside-code-row.is-match-cur {
+  background: color-mix(in srgb, #3b82f6 28%, transparent);
+}
+.rside-code-row.diff-add {
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.rside-code-row.diff-del {
+  background: color-mix(in srgb, var(--danger-texte) 12%, transparent);
+}
+.rside-code-row.diff-hunk {
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  font-weight: 600;
+}
+.rside-code-ln {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: 0 0 46px;
+  padding: 0 12px 0 8px;
+  text-align: right;
+  color: var(--texte-muet);
+  background: var(--code-fond);
+  user-select: none;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  border-right: 1px solid var(--bord);
+  margin-right: 14px;
+}
+.rside-code-row:hover .rside-code-ln,
+.rside-code-row.is-selected .rside-code-ln {
+  color: var(--texte);
+}
+.rside-code-txt {
+  flex: 1 1 auto;
   white-space: pre;
+  tab-size: 2;
+}
+.rside-code-body.is-wrap .rside-code-txt {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rside-code-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 10px 14px 14px;
+  gap: 10px;
+}
+.rside-code-editor {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 260px;
+  border: 1px solid var(--bord-fort);
+  border-radius: 10px;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.6;
+  padding: 12px 14px;
+  outline: none;
+  resize: none;
+  tab-size: 2;
+}
+.rside-code-editor:focus { border-color: var(--texte-doux); }
+.rside-code-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.74rem;
+  color: var(--texte-muet);
+}
+/* Vue 3b : Git dans la sidebar droite */
+.rside-git-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rside-git-empty {
+  padding: 16px 12px;
+  font-size: 0.82rem;
+  color: var(--texte-muet);
+}
+.rside-git-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--carte-doux);
+  font-size: 0.78rem;
+  color: var(--texte-doux);
+}
+.rside-git-diff-btn {
+  border: 1px solid var(--bord-fort);
+  border-radius: 7px;
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.74rem;
+  font-weight: 500;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.rside-git-diff-btn:hover { background: var(--carte-survol); }
+.rside-git-file-row {
+  gap: 10px;
+}
+.rside-git-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 0.78rem;
 }
 
 /* Vue 4 : Terminal PowerShell / PTY Rust (adaptatif Dark/Light) */

@@ -885,14 +885,37 @@ const NAV_OPTS_CHROME = {
   headless: true,
   viewport: { width: NAV_TAILLE_VUE.w, height: NAV_TAILLE_VUE.h },
   ignoreHTTPSErrors: false,
+  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
   locale: 'fr-FR',
   timezoneId: 'Europe/Paris',
   colorScheme: 'light',
   acceptDownloads: false,
-  args: ['--disable-dev-shm-usage', '--no-first-run', '--disable-background-timer-throttling'],
+  args: [
+    '--disable-dev-shm-usage',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-timer-throttling',
+    '--disable-background-networking',
+    '--disable-extensions',
+    '--disable-sync',
+    '--disable-gpu',
+    '--renderer-process-limit=1',
+    '--disable-blink-features=AutomationControlled',
+  ],
 };
 
+function navNettoyerOrphelins() {
+  if (process.platform !== 'win32') return;
+  try {
+    spawnSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      "Get-CimInstance Win32_Process | Where-Object { ($_.Name -match 'chrome|firefox') -and ($_.CommandLine -match 'athena-firefox-profile') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+    ], { windowsHide: true, timeout: 4000, stdio: 'ignore' });
+  } catch (_) {}
+}
+
 async function navLancerContexte() {
+  navNettoyerOrphelins();
   const t = Date.now();
   const preferFirefox = String(process.env.ATHENA_BROWSER || '').toLowerCase() === 'firefox';
   if (!preferFirefox && pw.chromium) {
@@ -900,6 +923,7 @@ async function navLancerContexte() {
     try {
       const ctx = await pw.chromium.launchPersistentContext(profChrome, NAV_OPTS_CHROME);
       navMoteurReel = 'chromium';
+      try { navExec = path.basename(pw.chromium.executablePath()); } catch (_) { navExec = 'chromium'; }
       navDemarrageMs = Date.now() - t;
       return ctx;
     } catch (eC) {
@@ -907,6 +931,7 @@ async function navLancerContexte() {
     }
   }
   navMoteurReel = 'firefox';
+  try { navExec = path.basename(pw.firefox.executablePath()); } catch (_) { navExec = 'firefox'; }
   try {
     const ctx = await pw.firefox.launchPersistentContext(NAV_PROFIL, NAV_OPTS);
     navDemarrageMs = Date.now() - t;
@@ -926,10 +951,9 @@ async function navLancerContexte() {
 function navDemarrer() {
   if (!pw) {
     return Promise.reject(new Error(
-      'navigateur indisponible : Playwright non installé (npm install playwright && npx playwright install firefox)'));
+      'navigateur indisponible : Playwright non installé (npm install playwright && npx playwright install chromium)'));
   }
   if (navContexteVivant(nav.browser)) return Promise.resolve(nav.browser);
-  if (!navExec) { try { navExec = path.basename(pw.firefox.executablePath()); } catch (_) {} }
   if (!navLancement) {
     navLancement = navLancerContexte().then((ctx) => {
       nav.browser = ctx;
@@ -940,13 +964,12 @@ function navDemarrer() {
   return navLancement;
 }
 
-/* Version RÉELLE de Firefox, lue dans la page (userAgent) — c'est la preuve
-   que le modèle pilote bien un Firefox et pas un WebKit au déguisement. */
+/* Version réelle du moteur (Chromium ou Firefox) lue dans la page. */
 async function navLireVersion() {
   if (navVersion || !nav.page) return navVersion;
   try {
     const ua = await nav.page.evaluate(() => navigator.userAgent);
-    const m = /Firefox\/([\d.]+)/.exec(String(ua || ''));
+    const m = /(?:Chrome|Firefox)\/([\d.]+)/.exec(String(ua || ''));
     if (m) navVersion = m[1];
   } catch (_) {}
   return navVersion;
@@ -955,19 +978,18 @@ async function navLireVersion() {
 async function navPageDuContexte(ctx) {
   const pages = ctx.pages().filter((p) => { try { return !p.isClosed() && !p.__athenaCrash; } catch (_) { return false; } });
   const p = pages.length ? pages[0] : await ctx.newPage();
+  /* Toujours garder STRICTEMENT 1 seul onglet ouvert (aucun onglet zombie). */
+  for (let i = 1; i < pages.length; i++) {
+    try { await pages[i].close(); } catch (_) {}
+  }
   navEcouterPage(p);
   return p;
 }
 
-/* v1.5 : LANCEMENT SUR INTENTION. Le navigateur ne tourne JAMAIS en veille ;
-   il est lancé dès qu'on SAIT qu'une action arrive — ouverture du panneau,
-   bloc ```athena-browser, saisie d'adresse, modale 428 — pour recouvrir les
-   ~1,9 s de démarrage avec le temps d'affichage et de réflexion. Ne marque
-   PAS la session comme ouverte (l'état reste « inactif »). */
 async function navPrechauffer() {
   if (!pw) {
     return {
-      ok: false, erreur: 'Playwright non installé (npm install playwright && npx playwright install firefox)',
+      ok: false, erreur: 'Playwright non installé (npm install playwright && npx playwright install chromium)',
       navigateur: 'absent',
     };
   }
@@ -977,12 +999,13 @@ async function navPrechauffer() {
   await navLireVersion();
   nav.dernier = Date.now();
   const ms = Date.now() - t;
-  console.log('[local-agent] Firefox préchauffé : ' + (navVersion || '?') + ' en ' + ms + ' ms'
+  const nomMoteur = navMoteurReel === 'chromium' ? 'Chromium' : 'Firefox';
+  console.log('[local-agent] ' + nomMoteur + ' prêt : ' + (navVersion || '?') + ' en ' + ms + ' ms'
     + ' (lancement ' + navDemarrageMs + ' ms, moteur ' + (navExec || '?') + ')');
   return {
     ok: true,
-    message: 'Firefox ' + (navVersion || '?') + ' prêt en ' + ms + ' ms',
-    moteur: 'firefox', version: navVersion || null, demarrage_ms: navDemarrageMs || null,
+    message: nomMoteur + ' ' + (navVersion || '?') + ' prêt en ' + ms + ' ms',
+    moteur: navMoteurReel, version: navVersion || null, demarrage_ms: navDemarrageMs || null,
   };
 }
 
@@ -1104,10 +1127,16 @@ function navEcouterContexte(ctx) {
     console.error('[local-agent] Firefox s’est arrêté (crash ou fin de profile) : le prochain ouvrir le relancera');
   });
   ctx.on('page', (p) => {
+    /* Onglet unique strict : si un site ouvre un popup / target=_blank, on ferme
+       les anciens onglets immédiatement pour ne jamais accumuler de process. */
+    const precedent = nav.page;
     try { navEcouterPage(p); } catch (_) {}
     nav.page = p;
     nav.dernier = Date.now();
-    console.log('[local-agent] navigateur : nouvel onglet → ' + (p.url() || '(chargement)'));
+    if (precedent && precedent !== p) {
+      try { precedent.close().catch(() => {}); } catch (_) {}
+    }
+    console.log('[local-agent] navigateur : onglet actif → ' + (p.url() || '(chargement)'));
   });
 }
 
