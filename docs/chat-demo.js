@@ -852,15 +852,98 @@ function dossierActif() {
   return (typeof preferences !== 'undefined' && preferences && preferences.dossierTravail) ? String(preferences.dossierTravail).trim() : '';
 }
 
+const CLE_DOSSIERS_RECENTS = 'athena_recent_folders';
+function lireDossiersRecents() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(CLE_DOSSIERS_RECENTS) || '[]');
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [];
+  } catch (_) { return []; }
+}
+function memoriserDossierRecent(chemin) {
+  const c = String(chemin || '').trim();
+  if (!c) return;
+  const liste = [c, ...lireDossiersRecents().filter((x) => x.toLowerCase() !== c.toLowerCase())].slice(0, 8);
+  try { localStorage.setItem(CLE_DOSSIERS_RECENTS, JSON.stringify(liste)); } catch (_) {}
+}
+function appliquerDossierConversation(choisi) {
+  const c = conversationOuverte();
+  if (!c) return;
+  c.dossier = String(choisi || '').trim();
+  if (c.dossier) memoriserDossierRecent(c.dossier);
+  c.maj = Date.now();
+  sauverConversations();
+  majBoutonDossierConvo();
+  if (typeof rafraichirArbreFichiersSiOuvert === 'function') rafraichirArbreFichiersSiOuvert();
+  notifier(c.dossier ? ('Dossier actif : ' + c.dossier) : 'Dossier réinitialisé');
+}
+function rendreHudDossiers() {
+  const pan = document.getElementById('hud-dossiers');
+  if (!pan) return;
+  pan.replaceChildren();
+  const titre = document.createElement('div');
+  titre.className = 'hud-dossiers-titre';
+  titre.textContent = 'Local Folders';
+  pan.appendChild(titre);
+  const actif = dossierActif();
+  const recents = lireDossiersRecents();
+  if (actif && !recents.some((x) => x.toLowerCase() === actif.toLowerCase())) recents.unshift(actif);
+  for (const dir of recents) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'hud-dossier-item' + (actif && dir.toLowerCase() === actif.toLowerCase() ? ' actif' : '');
+    const norm = dir.replace(/\\/g, '/').replace(/\/+$/, '');
+    const parts = norm.split('/');
+    const nom = parts.pop() || norm;
+    const parent = parts.slice(-2).join('/') + (parts.length ? '/' : '');
+    const pathEl = document.createElement('span');
+    pathEl.className = 'hud-dossier-path';
+    const spPar = document.createElement('span');
+    spPar.className = 'hud-dossier-parent';
+    spPar.textContent = parent;
+    const spNom = document.createElement('span');
+    spNom.className = 'hud-dossier-nom';
+    spNom.textContent = nom;
+    pathEl.append(spPar, spNom);
+    row.append(icoSvg('folder'), pathEl);
+    row.title = dir;
+    row.addEventListener('click', () => {
+      appliquerDossierConversation(dir);
+      pan.hidden = true;
+      const b = document.getElementById('btn-dossiers-locaux');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    });
+    pan.appendChild(row);
+  }
+  const sep = document.createElement('div');
+  sep.className = 'hud-dossier-sep';
+  pan.appendChild(sep);
+  const btnAdd = document.createElement('button');
+  btnAdd.type = 'button';
+  btnAdd.className = 'hud-dossier-item';
+  const spAdd = document.createElement('span');
+  spAdd.className = 'hud-dossier-nom';
+  spAdd.textContent = 'Ouvrir un dossier…';
+  btnAdd.append(icoSvg('plus'), spAdd);
+  btnAdd.addEventListener('click', () => {
+    pan.hidden = true;
+    const b = document.getElementById('btn-dossiers-locaux');
+    if (b) b.setAttribute('aria-expanded', 'false');
+    choisirDossierConversation();
+  });
+  pan.appendChild(btnAdd);
+}
 function majBoutonDossierConvo() {
-  const btn = document.getElementById('btn-dossier-convo');
-  if (!btn) return;
   const d = dossierActif();
   const nom = d ? (d.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || d) : 'Dossier';
-  const lbl = btn.querySelector('.dossier-convo-nom');
-  if (lbl) lbl.textContent = nom;
-  btn.title = d ? ('Dossier actif : ' + d + ' (cliquer pour changer)') : 'Ouvrir cette conversation dans un dossier du PC';
-  btn.classList.toggle('actif', Boolean(d));
+  const btn = document.getElementById('btn-dossier-convo');
+  if (btn) {
+    const lbl = btn.querySelector('.dossier-convo-nom');
+    if (lbl) lbl.textContent = nom;
+    btn.title = d ? ('Dossier actif : ' + d + ' (cliquer pour changer)') : 'Ouvrir cette conversation dans un dossier du PC';
+    btn.classList.toggle('actif', Boolean(d));
+  }
+  const barNom = document.getElementById('dossier-barre-nom');
+  if (barNom) barNom.textContent = nom;
 }
 
 async function choisirDossierConversation() {
@@ -878,12 +961,7 @@ async function choisirDossierConversation() {
     if (saisi == null) return;
     choisi = saisi.trim();
   }
-  c.dossier = choisi || '';
-  c.maj = Date.now();
-  sauverConversations();
-  majBoutonDossierConvo();
-  if (typeof rafraichirArbreFichiersSiOuvert === 'function') rafraichirArbreFichiersSiOuvert();
-  notifier(choisi ? ('Dossier actif : ' + choisi) : 'Dossier réinitialisé');
+  appliquerDossierConversation(choisi);
 }
 
 /* Ouvre directement un fichier HTML/SVG (créé par un modèle ou depuis un bloc de code)
@@ -10260,13 +10338,68 @@ function rendreHudEffort() {
   if (!panneau) return;
   panneau.replaceChildren();
   const autorises = effortsModeleActif();
-  const titre = document.createElement('div');
-  titre.className = 'hud-section-titre hud-section-statique';
-  titre.textContent = 'Effort de raisonnement';
-  panneau.appendChild(titre);
   if (catalogueEffortsCharge && autorises.length === 0) return;
   const liste = EFFORTS.filter((e) => autorises.includes(e.v));
-  for (const e of (liste.length ? liste : EFFORTS)) panneau.appendChild(itemEffortHud(e));
+  const steps = liste.length ? liste : EFFORTS;
+  const idxActif = Math.max(0, steps.findIndex((e) => e.v === effortChoisi));
+
+  const wrap = document.createElement('div');
+  wrap.className = 'eff-slider-wrap';
+
+  const head = document.createElement('div');
+  head.className = 'eff-slider-head';
+  const lbl = document.createElement('span');
+  lbl.className = 'eff-slider-lbl';
+  lbl.textContent = 'Effort';
+  const val = document.createElement('span');
+  val.className = 'eff-slider-val';
+  val.textContent = (steps[idxActif] && steps[idxActif].v) || effortChoisi || 'medium';
+  head.append(lbl, val);
+
+  const poles = document.createElement('div');
+  poles.className = 'eff-slider-poles';
+  const pFast = document.createElement('span');
+  pFast.textContent = 'Faster';
+  const pSmart = document.createElement('span');
+  pSmart.textContent = 'Smarter';
+  poles.append(pFast, pSmart);
+
+  const track = document.createElement('div');
+  track.className = 'eff-slider-track';
+  track.style.gridTemplateColumns = 'repeat(' + steps.length + ', 1fr)';
+
+  const fill = document.createElement('div');
+  fill.className = 'eff-slider-fill';
+  const pct = steps.length > 1 ? ((idxActif + 0.5) / steps.length) * 100 : 100;
+  fill.style.width = pct.toFixed(1) + '%';
+  track.appendChild(fill);
+
+  steps.forEach((step, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'eff-slider-step' + (idx === idxActif ? ' actif' : '');
+    b.title = step.v + ' — ' + (step.detail || '');
+    b.setAttribute('aria-label', 'Effort ' + step.v);
+    b.setAttribute('aria-pressed', idx === idxActif ? 'true' : 'false');
+    const tick = document.createElement('span');
+    tick.className = 'eff-slider-tick';
+    b.appendChild(tick);
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      effortChoisi = step.v;
+      const id = idModeleEffectif();
+      try {
+        localStorage.setItem(CLE_EFFORT, step.v);
+        if (id) localStorage.setItem(CLE_EFFORT_MODELE + ':' + id, step.v);
+      } catch (_) {}
+      majBadgeEffort();
+      rendreHudEffort();
+    });
+    track.appendChild(b);
+  });
+
+  wrap.append(head, poles, track);
+  panneau.appendChild(wrap);
 }
 
 /* 2e menu indépendant shadcn Model Selector (#btn-effort-menu -> #hud-efforts) */
@@ -12693,3 +12826,29 @@ window.addEventListener('resize', () => {
 
 /* Préchargement discret du registre de skills (le premier « / » est instantané). */
 setTimeout(() => { chargerSkills(); }, 4000);
+
+(() => {
+  const btn = document.getElementById('btn-dossiers-locaux');
+  const pan = document.getElementById('hud-dossiers');
+  if (!btn || !pan) return;
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const ouvert = !pan.hidden;
+    if (typeof fermerHud === 'function') fermerHud();
+    if (!ouvert) {
+      rendreHudDossiers();
+      pan.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+    } else {
+      pan.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  });
+  pan.addEventListener('click', (ev) => ev.stopPropagation());
+  document.addEventListener('click', () => {
+    if (!pan.hidden) {
+      pan.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  });
+})();

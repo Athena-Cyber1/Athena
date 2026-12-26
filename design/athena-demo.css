@@ -3849,6 +3849,178 @@ dl.hud-contexte-lignes dd {
 }
 .rside-more-link:hover { color: var(--texte); background: var(--carte-doux); }
 
+/* Barre contextuelle basse (Dossiers locaux + Agent) & Popover Local Folders */
+.composeur-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(var(--colonne), 100%);
+  margin: 8px auto 0;
+  padding: 0 10px;
+  font-size: 0.78rem;
+  color: var(--texte-muet);
+}
+.composeur-meta-gauche,
+.composeur-meta-droite {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.hud-dossiers-wrap { position: relative; }
+.meta-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.meta-pill-btn:hover,
+.meta-pill-btn[aria-expanded="true"] {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.meta-pill-btn .ico { width: 14px; height: 14px; }
+.meta-pill-btn .meta-chev { width: 12px; height: 12px; opacity: 0.7; }
+.meta-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--texte-muet);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.meta-agent-badge .ico { width: 14px; height: 14px; }
+
+.hud-dossiers {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(330px, 86vw);
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--bord-fort);
+  background: #141416;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  z-index: calc(var(--z-hud, 40) + 10);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.hud-dossiers[hidden] { display: none; }
+.hud-dossiers-titre {
+  padding: 2px 10px 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+}
+.hud-dossier-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+.hud-dossier-item:hover,
+.hud-dossier-item.actif {
+  background: #232327;
+  color: var(--texte);
+}
+.hud-dossier-item .ico { width: 14px; height: 14px; flex-shrink: 0; color: var(--texte-muet); }
+.hud-dossier-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+.hud-dossier-parent { color: var(--texte-muet); }
+.hud-dossier-nom { color: var(--texte); font-weight: 500; }
+.hud-dossier-sep { height: 1px; background: var(--bord); margin: 4px 6px; }
+
+/* Slider segmenté Effort (Faster -> Smarter, adaptatif par modèle) */
+.eff-slider-wrap {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 264px;
+}
+.eff-slider-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+.eff-slider-lbl { color: var(--texte-muet); }
+.eff-slider-val { color: var(--texte); font-weight: 600; text-transform: capitalize; }
+.eff-slider-poles {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--texte-muet);
+}
+.eff-slider-track {
+  position: relative;
+  display: grid;
+  height: 32px;
+  border-radius: 10px;
+  background: #1d1d21;
+  overflow: hidden;
+  padding: 2px;
+  align-items: center;
+}
+.eff-slider-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: #2e2e34;
+  border-radius: 10px 0 0 10px;
+  pointer-events: none;
+  transition: width 140ms ease;
+}
+.eff-slider-step {
+  position: relative;
+  z-index: 2;
+  height: 28px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.eff-slider-tick {
+  width: 2px;
+  height: 11px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.28);
+  transition: opacity 120ms ease;
+}
+.eff-slider-step.actif .eff-slider-tick {
+  width: 22px;
+  height: 26px;
+  border-radius: 7px;
+  background: #f4f4f6;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
 /* Bouton dossier actif de la conversation (header) */
 .btn-dossier-convo {
   display: inline-flex;

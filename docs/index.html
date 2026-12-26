@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226m" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226m" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226n" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226n" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -183,9 +183,6 @@
 
         <!-- Écran d'accueil minimaliste -->
         <section id="hero-accueil" class="hero-accueil" aria-label="Accueil Athéna">
-          <div class="hero-embleme" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4 5 27h5l2.2-5h7.6L22 27h5L16 4Z" /><path d="M13.6 17.5h4.8" /></svg>
-          </div>
           <h2 class="hero-titre">Sur quoi travailles-tu ?</h2>
         </section>
 
@@ -258,6 +255,26 @@
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
                 </button>
               </div>
+            </div>
+          </div>
+
+          <!-- Barre contextuelle basse (inspirée Figma : Dossiers locaux + Agent) -->
+          <div class="composeur-meta-bar">
+            <div class="composeur-meta-gauche">
+              <div class="hud-dossiers-wrap">
+                <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
+                  <span id="dossier-barre-nom">Dossier</span>
+                  <svg class="ico meta-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                </button>
+                <div id="hud-dossiers" class="hud-dossiers" hidden role="dialog" aria-label="Dossiers locaux"></div>
+              </div>
+            </div>
+            <div class="composeur-meta-droite">
+              <span class="meta-agent-badge" title="Mode autonome actif">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" /></svg>
+                <span>Agent</span>
+              </span>
             </div>
           </div>
           <input id="fichiers" type="file" multiple hidden aria-hidden="true" tabindex="-1" />
@@ -412,14 +429,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261226m"></script>
-    <script src="./completion-engine.js?v=20261226m"></script>
-    <script src="./sandbox-tools.js?v=20261226m"></script>
-    <script src="./api-shim.js?v=20261226m"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226m"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226m"></script>
-    <script src="./chat-demo.js?v=20261226m"></script>
-    <script src="./ux-plus.js?v=20261226m"></script>
+    <script src="./keys.js?v=20261226n"></script>
+    <script src="./completion-engine.js?v=20261226n"></script>
+    <script src="./sandbox-tools.js?v=20261226n"></script>
+    <script src="./api-shim.js?v=20261226n"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226n"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226n"></script>
+    <script src="./chat-demo.js?v=20261226n"></script>
+    <script src="./ux-plus.js?v=20261226n"></script>
   </div>
 </body>
 </html>
