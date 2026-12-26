@@ -194,14 +194,22 @@ export function idPourEntete(id: string): string {
   return nettoye || "fichier";
 }
 
-/** Lit le jeton de l'agent local (env ATHENA_AGENT_TOKEN ou fichier temporaire auto-généré). */
+/** Lit le jeton de l'agent local (env ATHENA_AGENT_TOKEN, ~/.athena/agent-token ou fichier temp). */
 function lireJetonAgentLocal(): string {
   const env = (process.env.ATHENA_AGENT_TOKEN || "").trim();
   if (env) return env;
-  try {
-    const f = path.join(os.tmpdir(), "athena-local-agent-token.txt");
-    if (fs.existsSync(f)) return fs.readFileSync(f, "utf8").trim();
-  } catch {}
+  const candidats = [
+    path.join(os.tmpdir(), "athena-local-agent-token.txt"),
+    path.join(os.homedir(), ".athena", "agent-token"),
+  ];
+  for (const f of candidats) {
+    try {
+      if (fs.existsSync(f)) {
+        const v = fs.readFileSync(f, "utf8").trim();
+        if (v) return v;
+      }
+    } catch {}
+  }
   return "";
 }
 

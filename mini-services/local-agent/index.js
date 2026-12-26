@@ -50,38 +50,34 @@ const MAX_OUT = 64 * 1024;
    affiché clairement dans la console. Le shim envoie déjà x-athena-token
    (keyFor('agent')). */
 const FICHIER_JETON = path.join(os.tmpdir(), 'athena-local-agent-token.txt');
+const FICHIER_JETON_HOME = path.join(os.homedir(), '.athena', 'agent-token');
 let JETON = (process.env.ATHENA_AGENT_TOKEN || '').trim();
 let JETON_GENERE = false;
 if (!JETON) {
   JETON = crypto.randomBytes(24).toString('hex');
   JETON_GENERE = true;
-  try {
-    if (process.platform === 'win32' && fs.existsSync(FICHIER_JETON)) {
-      const utilisateur = process.env.USERNAME || '';
-      if (utilisateur) {
-        try {
-          spawnSync('icacls', [FICHIER_JETON, '/grant:r', utilisateur + ':F'],
-            { windowsHide: true, timeout: 2000, stdio: 'ignore' });
-        } catch (_) {}
+  const ecrireJetonFichier = (cheminJ) => {
+    try {
+      fs.mkdirSync(path.dirname(cheminJ), { recursive: true });
+      if (process.platform === 'win32' && fs.existsSync(cheminJ)) {
+        const utilisateur = process.env.USERNAME || '';
+        if (utilisateur) {
+          try {
+            spawnSync('icacls', [cheminJ, '/grant:r', utilisateur + ':F'],
+              { windowsHide: true, timeout: 2000, stdio: 'ignore' });
+          } catch (_) {}
+        }
+        try { fs.chmodSync(cheminJ, 0o600); } catch (_) {}
+        try { fs.unlinkSync(cheminJ); } catch (_) {}
       }
-      try { fs.chmodSync(FICHIER_JETON, 0o600); } catch (_) {}
-      try { fs.unlinkSync(FICHIER_JETON); } catch (_) {}
+      fs.writeFileSync(cheminJ, JETON + '\n', { encoding: 'utf8', mode: 0o600 });
+      try { fs.chmodSync(cheminJ, 0o600); } catch (_) {}
+    } catch (e) {
+      console.error(`[local-agent] impossible d'écrire ${cheminJ} : ${String((e && e.message) || e).slice(0, 120)}`);
     }
-    fs.writeFileSync(FICHIER_JETON, JETON + '\n', { encoding: 'utf8', mode: 0o600 });
-    try { fs.chmodSync(FICHIER_JETON, 0o600); } catch (_) {}
-    if (process.platform === 'win32') {
-      /* ACL : seul le compte courant peut lire/écrire le fichier (best-effort). */
-      const utilisateur = process.env.USERNAME || '';
-      if (utilisateur) {
-        try {
-          spawnSync('icacls', [FICHIER_JETON, '/inheritance:r', '/grant:r', utilisateur + ':F'],
-            { windowsHide: true, timeout: 2000, stdio: 'ignore' });
-        } catch (_) {}
-      }
-    }
-  } catch (e) {
-    console.error(`[local-agent] impossible d'écrire le fichier de jeton : ${String((e && e.message) || e).slice(0, 120)}`);
-  }
+  };
+  ecrireJetonFichier(FICHIER_JETON);
+  ecrireJetonFichier(FICHIER_JETON_HOME);
 }
 const NONCE_TTL_MS = 120_000;          // confirmation liée à la commande : 2 min
 const NONCES_MAX = 500;                // borne mémoire de la table des nonces

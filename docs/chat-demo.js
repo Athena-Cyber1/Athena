@@ -10917,7 +10917,8 @@ function hnavMajOutilsWeb() {
   if (suiv) suiv.disabled = actifAgent ? false : !(hnavWebIdx >= 0 && hnavWebIdx < hnavWebHist.length - 1);
   if (rech) rech.disabled = actifAgent ? false : !hnavWebActif;
   if (sess) sess.disabled = !(actifAgent || hnavWebActif);
-  if (btnExt) btnExt.hidden = !(hnavWebUrl && /^https?:/i.test(hnavWebUrl));
+  const urlExterne = (actifAgent ? hnavUrl : hnavWebUrl) || hnavUrl || hnavWebUrl || '';
+  if (btnExt) btnExt.hidden = !(urlExterne && /^https?:/i.test(urlExterne));
 }
 
 function hnavRendreMarkdownLecteur(md, baseUrl) {
@@ -11074,6 +11075,21 @@ async function hnavAfficherWebCourant() {
     iframe.setAttribute('sandbox', 'allow-scripts allow-modals allow-popups allow-forms');
     iframe.srcdoc = integrerPont(hnavWebHtml);
     panneau.appendChild(iframe);
+    return;
+  }
+  const estMemeOrigine = (() => { try { return new URL(hnavWebUrl, location.href).origin === location.origin; } catch (_) { return false; } })();
+  if (estMemeOrigine) {
+    panneau.replaceChildren();
+    const box = document.createElement('div');
+    box.className = 'hnav-accueil';
+    const t = document.createElement('h3');
+    t.className = 'hnav-accueil-titre';
+    t.textContent = 'Adresse réservée à Athéna';
+    const d = document.createElement('p');
+    d.className = 'hnav-accueil-desc';
+    d.textContent = 'Entre une URL externe (ex. https://example.com) ou un autre port local pour éviter d’ouvrir Athéna dans lui-même.';
+    box.append(t, d);
+    panneau.appendChild(box);
     return;
   }
   const estStreamLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\b/i.test(hnavWebUrl);
@@ -12008,25 +12024,39 @@ function hnavGeste(action, arg, opts) {
 /* v1.6 : adresse tapée dans la barre. Une personne qui écrit une URL a
    CHOISI le site : on garde la modale 428 de l'agent (défense en profondeur)
    mais on la valide ici, exactement comme pour un bloc manuel. */
-function hnavOuvrirAdresse(brut) {
+async function hnavOuvrirAdresse(brut) {
   const url = String(brut || '').trim();
-  if (!url) return Promise.resolve();
+  if (!url) return;
   const ressembleUrl = /^(https?:|file:|vfs:)/i.test(url) || (/^[^\s]+\.[a-z]{2,}(\/|$)/i.test(url) && !url.includes(' '));
   const avecScheme = /^(https?:|file:)/i.test(url)
     ? url
     : ressembleUrl
       ? 'https://' + url
       : 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(url);
+  try {
+    if (/^https?:/i.test(avecScheme) && new URL(avecScheme).origin === location.origin) {
+      hnavWebActif = true;
+      hnavWebHtml = null;
+      hnavWebUrl = avecScheme;
+      return hnavAfficherWebCourant();
+    }
+  } catch (_) {}
   /* Mode Desktop Rust (Tauri v2) : ouvre le vrai navigateur WebView2 natif (60+ FPS, zéro lag JPEG) */
   if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) {
     return window.AthenaTauri.openNativeBrowser(avecScheme).then(() => {
       if (typeof hnavInfo === 'function') hnavInfo('Ouvert dans le navigateur natif WebView2', false);
     }).catch(() => hnavNaviguerWeb(avecScheme, { push: true }));
   }
+  /* Si l’état Playwright est encore inconnu, re-sonder l’agent avant de basculer en mode lecteur */
+  if (hnavEtat === 'inconnu') {
+    try { await hudNavEtat(); } catch (_) {}
+  }
   /* Si l’agent Playwright local n’est pas connecté, navigation directe dans le navigateur intégré */
   if (hnavEtat !== 'pret' && hnavEtat !== 'inactif') {
     return hnavNaviguerWeb(avecScheme, { push: true });
   }
+  hnavWebActif = false;
+  hnavWebHtml = null;
   const poster = (confirme, nonce) => hudNavApi({ action: 'ouvrir', arg: avecScheme,
     confirme: confirme === true, nonce: typeof nonce === 'string' && nonce ? nonce : undefined });
   return hnavFile = hnavFile.then(async () => {
@@ -12290,7 +12320,11 @@ function ouvrirHudNavigateur(depuisSidebar) {
   });
   if (btnExterne) btnExterne.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (hnavWebUrl && /^https?:/i.test(hnavWebUrl)) window.open(hnavWebUrl, '_blank', 'noopener,noreferrer');
+    const cible = (!hnavWebActif && hnavUrl ? hnavUrl : hnavWebUrl) || hnavUrl || hnavWebUrl || '';
+    if (cible && /^https?:/i.test(cible)) {
+      try { if (new URL(cible).origin === location.origin) return; } catch (_) {}
+      window.open(cible, '_blank', 'noopener,noreferrer');
+    }
   });
   if (adresse) {
     /* v1.5 : l'intention est NÉE de la saisie — le démarrage de Firefox se

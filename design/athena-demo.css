@@ -47,6 +47,19 @@ html[data-theme="dark"] {
   --texte-code-bloc: #e4e4e7;
   --texte-plan-bloc: #fafafa;
 
+  /* Tokens Terminal, Slider, Radio & Voile (parité Dark/Light stricte) */
+  --terminal-bg: #000000;
+  --terminal-texte: #f4f4f5;
+  --terminal-texte-doux: #d4d4d8;
+  --terminal-bord: rgba(255, 255, 255, 0.08);
+  --slider-track: #1b1b1f;
+  --slider-fill: #2c2c33;
+  --slider-thumb: #f4f4f6;
+  --slider-tick: rgba(255, 255, 255, 0.28);
+  --radio-bord: rgba(255, 255, 255, 0.28);
+  --overlay-voile: rgba(0, 0, 0, 0.56);
+  --overlay-explorateur: rgba(0, 0, 0, 0.35);
+
   /* Jetons coloration syntaxique (mesurés WCAG AA ≥ 4,5:1) */
   --code-base-sombre: #f0f0f0;
   --code-base-clair: #242424;
@@ -92,11 +105,11 @@ html[data-theme="dark"] {
   --z-collant: 10;
   --z-pastille: 20;
   --z-sidebar-mob: 40;
-  --z-toast: 48;
-  --z-voile: 55;
-  --z-hud: 65;
-  --z-modale: 70;
-  --z-menu: 85;
+  --z-hud: 50;
+  --z-menu: 65;
+  --z-voile: 75;
+  --z-modale: 85;
+  --z-toast: 100;
 }
 
 html[data-theme="light"] {
@@ -137,8 +150,21 @@ html[data-theme="light"] {
 
   --code-fond: #f6f6f6;
   --fond-code-bloc: #f6f6f6;
-  --fond-code-inline: #ede9e1;
-  --texte-plan-bloc: #1a1816;
+  --fond-code-inline: #f1f1f3;
+  --texte-code-bloc: #18181b;
+  --texte-plan-bloc: #09090b;
+
+  --terminal-bg: #f4f4f5;
+  --terminal-texte: #09090b;
+  --terminal-texte-doux: #3f3f46;
+  --terminal-bord: #e4e4e7;
+  --slider-track: #e4e4e7;
+  --slider-fill: #d4d4d8;
+  --slider-thumb: #ffffff;
+  --slider-tick: rgba(9, 9, 11, 0.24);
+  --radio-bord: rgba(9, 9, 11, 0.28);
+  --overlay-voile: rgba(9, 9, 11, 0.36);
+  --overlay-explorateur: rgba(9, 9, 11, 0.18);
 }
 
 /* ---- 2. Reset & Base ----------------------------------------------------- */
@@ -3301,12 +3327,12 @@ dl.hud-contexte-lignes dd {
   overflow: hidden;
   transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
 }
-/* ---- 1. Terminal intégré dans le chat (style PowerShell noir pur #000000) - */
+/* ---- 1. Terminal intégré dans le chat (adaptatif Dark/Light) ------------ */
 .md pre.sh-term {
   margin: 10px 0;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: #000000;
+  border: 1px solid var(--terminal-bord);
+  background: var(--terminal-bg);
   overflow: hidden;
   box-shadow: none;
 }
@@ -3315,8 +3341,8 @@ dl.hud-contexte-lignes dd {
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  background: #000000;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--terminal-bg);
+  border-bottom: 1px solid var(--terminal-bord);
   cursor: pointer;
 }
 .md pre.sh-term:not(.deplie):not(.en-cours) > .code-tete {
@@ -3326,7 +3352,7 @@ dl.hud-contexte-lignes dd {
   font-family: var(--police);
   font-size: 0.8rem;
   font-weight: 600;
-  color: #f4f4f5;
+  color: var(--terminal-texte);
   flex: 0 0 auto;
 }
 .md pre.sh-term .sh-term__badge {
@@ -3338,8 +3364,8 @@ dl.hud-contexte-lignes dd {
   font-family: var(--mono);
   font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
-  background: #141416;
-  color: #a1a1aa;
+  background: var(--carte-doux);
+  color: var(--texte-doux);
   flex: 0 0 auto;
 }
 .md pre.sh-term .sh-term__badge:empty { display: none; }
@@ -3363,14 +3389,14 @@ dl.hud-contexte-lignes dd {
   font-family: var(--mono);
   font-size: 0.82rem;
   line-height: 1.6;
-  color: #f4f4f5;
-  background: #000000;
+  color: var(--terminal-texte);
+  background: var(--terminal-bg);
   overflow-x: auto;
 }
 .md pre.sh-term.deplie > code::before,
 .md pre.sh-term.en-cours > code::before {
   content: "PS> ";
-  color: #a1a1aa;
+  color: var(--texte-muet);
   user-select: none;
 }
 .md pre.sh-term > .exec-sortie {
@@ -3384,8 +3410,8 @@ dl.hud-contexte-lignes dd {
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
-  color: #d4d4d8;
-  background: #000000;
+  color: var(--terminal-texte-doux);
+  background: var(--terminal-bg);
 }
 .md pre.sh-term > .exec-sortie.err,
 .md pre.outil-ligne > .exec-sortie.err { color: #a1a1aa; }
@@ -3698,7 +3724,7 @@ dl.hud-contexte-lignes dd {
   border-radius: 4px;
   opacity: 0.55;
 }
-.rside-tab-pill-x:hover { opacity: 1; background: rgba(255,255,255,0.08); }
+.rside-tab-pill-x:hover { opacity: 1; background: var(--carte-survol); }
 .rside-tab-pill-x .ico { width: 11px; height: 11px; }
 .rside-plus-btn,
 .rside-ico-btn {
@@ -3923,17 +3949,24 @@ dl.hud-contexte-lignes dd {
 .meta-ctx-pill:hover { color: var(--texte); border-color: var(--bord-fort); }
 .meta-ctx-pill .ico { width: 12px; height: 12px; }
 
-/* Popover unifié Modèle + Effort (Figma) & adaptation taille d'écran */
+/* Popover unifié Modèle + Effort (Figma) & ancrage anti-débordement */
 #hud-reglages.sh-ms-menu {
+  left: auto;
+  right: 0;
   width: min(320px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-  max-height: min(72dvh, 520px);
+  max-height: min(62dvh, 440px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   padding: 0;
   box-sizing: border-box;
   border-radius: 16px;
+  background: var(--carte);
+  color: var(--texte);
+  border: 1px solid var(--bord-fort);
+  box-shadow: var(--ombre);
+  z-index: var(--z-menu);
 }
 #hud-reglages.sh-ms-menu[hidden] { display: none; }
 #hud-reglages #hud-modeles {
@@ -3959,10 +3992,19 @@ dl.hud-contexte-lignes dd {
   overflow: hidden;
 }
 #hud-reglages #hud-efforts.hud-efforts-integre:empty { display: none; }
+#hud-contexte {
+  left: auto;
+  right: 0;
+  z-index: var(--z-menu);
+  background: var(--carte);
+  color: var(--texte);
+  border: 1px solid var(--bord-fort);
+  box-shadow: var(--ombre);
+}
 #hud-contexte,
 .hud-dossiers {
   max-width: calc(100vw - 24px);
-  max-height: min(65dvh, 420px);
+  max-height: min(60dvh, 400px);
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
@@ -4038,9 +4080,10 @@ dl.hud-contexte-lignes dd {
   padding: 10px 8px;
   border-radius: 14px;
   border: 1px solid var(--bord-fort);
-  background: #141416;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-  z-index: calc(var(--z-hud, 40) + 10);
+  background: var(--carte);
+  color: var(--texte);
+  box-shadow: var(--ombre);
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -4069,7 +4112,7 @@ dl.hud-contexte-lignes dd {
 }
 .hud-dossier-item:hover,
 .hud-dossier-item.actif {
-  background: #232327;
+  background: var(--carte-survol);
   color: var(--texte);
 }
 .hud-dossier-item .ico { width: 14px; height: 14px; flex-shrink: 0; color: var(--texte-muet); }
@@ -4120,7 +4163,7 @@ dl.hud-contexte-lignes dd {
   display: grid;
   height: 32px;
   border-radius: 10px;
-  background: #1d1d21;
+  background: var(--slider-track);
   overflow: hidden;
   padding: 2px;
   align-items: center;
@@ -4130,7 +4173,7 @@ dl.hud-contexte-lignes dd {
   left: 0;
   top: 0;
   bottom: 0;
-  background: #2e2e34;
+  background: var(--slider-fill);
   border-radius: 10px 0 0 10px;
   pointer-events: none;
   transition: width 140ms ease;
@@ -4151,15 +4194,15 @@ dl.hud-contexte-lignes dd {
   width: 2px;
   height: 11px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--slider-tick);
   transition: opacity 120ms ease;
 }
 .eff-slider-step.actif .eff-slider-tick {
   width: 22px;
   height: 26px;
   border-radius: 7px;
-  background: #f4f4f6;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  background: var(--slider-thumb);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
 }
 
 /* Bouton dossier actif de la conversation (header) */
@@ -4253,10 +4296,10 @@ button:active:not(:disabled),
   cursor: pointer;
 }
 #hud-reglages .hud-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--carte-doux);
 }
 #hud-reglages .hud-item.actif {
-  background: #232327;
+  background: var(--carte-survol);
 }
 #hud-reglages .hud-item.down { opacity: 0.45; }
 #hud-reglages .hud-point { display: none; }
@@ -4283,7 +4326,7 @@ button:active:not(:disabled),
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border: 1.5px solid var(--radio-bord);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4309,7 +4352,7 @@ button:active:not(:disabled),
   display: grid;
   height: 34px;
   border-radius: 10px;
-  background: #1b1b1f;
+  background: var(--slider-track);
   overflow: hidden;
   padding: 3px;
   align-items: center;
@@ -4323,7 +4366,7 @@ button:active:not(:disabled),
   left: 0;
   top: 0;
   bottom: 0;
-  background: #2c2c33;
+  background: var(--slider-fill);
   border-radius: 10px 0 0 10px;
   pointer-events: none;
   transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -4338,8 +4381,8 @@ button:active:not(:disabled),
   width: 24px;
   height: 28px;
   border-radius: 8px;
-  background: #f4f4f6;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  background: var(--slider-thumb);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
   z-index: 3;
   pointer-events: none;
   transform: translateX(-50%);
@@ -4364,7 +4407,7 @@ button:active:not(:disabled),
   width: 2px;
   height: 11px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--slider-tick);
 }
 
 /* Bouton Explorer dans la liste Local Folders */
@@ -4386,7 +4429,7 @@ button:active:not(:disabled),
   justify-content: center;
   cursor: pointer;
 }
-.hud-dossier-ext:hover { background: #2e2e34; color: var(--texte); }
+.hud-dossier-ext:hover { background: var(--carte-survol); color: var(--texte); }
 .hud-dossier-ext .ico { width: 13px; height: 13px; }
 
 /* Adaptation responsive de TOUS les boutons selon la taille d'écran */
@@ -4431,13 +4474,13 @@ button:active:not(:disabled),
 .rside-fichiers {
   position: fixed;
   inset: 0;
-  z-index: 95;
+  z-index: var(--z-modale);
   width: 100vw;
   height: 100dvh;
   max-height: none;
   border: none;
   box-shadow: none;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--overlay-explorateur);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   display: flex;
@@ -4452,9 +4495,10 @@ button:active:not(:disabled),
   display: flex;
   flex-direction: column;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #141416;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte);
+  box-shadow: var(--ombre);
   overflow: hidden;
 }
 .rside-fexp-bar {
@@ -4463,7 +4507,7 @@ button:active:not(:disabled),
   align-items: center;
   gap: 10px;
   padding: 11px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--bord);
 }
 .rside-fexp-pill {
   display: inline-flex;
@@ -4471,7 +4515,7 @@ button:active:not(:disabled),
   gap: 5px;
   padding: 5px 11px;
   border-radius: 999px;
-  background: #232327;
+  background: var(--carte-survol);
   color: var(--texte);
   font-size: 0.78rem;
   font-weight: 500;
@@ -4508,13 +4552,13 @@ button:active:not(:disabled),
   padding: 10px 12px;
   border: none;
   border-radius: 8px;
-  background: #1e1e22;
+  background: var(--carte-doux);
   color: var(--texte);
   font-size: 0.82rem;
   text-align: left;
   cursor: pointer;
 }
-.rside-fexp-more:hover { background: #27272c; }
+.rside-fexp-more:hover { background: var(--carte-survol); }
 
 /* Vue 3 : Vue Code d'un fichier (Screen 3 style) */
 .rside-code-bar {
@@ -4571,23 +4615,23 @@ button:active:not(:disabled),
   white-space: pre;
 }
 
-/* Vue 4 : Terminal PowerShell noir pur (#000000, style Screen 1) */
+/* Vue 4 : Terminal PowerShell / PTY Rust (adaptatif Dark/Light) */
 .rside-terminal {
-  background: #000000 !important;
+  background: var(--terminal-bg) !important;
 }
 .rside-term-head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   padding: 12px 18px;
-  background: #000000;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--terminal-bg);
+  border-bottom: 1px solid var(--terminal-bord);
 }
 .rside-term-title {
   font-family: var(--police);
   font-size: 0.88rem;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--terminal-texte);
   letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4598,37 +4642,37 @@ button:active:not(:disabled),
   min-height: 0;
   overflow: auto;
   padding: 16px 18px;
-  background: #000000;
+  background: var(--terminal-bg);
   font-family: var(--mono);
   font-size: 0.84rem;
   line-height: 1.65;
-  color: #f4f4f5;
+  color: var(--terminal-texte);
   white-space: pre-wrap;
   word-break: break-word;
 }
 .rside-term-entry { margin-bottom: 16px; }
-.rside-term-cmd { color: #ffffff; font-weight: 400; margin-bottom: 4px; }
+.rside-term-cmd { color: var(--terminal-texte); font-weight: 500; margin-bottom: 4px; }
 .rside-term-form {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 12px 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: #000000;
+  border-top: 1px solid var(--terminal-bord);
+  background: var(--terminal-bg);
 }
-.rside-term-prompt { font-family: var(--mono); color: #f4f4f5; font-size: 0.86rem; }
+.rside-term-prompt { font-family: var(--mono); color: var(--terminal-texte); font-size: 0.86rem; }
 .rside-term-input {
   flex: 1 1 auto;
   border: none;
   background: transparent;
-  color: #ffffff;
-  caret-color: #ffffff;
+  color: var(--terminal-texte);
+  caret-color: var(--terminal-texte);
   font-family: var(--mono);
   font-size: 0.84rem;
   outline: none;
 }
-.rside-term-input::placeholder { color: #52525b; }
+.rside-term-input::placeholder { color: var(--texte-muet); }
 
 /* Vue 5 : Navigateur (Screen 4 style: barre unique ultra-fine) */
 .sidebar-droite > .navigateur-hud {
@@ -4776,8 +4820,8 @@ button:active:not(:disabled),
 .bui-settings-backdrop {
   position: fixed;
   inset: 0;
-  z-index: calc(var(--z-modale, 80) + 10);
-  background: rgba(0, 0, 0, 0.56);
+  z-index: var(--z-modale);
+  background: var(--overlay-voile);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   display: flex;
@@ -5391,7 +5435,7 @@ button:active:not(:disabled),
   line-height: 1.48;
   white-space: pre-wrap;
   word-break: break-word;
-  color: #e5e7eb;
+  color: var(--terminal-texte);
 }
 .rside-term-meta {
   font-size: 0.74rem;
@@ -5401,8 +5445,8 @@ button:active:not(:disabled),
 .athena-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 950;
-  background: rgba(0, 0, 0, 0.56);
+  z-index: var(--z-modale);
+  background: var(--overlay-voile);
   display: flex;
   align-items: center;
   justify-content: center;

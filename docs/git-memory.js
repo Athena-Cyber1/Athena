@@ -337,7 +337,78 @@
     refreshMemory();
   }
 
+  /* ==================== 3. ANTI-CHEVAUCHEMENT & CLAMP VIEWPORT ==================== */
+  var POPOVERS = ['hud-reglages', 'hud-dossiers', 'hud-git', 'hud-contexte', 'menu-compte'];
+  var POPOVER_TRIGGERS = {
+    'hud-reglages': 'btn-reglages',
+    'hud-dossiers': 'btn-dossiers-locaux',
+    'hud-git': 'btn-git-branche',
+    'hud-contexte': 'btn-contexte',
+    'menu-compte': 'ouvrir-compte',
+  };
+
+  function clampPopoverToViewport(el) {
+    if (!el || el.hidden) return;
+    el.style.transform = '';
+    el.style.maxHeight = '';
+    var r = el.getBoundingClientRect();
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 800;
+    var pad = 10;
+    var dx = 0;
+    var dy = 0;
+    if (r.right > vw - pad) dx = (vw - pad) - r.right;
+    if (r.left + dx < pad) dx = pad - r.left;
+    if (r.top < pad) {
+      /* Pas assez de place au-dessus : ajuster maxHeight + décalage vers le bas */
+      var overflowTop = pad - r.top;
+      dy = overflowTop;
+      if (r.bottom + dy > vh - pad) {
+        var avail = Math.max(200, vh - pad * 2);
+        el.style.maxHeight = avail + 'px';
+        dy = pad - r.top;
+      }
+    } else if (r.bottom > vh - pad) {
+      dy = (vh - pad) - r.bottom;
+    }
+    if (dx || dy) {
+      el.style.transform = 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px)';
+    }
+  }
+
+  function setupPopoverGuards() {
+    POPOVERS.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var obs = new MutationObserver(function () {
+        if (!el.hidden) {
+          /* Fermer les autres popovers pour éviter tout chevauchement */
+          POPOVERS.forEach(function (otherId) {
+            if (otherId === id) return;
+            var other = document.getElementById(otherId);
+            if (other && !other.hidden) {
+              other.hidden = true;
+              var trig = document.getElementById(POPOVER_TRIGGERS[otherId]);
+              if (trig) trig.setAttribute('aria-expanded', 'false');
+            }
+          });
+          requestAnimationFrame(function () { clampPopoverToViewport(el); });
+        } else {
+          el.style.transform = '';
+        }
+      });
+      obs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    });
+    window.addEventListener('resize', function () {
+      POPOVERS.forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && !el.hidden) clampPopoverToViewport(el);
+      });
+    });
+  }
+
   function init() {
+    setupPopoverGuards();
     var btnGit = document.getElementById('btn-git-branche');
     var panGit = document.getElementById('hud-git');
     if (btnGit && panGit) {
