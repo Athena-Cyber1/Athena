@@ -5129,12 +5129,11 @@ function couperTeteQueue(t, n) {
     + '\n[…tronqué au milieu — début et fin conservés — ' + t.length + ' caractères au total…]'
     + t.slice(-moitie);
 }
-function corpsPourModele(d, repete) {
+function corpsPourModele(d, repete, limiteOutil) {
   const sortie = String((d && d.stdout) || '');
   const err = String((d && d.stderr) || '');
-  const coupe = (t) => (t.length > MAX_SORTIE_EXEC_MODELE
-    ? couperTeteQueue(t, MAX_SORTIE_EXEC_MODELE)
-    : t);
+  const maxS = (typeof limiteOutil === 'number' && limiteOutil >= 2000) ? limiteOutil : MAX_SORTIE_EXEC_MODELE;
+  const coupe = (t) => (t.length > maxS ? couperTeteQueue(t, maxS) : t);
   /* v1.3 : action navigateur → enveloppe dédiée. Le SAVOIR-FAIRE attendu
      est différent d'une commande shell : le modèle doit lire l'état de la
      PAGE (url + snapshot), pas un code de retour. */
@@ -5300,9 +5299,8 @@ function relancerSiPromesse(convo, bulleEl) {
         content: 'STOP. Tu tournes en rond sur le même point depuis plusieurs '
           + 'réponses — tu n\'avances plus et tu n\'as rien modifié. '
           + 'Décide MAINTENANT, sans plus réfléchir :\n'
-          + '1) Si tu as un bug identifié, CORRIGE-LE : sauvegarde '
-          + '(`Copy-Item -LiteralPath <f> -Destination <f.bak>`) puis écris le '
-          + 'bloc de commande qui applique la correction. Vérifie en relisant le '
+          + '1) Si tu as un bug identifié, CORRIGE-LE directement avec `athena-patch` ou `athena-file`, puis exécute et vérifie le résultat. '
+          + 'Relis si besoin le '
           + 'fichier. Un seul bug, mais corrigé et vérifié.\n'
           + '2) Si tu n\'as pas de certitude, livre ton verdict honnête : ce que '
           + 'tu as trouvé, ce que tu n\'as pas pu trancher.\n'
@@ -5340,6 +5338,7 @@ function reinitialiserChaine(convo) {
   convo._toursExec = 0;
   convo._roundsChaine = 0;
   convo._cmdExecutees = [];
+  convo._cmdEchecs = {};
   convo._fenetreExec = [];
   convo._msgExec = null;
   convo._budgetEpuise = false;
@@ -5376,7 +5375,8 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
     const norm = c.replace(/\s+/g, ' ').toLowerCase();
     const repete = convo._cmdExecutees.indexOf(c) >= 0;
     convo._cmdExecutees.push(c);
-    let bloc = corpsPourModele(d, repete);
+    const budgetOutil = Math.max(4000, Math.floor(MAX_SORTIE_EXEC_MODELE / Math.min(Math.max(1, resultats.length), 6)));
+    let bloc = corpsPourModele(d, repete, budgetOutil);
     if (d && d.ok === false && norm) {
       convo._cmdEchecs[norm] = (convo._cmdEchecs[norm] || 0) + 1;
       if (convo._cmdEchecs[norm] >= 2) {
@@ -5517,16 +5517,16 @@ async function enregistrerFichierLocal(chemin, contenu, bouton, carte, opts) {
     let existe = false;
     let cheminAbs = brutChemin;
     let nonceEcriture = '';
-    /* v20261224 : sonde TOUJOURS (nonce lié au chemin + contenu) ; modale
-       seulement en manuel. */
-    {
-const probe = await appelAgent('/api/write', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    /* v20260926e : dossier de travail choisi dans les réglages. */
-    body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: false,
-      ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
-  }, BORNES_AGENT.write);
+    /* En mode manuel (!auto), on sonde confirme:false pour le nonce et la
+       modale. En mode auto, on évite la double écriture sur disque (un seul
+       POST confirme:true, avec reprise 428 automatique si l'agent exige un nonce). */
+    if (!auto) {
+      const probe = await appelAgent('/api/write', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: false,
+          ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
+      }, BORNES_AGENT.write);
       const dj = await probe.json().catch(() => ({}));
       if (!probe.ok && probe.status !== 428) {
         statut('échec', (dj && dj.erreur) || ('HTTP ' + probe.status));
@@ -5554,13 +5554,26 @@ const probe = await appelAgent('/api/write', {
         }
       }
     }
-const r = await appelAgent('/api/write', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: true, ecraser: true,
-      nonce: nonceEcriture || undefined,
-      ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
-  }, BORNES_AGENT.write);
+    let r = await appelAgent('/api/write', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: true, ecraser: true,
+        nonce: nonceEcriture || undefined,
+        ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
+    }, BORNES_AGENT.write);
+    if (r.status === 428 && auto && !nonceEcriture) {
+      const d428 = await r.json().catch(() => ({}));
+      if (d428 && typeof d428.nonce === 'string' && d428.nonce) {
+        nonceEcriture = d428.nonce;
+        r = await appelAgent('/api/write', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chemin: brutChemin, contenu: texte, confirme: true, ecraser: true,
+            nonce: nonceEcriture,
+            ...(preferences.dossierTravail ? { dossier: preferences.dossierTravail } : {}) }),
+        }, BORNES_AGENT.write);
+      }
+    }
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.ok) {
       statut('échec', (d && d.erreur) || ('HTTP ' + r.status));
@@ -5610,7 +5623,7 @@ function autoFileBlocs(bulleEl, opts) {
           resultats.push({ commande: 'patch ' + demande, ok: false, code: 1, stdout: '', stderr: (spec && spec.erreur) || 'Patch invalide', duree_ms: null });
           continue;
         }
-        let okPatch = false, errPatch = '', contenuFinal = null;
+        let okPatch = false, errPatch = '', diffPatch = '', contenuFinal = null;
         if (!vfsSeul) {
           try {
             const rp = await appelAgent('/api/patch', {
@@ -5618,8 +5631,13 @@ function autoFileBlocs(bulleEl, opts) {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ chemin: demande, recherche: spec.recherche, remplacement: spec.remplacement, tous: spec.tous, confirme: true }),
             }, BORNES_AGENT.ecriture || 15000);
-            if (rp && rp.ok) okPatch = true;
-            else if (rp) { const jp = await rp.json().catch(() => ({})); errPatch = jp.erreur || ('HTTP ' + rp.status); }
+            const jp = rp ? await rp.json().catch(() => ({})) : {};
+            if (rp && rp.ok) {
+              okPatch = true;
+              if (jp && typeof jp.diff === 'string') diffPatch = jp.diff;
+            } else if (rp) {
+              errPatch = jp.erreur || ('HTTP ' + rp.status);
+            }
           } catch (_) { /* fallback VFS */ }
         }
         if (sb && sb.vfs) {

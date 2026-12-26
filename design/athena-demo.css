@@ -902,7 +902,7 @@ html[data-theme="light"] .chat-shell.est-vide {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  overflow-anchor: none;
+  overflow-anchor: auto;
   padding: 20px 20px 32px;
   display: flex;
   flex-direction: column;
@@ -915,8 +915,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 120px;
 }
 
 .row.user {

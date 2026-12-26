@@ -1156,12 +1156,19 @@
      DERNIER message user — exactement là où le modèle lit avant de générer.
      Ajouté sur une COPIE (jamais dans l'historique) pour ne pas s'empiler. */
   function consigneFin(langue) {
-    var regleLangue = langue
-      ? 'LANGUE — réponds en ' + langue + ' et uniquement en ' + langue
-        + ' (aucun mélange de langue dans le texte livré).'
-      : 'LANGUE — réponds strictement dans la même langue que la requête de l\'utilisateur (ne change jamais de langue).';
-    return '<consigne>AVANT DE RÉPONDRE : ' + regleLangue
-      + ' ALLER AU BOUT — livre une réponse 100 % complète jusqu\'à '
+    if (langue === 'anglais') {
+      return '<consigne>BEFORE ANSWERING: LANGUAGE — reply strictly in English only (no mixed languages). '
+        + 'COMPLETENESS — deliver a 100% complete answer with no truncation or ellipses ("...", "etc.", "TODO"), '
+        + 'and close all opened code blocks.</consigne>';
+    }
+    if (!langue) {
+      return '<consigne>BEFORE ANSWERING: LANGUAGE — reply strictly in the exact same language as the user\'s latest message (never switch languages). '
+        + 'COMPLETENESS — deliver a 100% complete answer without truncating or abbreviating code.</consigne>';
+    }
+    return '<consigne>AVANT DE RÉPONDRE : LANGUE — réponds en ' + langue
+      + ' et uniquement en ' + langue
+      + ' (aucun mélange de langue dans le texte livré). '
+      + 'ALLER AU BOUT — livre une réponse 100 % complète jusqu\'à '
       + 'la fin, sans jamais abréger ni utiliser d\'ellipses (« ... », « reste '
       + 'inchangé », « etc. », « à compléter »), et ferme tous les blocs de code '
       + 'et balises ouverts.</consigne>';
@@ -1210,7 +1217,7 @@
         parameters: {
           type: 'object',
           properties: {
-            fichier: { type: 'string', description: 'Chemin absolu du fichier' },
+            fichier: { type: 'string', description: 'Chemin du fichier (relatif au projet, ex. "src/app.js", ou absolu)' },
             debut: { type: 'integer', description: 'Première ligne (1 par défaut)' },
             fin: { type: 'integer', description: 'Dernière ligne incluse' },
           },
@@ -1227,7 +1234,7 @@
           type: 'object',
           properties: {
             motif: { type: 'string', description: 'Expression régulière à rechercher' },
-            chemin: { type: 'string', description: 'Dossier de recherche (absolu)' },
+            chemin: { type: 'string', description: 'Dossier de recherche (défaut "." pour le projet courant)' },
             sous: { type: 'boolean', description: 'Sous-dossiers inclus (défaut true)' },
           },
           required: ['motif'],
@@ -1241,7 +1248,7 @@
         description: 'Liste les entrées d\'un dossier (dossiers d\'abord).',
         parameters: {
           type: 'object',
-          properties: { chemin: { type: 'string', description: 'Chemin absolu du dossier' } },
+          properties: { chemin: { type: 'string', description: 'Chemin du dossier (utilise "." pour la racine du projet, jamais "/")' } },
           required: ['chemin'],
         },
       },
@@ -1299,6 +1306,48 @@
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'browser',
+        description: 'Pilote le navigateur intégré (ouvrir <url>, snapshot, texte, cliquer <ref>, taper <texte>, touche <touche>, defiler <dx,dy>, capture, fermer).',
+        parameters: {
+          type: 'object',
+          properties: {
+            action: { type: 'string', description: 'Action navigateur (ouvrir, snapshot, texte, cliquer, taper, touche, defiler, capture, fermer)' },
+            arg: { type: 'string', description: 'Argument de l\'action (ex. URL, ref e13, texte)' },
+          },
+          required: ['action'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'delete_file',
+        description: 'Supprime un fichier relatif au dossier de travail.',
+        parameters: {
+          type: 'object',
+          properties: { chemin: { type: 'string', description: 'Chemin RELATIF du fichier à supprimer' } },
+          required: ['chemin'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'move_file',
+        description: 'Déplace ou renomme un fichier dans le dossier de travail.',
+        parameters: {
+          type: 'object',
+          properties: {
+            source: { type: 'string', description: 'Chemin RELATIF source' },
+            destination: { type: 'string', description: 'Chemin RELATIF destination' },
+          },
+          required: ['source', 'destination'],
+        },
+      },
+    },
   ];
   /* catalogue() recrée les entries À CHAQUE tour : le drapeau d'auto-guérison
      doit vivre ICI (module), sinon le provider rejette tools à chaque tour.
@@ -1332,6 +1381,16 @@
     }
     return appels;
   }
+  /* Clôture dynamique (N+1 backticks) : empêche qu'un fichier contenant ```
+     ne soit tronqué par le parseur Markdown lors de la traduction tool_calls. */
+  function cloturePour(texte) {
+    var m = String(texte || '').match(/`{3,}/g);
+    var max = 2;
+    if (m) { for (var i = 0; i < m.length; i++) if (m[i].length > max) max = m[i].length; }
+    return '`'.repeat(max + 1);
+  }
+  var EST_WIN_HOTE = (typeof navigator !== 'undefined' && /Win/i.test(navigator.userAgent || navigator.platform || ''));
+
   /* Traduction en blocs : EXACTEMENT le même objet texte que la voie historique
      — le parseur chat-demo, l'exécuteur et la mémoire n'ont rien à savoir. */
   function toolCallsVersBlocs(appels) {
@@ -1344,7 +1403,11 @@
       if (!obj) continue; /* arguments illisibles → rien à exécuter (repli) */
       var nom = String(a.name);
       if (nom === 'exec') {
-        if (obj.commande) morceaux.push('```athena-exec\n' + String(obj.commande) + '\n```');
+        if (obj.commande) {
+          var cmdT = String(obj.commande);
+          var fE = cloturePour(cmdT);
+          morceaux.push(fE + 'athena-exec\n' + cmdT + '\n' + fE);
+        }
       } else if (nom === 'read_file') {
         var fR = String(obj.fichier || '').replace(/"/g, '');
         if (fR) {
@@ -1353,28 +1416,55 @@
             + (obj.fin ? ' fin=' + (+obj.fin) : '') + '\n```');
         }
       } else if (nom === 'list_dir') {
-        var dL = String(obj.chemin || '').replace(/"/g, '');
+        var dL = String(obj.chemin || '.').replace(/"/g, '');
         if (dL) morceaux.push('```athena-list chemin="' + dL + '"\n```');
       } else if (nom === 'grep') {
         var mG = String(obj.motif || '').replace(/[\r\n]/g, ' ');
-        var cG = String(obj.chemin || '').replace(/"/g, '');
-        if (mG && cG) {
+        var cG = String(obj.chemin || '.').replace(/"/g, '');
+        if (mG) {
           morceaux.push('```athena-grep motif="' + mG + '" chemin="' + cG + '"'
             + (obj.sous === false ? ' sous=false' : '') + '\n```');
         }
       } else if (nom === 'write_file') {
         var cE = String(obj.chemin || '').replace(/"/g, '');
-        if (cE) morceaux.push('```athena-file chemin="' + cE + '"\n' + String(obj.contenu || '') + '\n```');
+        if (cE) {
+          var contW = String(obj.contenu || '');
+          var fW = cloturePour(contW);
+          morceaux.push(fW + 'athena-file chemin="' + cE + '"\n' + contW + '\n' + fW);
+        }
       } else if (nom === 'patch_file') {
         var cP = String(obj.chemin || '').replace(/"/g, '');
         if (cP && typeof obj.recherche === 'string' && typeof obj.remplacement === 'string') {
-          morceaux.push('```athena-patch chemin="' + cP + '"' + (obj.tous ? ' tous=true' : '')
-            + '\n<<<OLD\n' + obj.recherche + '\n===\n' + obj.remplacement + '\n>>>NEW\n```');
+          var corpsP = '<<<OLD\n' + obj.recherche + '\n===\n' + obj.remplacement + '\n>>>NEW';
+          var fP = cloturePour(corpsP);
+          morceaux.push(fP + 'athena-patch chemin="' + cP + '"' + (obj.tous ? ' tous=true' : '')
+            + '\n' + corpsP + '\n' + fP);
         }
       } else if (nom === 'run_file') {
         var cR = String(obj.chemin || '').replace(/"/g, '');
         if (cR) {
           morceaux.push('```athena-run chemin="' + cR + '"' + (obj.test ? ' test=true' : '') + '\n```');
+        }
+      } else if (nom === 'browser') {
+        var actB = String(obj.action || '').trim();
+        var argB = obj.arg != null ? String(obj.arg) : '';
+        if (actB) morceaux.push('```athena-browser\n' + actB + (argB ? ' ' + argB : '') + '\n```');
+      } else if (nom === 'delete_file') {
+        var delC = String(obj.chemin || '').trim();
+        if (delC && !delC.includes('..')) {
+          var cmdDel = EST_WIN_HOTE
+            ? "Remove-Item -LiteralPath '" + delC.replace(/'/g, "''") + "' -Force"
+            : "rm -f -- '" + delC.replace(/'/g, "'\\''") + "'";
+          morceaux.push('```athena-exec\n' + cmdDel + '\n```');
+        }
+      } else if (nom === 'move_file') {
+        var srcM = String(obj.source || '').trim();
+        var dstM = String(obj.destination || '').trim();
+        if (srcM && dstM && !srcM.includes('..') && !dstM.includes('..')) {
+          var cmdMov = EST_WIN_HOTE
+            ? "Move-Item -LiteralPath '" + srcM.replace(/'/g, "''") + "' -Destination '" + dstM.replace(/'/g, "''") + "' -Force"
+            : "mv -- '" + srcM.replace(/'/g, "'\\''") + "' '" + dstM.replace(/'/g, "'\\''") + "'";
+          morceaux.push('```athena-exec\n' + cmdMov + '\n```');
         }
       }
     }
