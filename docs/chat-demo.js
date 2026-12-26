@@ -935,13 +935,7 @@ function rendreHudDossiers() {
 function majBoutonDossierConvo() {
   const d = dossierActif();
   const nom = d ? (d.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || d) : 'Dossier';
-  const btn = document.getElementById('btn-dossier-convo');
-  if (btn) {
-    const lbl = btn.querySelector('.dossier-convo-nom');
-    if (lbl) lbl.textContent = nom;
-    btn.title = d ? ('Dossier actif : ' + d + ' (cliquer pour changer)') : 'Ouvrir cette conversation dans un dossier du PC';
-    btn.classList.toggle('actif', Boolean(d));
-  }
+
   const barNom = document.getElementById('dossier-barre-nom');
   if (barNom) barNom.textContent = nom;
 }
@@ -10424,7 +10418,7 @@ function rendreHudEffort() {
 function majLayoutComposeur() {
   const carte = document.querySelector('.composeur-carte');
   if (!carte) return;
-  carte.dataset.layout = 'stacked';
+  carte.dataset.layout = 'pill';
 }
 if (saisieEl) {
   saisieEl.addEventListener('input', majLayoutComposeur);

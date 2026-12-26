@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226n" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226n" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226o" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226o" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -146,16 +146,6 @@
 
           <div class="tete-droite">
             <button
-              id="btn-dossier-convo"
-              type="button"
-              class="btn-dossier-convo"
-              title="Ouvrir cette conversation dans un dossier du PC"
-              aria-label="Choisir le dossier de travail de la conversation"
-            >
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
-              <span class="dossier-convo-nom">Dossier</span>
-            </button>
-            <button
               id="btn-sidebar-droite"
               type="button"
               class="bascule btn-sidebar-droite"
@@ -190,9 +180,20 @@
 
         <div id="file-preview" class="file-preview" aria-live="polite"></div>
 
-        <!-- Composeur structuré en 2 zones : saisie en haut, outils & actions en bas -->
+        <!-- Composeur Pill (inspiré Figma) + Barre basse contextuelle -->
         <form id="form" class="composeur">
-          <div class="composeur-carte" data-layout="stacked">
+          <div class="composeur-carte composeur-pill" data-layout="pill">
+            <button
+              id="attacher"
+              type="button"
+              class="btn-attacher pill-attacher ui-button"
+              data-variant="ghost"
+              data-size="sm"
+              data-icon-only="true"
+              title="Joindre un fichier (Alt+A)"
+              aria-label="Joindre un fichier"
+            ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+
             <div class="saisie-zone composeur-haut">
               <span id="saisie-mirror" class="saisie-mirror" aria-hidden="true"></span>
               <textarea
@@ -206,63 +207,40 @@
                 aria-label="Votre message"
               ></textarea>
             </div>
-            <div class="composeur-barre">
-              <div class="composeur-barre-gauche">
-                <button
-                  id="attacher"
-                  type="button"
-                  class="btn-attacher ui-button"
-                  data-variant="ghost"
-                  data-size="sm"
-                  data-icon-only="true"
-                  title="Joindre un fichier (Alt+A)"
-                  aria-label="Joindre un fichier"
-                ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
 
-                <div class="composeur-modele">
-                  <!-- Menu 1 : Modèle (shadcn Model Selector) -->
-                  <div class="hud-reglages-wrap hud-reglages-bas">
-                    <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Choisir le modèle">
-                      <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
-                      <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
-                    </button>
-                    <div id="hud-reglages" class="hud-modeles hud-reglages sh-ms-menu" hidden role="dialog" aria-label="Sélecteur de modèle">
-                      <div id="hud-modeles" class="hud-reglage-section"></div>
-                    </div>
+            <div class="composeur-pill-droite">
+              <div class="composeur-modele">
+                <!-- Menu 1 : Modèle -->
+                <div class="hud-reglages-wrap hud-reglages-bas">
+                  <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Choisir le modèle">
+                    <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
+                    <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+                  </button>
+                  <div id="hud-reglages" class="hud-modeles hud-reglages sh-ms-menu" hidden role="dialog" aria-label="Sélecteur de modèle">
+                    <div id="hud-modeles" class="hud-reglage-section"></div>
                   </div>
-                  <!-- Menu 2 : Effort de raisonnement (séparé, masqué si non supporté) -->
-                  <div class="hud-effort-wrap hud-effort-bas reglage-partie-effort">
-                    <button id="btn-effort-menu" type="button" class="btn-modele sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-efforts" title="Effort de raisonnement">
-                      <span class="sh-ms-prefix">Effort</span>
-                      <span id="effort-actif-nom" class="reglage-val">medium</span>
-                      <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
-                    </button>
-                    <div id="hud-efforts" class="hud-modeles hud-efforts sh-ms-effort-menu" hidden role="dialog" aria-label="Effort de raisonnement"></div>
-                  </div>
-                  <!-- Contexte -->
-                  <div class="hud-effort-wrap hud-effort-bas">
-                    <button id="btn-contexte" type="button" class="btn-modele btn-effort" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Fenêtre de contexte">
-                      <span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
-                      <span id="contexte-actif-nom" class="modele-actif-nom effort-valeur">0</span>
-                    </button>
-                    <div id="hud-contexte" class="hud-modeles hud-efforts" hidden role="dialog" aria-label="Fenêtre de contexte"></div>
-                  </div>
+                </div>
+                <!-- Menu 2 : Effort de raisonnement (slider adaptatif par modèle) -->
+                <div class="hud-effort-wrap hud-effort-bas reglage-partie-effort">
+                  <button id="btn-effort-menu" type="button" class="btn-modele sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-efforts" title="Effort de raisonnement">
+                    <span id="effort-actif-nom" class="reglage-val">medium</span>
+                    <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+                  </button>
+                  <div id="hud-efforts" class="hud-modeles hud-efforts sh-ms-effort-menu" hidden role="dialog" aria-label="Effort de raisonnement"></div>
                 </div>
               </div>
 
-              <div class="composeur-barre-droite">
-                <button id="btn" type="submit" class="btn-envoyer ui-button" data-variant="primary" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
-                </button>
-              </div>
+              <button id="btn" type="submit" class="btn-envoyer pill-envoyer ui-button" data-variant="primary" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
+              </button>
             </div>
           </div>
 
-          <!-- Barre contextuelle basse (inspirée Figma : Dossiers locaux + Agent) -->
+          <!-- Barre contextuelle basse (Figma : Local Folders + Agent + Contexte) -->
           <div class="composeur-meta-bar">
             <div class="composeur-meta-gauche">
               <div class="hud-dossiers-wrap">
-                <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux">
+                <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux (ouvrir via Explorateur)">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
                   <span id="dossier-barre-nom">Dossier</span>
                   <svg class="ico meta-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -275,6 +253,13 @@
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" /></svg>
                 <span>Agent</span>
               </span>
+              <div class="hud-effort-wrap hud-effort-bas">
+                <button id="btn-contexte" type="button" class="meta-ctx-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Fenêtre de contexte">
+                  <span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
+                  <span id="contexte-actif-nom" class="modele-actif-nom effort-valeur">0</span>
+                </button>
+                <div id="hud-contexte" class="hud-modeles hud-efforts" hidden role="dialog" aria-label="Fenêtre de contexte"></div>
+              </div>
             </div>
           </div>
           <input id="fichiers" type="file" multiple hidden aria-hidden="true" tabindex="-1" />
@@ -429,14 +414,14 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261226n"></script>
-    <script src="./completion-engine.js?v=20261226n"></script>
-    <script src="./sandbox-tools.js?v=20261226n"></script>
-    <script src="./api-shim.js?v=20261226n"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226n"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226n"></script>
-    <script src="./chat-demo.js?v=20261226n"></script>
-    <script src="./ux-plus.js?v=20261226n"></script>
+    <script src="./keys.js?v=20261226o"></script>
+    <script src="./completion-engine.js?v=20261226o"></script>
+    <script src="./sandbox-tools.js?v=20261226o"></script>
+    <script src="./api-shim.js?v=20261226o"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226o"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226o"></script>
+    <script src="./chat-demo.js?v=20261226o"></script>
+    <script src="./ux-plus.js?v=20261226o"></script>
   </div>
 </body>
 </html>

@@ -2724,8 +2724,8 @@ const serveur = http.createServer(async (req, res) => {
        l'appelle à l'arrêt de la conversation. L'abort côté client ne coupe
        que le flux : l'arbre serveur continuerait jusqu'au timeout, puis la
        chaîne recevrait quand même son résultat. */
-    /* Sélecteur natif de dossier PC (Windows FolderBrowserDialog) pour ouvrir
-       une conversation directement dans un dossier local. */
+    /* Sélecteur natif moderne Windows Explorer (OpenFileDialog en mode dossier)
+       pour ouvrir une conversation directement dans un dossier local. */
     if (req.method === 'POST' && chemin === '/pick-folder') {
       if (process.platform !== 'win32') {
         json(res, 200, { ok: false, erreur: 'sélecteur natif disponible sous Windows uniquement — saisissez le chemin manuellement' }, origin, req);
@@ -2733,10 +2733,16 @@ const serveur = http.createServer(async (req, res) => {
       }
       const scriptPick = [
         'Add-Type -AssemblyName System.Windows.Forms',
-        '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
-        '$dlg.Description = "Choisir le dossier de travail pour cette conversation Athéna"',
-        '$dlg.ShowNewFolderButton = $true',
-        'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.WriteLine($dlg.SelectedPath) }',
+        '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
+        '$dlg.Title = "Sélectionner un dossier (Explorateur Windows)"',
+        '$dlg.ValidateNames = $false',
+        '$dlg.CheckFileExists = $false',
+        '$dlg.CheckPathExists = $true',
+        '$dlg.FileName = "Sélectionner ce dossier"',
+        'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {',
+        '  $dir = Split-Path -Path $dlg.FileName -Parent',
+        '  if ($dir) { [Console]::Out.WriteLine($dir) }',
+        '}',
       ].join('; ');
       const resPick = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-Command', scriptPick], {
         encoding: 'utf8',

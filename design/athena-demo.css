@@ -3849,6 +3849,64 @@ dl.hud-contexte-lignes dd {
 }
 .rside-more-link:hover { color: var(--texte); background: var(--carte-doux); }
 
+/* Composer Pill (Figma) */
+.composeur-carte.composeur-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 9px;
+  border-radius: 26px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+}
+.composeur-pill .pill-attacher {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--carte-doux);
+  color: var(--texte);
+  flex: 0 0 auto;
+}
+.composeur-pill .saisie-zone.composeur-haut {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+}
+.composeur-pill .saisie {
+  min-height: 24px;
+  padding: 5px 4px;
+  line-height: 1.45;
+}
+.composeur-pill-droite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.composeur-pill .pill-envoyer {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.meta-ctx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--bord);
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.meta-ctx-pill:hover { color: var(--texte); border-color: var(--bord-fort); }
+.meta-ctx-pill .ico { width: 12px; height: 12px; }
+
 /* Barre contextuelle basse (Dossiers locaux + Agent) & Popover Local Folders */
 .composeur-meta-bar {
   display: flex;
@@ -3953,12 +4011,22 @@ dl.hud-contexte-lignes dd {
 .hud-dossier-sep { height: 1px; background: var(--bord); margin: 4px 6px; }
 
 /* Slider segmenté Effort (Faster -> Smarter, adaptatif par modèle) */
+#hud-efforts.sh-ms-effort-menu {
+  width: 284px;
+  min-width: 284px;
+  max-width: min(300px, 90vw);
+  overflow: hidden;
+  padding: 4px;
+  box-sizing: border-box;
+}
 .eff-slider-wrap {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 264px;
 }
 .eff-slider-head {
   display: flex;
