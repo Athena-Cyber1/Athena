@@ -632,7 +632,9 @@ a:hover { text-decoration: underline; }
 .chat-shell {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -899,6 +901,8 @@ html[data-theme="light"] .chat-shell.est-vide {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
   padding: 20px 20px 32px;
   display: flex;
   flex-direction: column;
@@ -3299,29 +3303,22 @@ dl.hud-contexte-lignes dd {
   overflow: hidden;
   transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
 }
-/* ---- 1. shadcn AI Elements Terminal (.sh-term) --------------------------- */
+/* ---- 1. Terminal intégré dans le chat (style PowerShell noir pur #000000) - */
 .md pre.sh-term {
   margin: 10px 0;
   border-radius: 10px;
-  border: 1px solid var(--bord-fort);
-  background: var(--fond-code-bloc);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #000000;
   overflow: hidden;
-  box-shadow: var(--ombre-douce);
-  transition: border-color 150ms var(--ease);
-}
-.md pre.sh-term.en-cours {
-  border-color: color-mix(in srgb, var(--texte) 28%, var(--bord-fort));
-}
-.md pre.sh-term.err {
-  border-color: color-mix(in srgb, var(--danger-texte) 40%, var(--bord-fort));
+  box-shadow: none;
 }
 .md pre.sh-term > .code-tete {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--carte);
-  border-bottom: 1px solid var(--bord);
+  padding: 9px 14px;
+  background: #000000;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   cursor: pointer;
 }
 .md pre.sh-term:not(.deplie):not(.en-cours) > .code-tete {
@@ -3329,13 +3326,11 @@ dl.hud-contexte-lignes dd {
 }
 .md pre.sh-term .sh-term__verb {
   font-family: var(--police);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  color: var(--texte);
+  color: #f4f4f5;
   flex: 0 0 auto;
 }
-.md pre.sh-term.en-cours .sh-term__verb { color: var(--texte); }
-.md pre.sh-term.err .sh-term__verb { color: var(--danger-texte); }
 .md pre.sh-term .sh-term__badge {
   display: inline-flex;
   align-items: center;
@@ -3345,19 +3340,11 @@ dl.hud-contexte-lignes dd {
   font-family: var(--mono);
   font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
-  background: var(--carte-doux);
-  color: var(--texte-doux);
+  background: #141416;
+  color: #a1a1aa;
   flex: 0 0 auto;
 }
 .md pre.sh-term .sh-term__badge:empty { display: none; }
-.md pre.sh-term .sh-term__badge.ok {
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  color: var(--ok);
-}
-.md pre.sh-term .sh-term__badge.err {
-  background: var(--danger-fond);
-  color: var(--danger-texte);
-}
 .md pre.sh-term .sh-term__badge.en-cours .ico,
 .md pre.sh-term.en-cours .outil-ico .ico {
   animation: athenaSpin 900ms linear infinite;
@@ -3373,39 +3360,47 @@ dl.hud-contexte-lignes dd {
 .md pre.sh-term.deplie > code,
 .md pre.sh-term.en-cours > code {
   display: block;
-  padding: 11px 14px;
+  padding: 12px 16px 8px;
   margin: 0;
   font-family: var(--mono);
-  font-size: 0.8rem;
-  line-height: 1.55;
-  color: var(--texte);
-  background: var(--fond-code-bloc);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: #f4f4f5;
+  background: #000000;
   overflow-x: auto;
 }
 .md pre.sh-term.deplie > code::before,
 .md pre.sh-term.en-cours > code::before {
-  content: "$ ";
-  color: var(--texte-muet);
+  content: "PS> ";
+  color: #a1a1aa;
   user-select: none;
 }
 .md pre.sh-term > .exec-sortie {
   margin: 0;
-  padding: 8px 14px 12px;
-  border-top: 1px dashed var(--bord);
+  padding: 6px 16px 14px;
+  border-top: none;
   max-height: 300px;
   overflow: auto;
   font-family: var(--mono);
-  font-size: 0.78rem;
-  line-height: 1.55;
+  font-size: 0.8rem;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--texte-doux);
-  background: var(--fond-code-bloc);
+  color: #d4d4d8;
+  background: #000000;
 }
-.md pre.sh-term > .exec-sortie.err { color: var(--danger-texte); }
+.md pre.sh-term > .exec-sortie.err,
+.md pre.outil-ligne > .exec-sortie.err { color: #a1a1aa; }
 .md pre.sh-term > .code-tete .code-actions {
   opacity: 1 !important;
   pointer-events: auto !important;
+}
+/* Modèles autonomes : pas de boutons manuels Exécuter/Lire, pas de carte Actions terminées, pas d'étapes Appel... */
+.md pre .code-exec,
+.md pre .code-read,
+.ui-progress--live,
+.activite-etapes {
+  display: none !important;
 }
 
 /* ---- 2. MagicUI File Tree (.mui-tree) ------------------------------------ */
@@ -3856,39 +3851,53 @@ dl.hud-contexte-lignes dd {
 }
 .rside-more-link:hover { color: var(--texte); background: var(--carte-doux); }
 
-/* Vue 2 : Explorateur de fichiers (Screen 2 style) */
+/* Vue 2 : Explorateur de fichiers en superposition flottante (Screen 2) */
 .rside-fichiers {
-  position: static;
-  width: 100%;
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  width: 100vw;
+  height: 100dvh;
   max-height: none;
   border: none;
   box-shadow: none;
-  background: var(--fond);
-  padding: 20px 18px;
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16vh 16px 24px;
   overflow-y: auto;
 }
 .rside-fexp {
-  border-radius: 12px;
-  border: 1px solid var(--bord);
-  background: var(--carte);
+  width: min(580px, 100%);
+  max-height: 62vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #141416;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
   overflow: hidden;
 }
 .rside-fexp-bar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--bord);
+  padding: 11px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .rside-fexp-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: var(--carte-survol);
+  background: #232327;
   color: var(--texte);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-weight: 500;
   flex-shrink: 0;
 }
@@ -3898,35 +3907,38 @@ dl.hud-contexte-lignes dd {
   border: none;
   background: transparent;
   color: var(--texte);
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   outline: none;
 }
 .rside-fexp-search::placeholder { color: var(--texte-muet); }
 .rside-fexp-body {
-  padding: 10px 8px 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .rside-fexp-label {
-  padding: 2px 10px 6px;
-  font-size: 0.74rem;
+  padding: 4px 10px 6px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--texte-muet);
 }
 .rside-fexp-more {
-  margin-top: 4px;
+  margin-top: 6px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 10px 12px;
   border: none;
   border-radius: 8px;
-  background: var(--carte-doux);
-  color: var(--texte-doux);
-  font-size: 0.8rem;
+  background: #1e1e22;
+  color: var(--texte);
+  font-size: 0.82rem;
   text-align: left;
   cursor: pointer;
 }
-.rside-fexp-more:hover { background: var(--carte-survol); color: var(--texte); }
+.rside-fexp-more:hover { background: #27272c; }
 
 /* Vue 3 : Vue Code d'un fichier (Screen 3 style) */
 .rside-code-bar {
@@ -3983,41 +3995,64 @@ dl.hud-contexte-lignes dd {
   white-space: pre;
 }
 
-/* Vue 4 : Terminal sobre */
+/* Vue 4 : Terminal PowerShell noir pur (#000000, style Screen 1) */
+.rside-terminal {
+  background: #000000 !important;
+}
+.rside-term-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 12px 18px;
+  background: #000000;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.rside-term-title {
+  font-family: var(--police);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rside-term-out {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  padding: 16px 18px;
+  background: #000000;
   font-family: var(--mono);
-  font-size: 0.8rem;
-  line-height: 1.6;
-  color: var(--texte-doux);
+  font-size: 0.84rem;
+  line-height: 1.65;
+  color: #f4f4f5;
   white-space: pre-wrap;
   word-break: break-word;
 }
-.rside-term-entry { margin-bottom: 14px; }
-.rside-term-cmd { color: var(--texte); font-weight: 500; margin-bottom: 4px; }
+.rside-term-entry { margin-bottom: 16px; }
+.rside-term-cmd { color: #ffffff; font-weight: 400; margin-bottom: 4px; }
 .rside-term-form {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--bord);
-  background: var(--sidebar);
+  padding: 12px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #000000;
 }
-.rside-term-prompt { font-family: var(--mono); color: var(--texte-muet); font-size: 0.84rem; }
+.rside-term-prompt { font-family: var(--mono); color: #f4f4f5; font-size: 0.86rem; }
 .rside-term-input {
   flex: 1 1 auto;
   border: none;
   background: transparent;
-  color: var(--texte);
+  color: #ffffff;
+  caret-color: #ffffff;
   font-family: var(--mono);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   outline: none;
 }
-.rside-term-input::placeholder { color: var(--texte-muet); }
+.rside-term-input::placeholder { color: #52525b; }
 
 /* Vue 5 : Navigateur (Screen 4 style: barre unique ultra-fine) */
 .sidebar-droite > .navigateur-hud {

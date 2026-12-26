@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 /**
  * Garde d'origine v3 (audit 2026-12) — same-origin strict.
  *
@@ -190,11 +194,21 @@ export function idPourEntete(id: string): string {
   return nettoye || "fichier";
 }
 
+/** Lit le jeton de l'agent local (env ATHENA_AGENT_TOKEN ou fichier temporaire auto-généré). */
+function lireJetonAgentLocal(): string {
+  const env = (process.env.ATHENA_AGENT_TOKEN || "").trim();
+  if (env) return env;
+  try {
+    const f = path.join(os.tmpdir(), "athena-local-agent-token.txt");
+    if (fs.existsSync(f)) return fs.readFileSync(f, "utf8").trim();
+  } catch {}
+  return "";
+}
+
 /**
  * En-têtes de proxy vers le local-agent : transmet le jeton x-athena-token
- * fourni par le client (ou Authorization: Bearer), sinon retombe sur
- * ATHENA_AGENT_TOKEN côté serveur. Le client ne peut donc pas contourner
- * l'auth de l'agent en passant par /api/exec, /api/write ou /api/browser.
+ * fourni par le client (ou Authorization: Bearer), sinon lit automatiquement
+ * ATHENA_AGENT_TOKEN ou le fichier temporaire de l'agent local.
  */
 export function entetesAgent(req: Request): Record<string, string> {
   const h: Record<string, string> = { "Content-Type": "application/json" };
@@ -202,7 +216,10 @@ export function entetesAgent(req: Request): Record<string, string> {
   const auth = (req.headers.get("authorization") ?? "").trim();
   if (x) h["x-athena-token"] = x;
   else if (auth) h["x-athena-token"] = auth.replace(/^Bearer\s+/i, "").trim();
-  else if (process.env.ATHENA_AGENT_TOKEN) h["x-athena-token"] = process.env.ATHENA_AGENT_TOKEN.trim();
+  else {
+    const jeton = lireJetonAgentLocal();
+    if (jeton) h["x-athena-token"] = jeton;
+  }
   return h;
 }
 

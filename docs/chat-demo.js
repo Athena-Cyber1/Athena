@@ -2028,7 +2028,7 @@ publierHooks('__atelierProjets', {
   titres: () => trierPourAffichage().filter((c) => c.epingle).map((c) => c.titre),
 }); /* hook QA — non utilisé par l'interface */
 
-const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: false, dossierTravail: '', theme: 'dark', contexteLocal: 32768 };
+const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: true, dossierTravail: '', theme: 'dark', contexteLocal: 32768 };
 let preferences = { ...preferencesParDefaut };
 try {
   preferences = { ...preferencesParDefaut, ...JSON.parse(localStorage.getItem('chat-preferences') || '{}') };
@@ -6309,7 +6309,6 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
         spTs.textContent = formatSec((performance.now() - t0) / 1000);
         li.append(spMsg, spTs);
         liste.appendChild(li);
-        liste.hidden = false;
       }
     }
   }
@@ -6317,24 +6316,12 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   function ajouter(ev) {
     if (!ev || !ev.etape) return;
     if (ev.etape === 'reasoning') { marquerReflexion(); return; }
-    if (gardeVue && !gardeVue()) return;
     const msg = String(ev.message || ev.etape || '').trim();
     if (!msg) return;
     const dernier = etapes[etapes.length - 1];
     if (dernier && dernier.message === msg) return;
     etapes.push({ etape: ev.etape, message: msg });
     if (etapes.length > 24) etapes.splice(1, etapes.length - 24);
-    if (!aPensee && !reflexionClose) titre.textContent = msg;
-    const li = document.createElement('li');
-    li.className = 'activite-etape';
-    const spMsg = document.createElement('span');
-    spMsg.textContent = msg;
-    const spTs = document.createElement('span');
-    spTs.className = 'activite-etape-ts';
-    spTs.textContent = formatSec((performance.now() - t0) / 1000);
-    li.append(spMsg, spTs);
-    liste.appendChild(li);
-    liste.hidden = false;
   }
 
   /* AffectUI Progress Tracker LIVE — toujours visible dans le fil dès que
@@ -6452,7 +6439,7 @@ function creerPanneauRaisonnement(conteneur, gardeVue = null) {
   }
 
   function aActions() {
-    return actionsMap.size > 0;
+    return false;
   }
 
   return { el: details, trackerEl: tracker, corps, ajouter, definirActivite, debutAction, finAction, marquerReflexion, terminerReflexion, finaliser, aContenu, aActions, etapes };
@@ -7304,19 +7291,28 @@ async function sonder() {
    était désactivé ou pendant une remontée manuelle. Retirée à la demande.
    Ce qui vient dessous (presDuBas / defilerSiBas) est conservé tel quel : c'est
    lui qui fait défiler pendant la génération, et il est appelé ailleurs. */
+let utilisateurRemonte = false;
+if (msgsEl) {
+  msgsEl.addEventListener('wheel', (e) => {
+    if (e.deltaY < 0) utilisateurRemonte = true;
+  }, { passive: true });
+  msgsEl.addEventListener('scroll', () => {
+    const dist = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight;
+    if (dist > 100) utilisateurRemonte = true;
+    else if (dist < 36) utilisateurRemonte = false;
+  }, { passive: true });
+}
 function presDuBas() {
+  if (utilisateurRemonte) return false;
   return msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 80;
 }
-/* v20260926f (kimi, lags) : scroll en rAF, seulement si déjà en bas — fini
-   les layouts synchrones (lecture scrollHeight + écriture) à chaque flush.
-   Si l'utilisateur a remonté, on ne le ramène pas de force. */
 let defilRaf = 0;
 function defilerSiBas() {
-  if (defilRaf || !preferences.defilementAuto) return;
+  if (defilRaf || !preferences.defilementAuto || utilisateurRemonte) return;
   defilRaf = requestAnimationFrame(() => {
     defilRaf = 0;
     try {
-      if (presDuBas()) msgsEl.scrollTop = msgsEl.scrollHeight;
+      if (!utilisateurRemonte && presDuBas()) msgsEl.scrollTop = msgsEl.scrollHeight;
     } catch {}
   });
 }
@@ -7902,6 +7898,7 @@ async function genererReponse(convo, opts) {
   /* v20260926b (direct) : la frappe et la réflexion s'affichent EN DIRECT. */
   const diffusion = creerZoneDiffusion(think, panneau, vueOuverte);
   diffusionActive = diffusion;
+  utilisateurRemonte = false;
   if (vueOuverte() && preferences.defilementAuto) msgsEl.scrollTop = msgsEl.scrollHeight;
   controleurEnCours = new AbortController();
   /* v20261007 : le ■ doit arrêter TOUTES les générations, pas seulement la
@@ -8844,19 +8841,16 @@ function rsideRendreTerminal() {
     });
   }
   rsideTermHistorique.forEach((h) => entries.push(h));
-  if (!entries.length) {
-    const empty = document.createElement('div');
-    empty.className = 'rside-muted-empty';
-    empty.textContent = 'Saisis une commande ci-dessous pour l’exécuter.';
-    out.appendChild(empty);
-    return;
-  }
+  const banner = document.createElement('div');
+  banner.className = 'rside-term-entry';
+  banner.textContent = 'Windows PowerShell 5.1\nCopyright (C) Microsoft Corporation. Tous droits réservés.';
+  out.appendChild(banner);
   entries.slice(-30).forEach((e) => {
     const wrap = document.createElement('div');
     wrap.className = 'rside-term-entry';
     const cmd = document.createElement('div');
     cmd.className = 'rside-term-cmd';
-    cmd.textContent = '$ ' + e.cmd;
+    cmd.textContent = 'PS> ' + e.cmd;
     const body = document.createElement('div');
     body.textContent = e.out || '';
     wrap.append(cmd, body);
@@ -8930,8 +8924,15 @@ function ouvrirSidebarDroite(onglet) {
   rside.hidden = false;
   if (btnToggle) btnToggle.setAttribute('aria-expanded', 'true');
 
+  if (cible === 'fichiers') {
+    if (vueFichiers) vueFichiers.hidden = false;
+    rendrePanneauFichiers();
+    rsideRendreBarreOnglets();
+    if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
+    return;
+  }
+  if (vueFichiers) vueFichiers.hidden = true;
   if (vueMenu) vueMenu.hidden = cible !== 'menu';
-  if (vueFichiers) vueFichiers.hidden = cible !== 'fichiers';
   if (vueCode) vueCode.hidden = !String(cible).startsWith('code:');
   if (vueTerm) vueTerm.hidden = cible !== 'terminal';
   if (vueNav) vueNav.hidden = cible !== 'navigateur';
@@ -9040,6 +9041,11 @@ function rendrePanneauFichiers(filtreInit) {
   search.addEventListener('input', () => rendreListe(search.value));
   rendreListe(search.value);
   box.append(bar, body);
+  box.addEventListener('click', (ev) => ev.stopPropagation());
+  panneauFichiersEl.onclick = () => { panneauFichiersEl.hidden = true; };
+  search.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') { ev.stopPropagation(); panneauFichiersEl.hidden = true; }
+  });
   panneauFichiersEl.appendChild(box);
   setTimeout(() => { try { search.focus(); } catch (_) {} }, 20);
 }

@@ -339,38 +339,9 @@
     }
   }
 
-  /* ---- 6. Indicateur santé stack (/api/health) + Reprise Run ------------- */
-  var badgeStack = null;
-
-  async function actualiserSanteStack(forcer) {
-    if (!EST_STACK_LOCAL && !forcer) return null;
-    try {
-      var r = await fetch('/api/health', { cache: 'no-store' });
-      if (!r.ok) return null;
-      var d = await r.json();
-      if (!badgeStack) {
-        var tete = document.getElementById('chat-tete') || document.querySelector('.chat-tete');
-        if (tete) {
-          badgeStack = el('button', 'stack-badge');
-          badgeStack.type = 'button';
-          badgeStack.title = 'Santé du stack local (cliquer pour rafraîchir · Ctrl+K)';
-          badgeStack.addEventListener('click', function () { actualiserSanteStack(true); });
-          tete.appendChild(badgeStack);
-        }
-      }
-      if (badgeStack && d && d.services) {
-        var s = d.services;
-        var label = d.ok ? ('Stack OK · ' + (d.latence_ms || 0) + ' ms') : 'Stack dégradé';
-        badgeStack.textContent = label;
-        badgeStack.dataset.etat = d.ok ? 'ok' : 'ko';
-        badgeStack.title = 'chat:' + (s.chat && s.chat.ok ? 'OK' : 'KO')
-          + ' · bridge:' + (s.bridge && s.bridge.ok ? 'OK' : 'KO')
-          + ' · agent:' + (s.agent && s.agent.ok ? 'OK' : 'KO');
-      }
-      return d;
-    } catch (_) {
-      return null;
-    }
+  /* ---- 6. Reprise Run (badge Stack OK retiré pour garder l'en-tête épuré) - */
+  async function actualiserSanteStack() {
+    return null;
   }
 
   async function verifierRunEnCours() {
