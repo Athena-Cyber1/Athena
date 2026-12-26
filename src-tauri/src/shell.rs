@@ -207,8 +207,10 @@ pub async fn athena_kill(state: State<'_, ShellState>) -> Result<KillResult, Str
     for pid in pids {
         #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
             let _ = std::process::Command::new("taskkill")
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x08000000)
                 .output();
             killed += 1;
         }

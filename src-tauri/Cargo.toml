@@ -25,6 +25,8 @@ uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+webview2-com = "0.39.1"
+windows-core = "0.62"
 
 [profile.release]
 panic = "abort"

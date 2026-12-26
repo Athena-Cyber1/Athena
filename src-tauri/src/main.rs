@@ -1,5 +1,5 @@
-// Prevents additional console window on Windows in release
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Cache la fenêtre console Windows au lancement d'Athéna (debug et release)
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 fn main() {
     athena_desktop_lib::run()

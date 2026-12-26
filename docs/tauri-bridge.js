@@ -193,19 +193,124 @@
             bindBrowserSync();
             return jsonResp(Object.assign({ navigateur: 'pret', action: 'ouvrir' }, resOpen));
           }
+          if (act === 'snapshot') {
+            var snapScript = '(function(){'
+              + 'var els=Array.from(document.querySelectorAll("a[href],button,input,textarea,select,[role=button],[role=link],h1,h2,h3"));'
+              + 'var lines=[];var idx=0;'
+              + 'for(var i=0;i<els.length&&idx<140;i++){'
+              + '  var el=els[i];var r=el.getBoundingClientRect();'
+              + '  if(r.width<2||r.height<2) continue;'
+              + '  var tag=el.tagName.toLowerCase();'
+              + '  var txt=(el.innerText||el.value||el.getAttribute("aria-label")||el.getAttribute("placeholder")||el.getAttribute("title")||"").replace(/\\s+/g," ").trim().slice(0,120);'
+              + '  if(!txt&&tag!=="input"&&tag!=="textarea"&&tag!=="select") continue;'
+              + '  idx++;var ref="e"+idx;el.setAttribute("data-athena-ref",ref);'
+              + '  var extra=tag==="a"&&el.href?(" -> "+el.href.slice(0,120)):"";'
+              + '  lines.push("["+ref+"] <"+tag+"> "+txt+extra);'
+              + '}'
+              + 'var rawTxt=(document.body&&(document.body.innerText||document.body.textContent))||"";'
+              + 'var bodyTxt=rawTxt.replace(/\\n{3,}/g,"\\n\\n").trim().slice(0,8000);'
+              + 'return {ready:document.readyState,url:location.href,titre:document.title||"",elements:lines.join("\\n"),texte:bodyTxt};'
+              + '})()';
+            var snap = null;
+            for (var sTry = 0; sTry < 16; sTry++) {
+              snap = await invoke('browser_eval_json', { script: snapScript });
+              if (snap && typeof snap === 'object' && (snap.elements || snap.texte) && (snap.ready === 'complete' || sTry >= 3)) break;
+              await new Promise(function (r) { setTimeout(r, 350); });
+            }
+            var snapTxt = (snap && typeof snap === 'object')
+              ? ('URL: ' + (snap.url || '') + '\nTitre: ' + (snap.titre || '')
+                + (snap.elements ? '\n\nÉléments interactifs :\n' + snap.elements : '')
+                + (snap.texte ? '\n\nTexte visible :\n' + snap.texte : ''))
+              : String(snap || '');
+            return jsonResp({
+              ok: true,
+              navigateur: 'pret',
+              action: 'snapshot',
+              url: snap && snap.url ? snap.url : '',
+              titre: snap && snap.titre ? snap.titre : '',
+              snapshot: snapTxt || '(page vide ou encore en chargement)',
+            });
+          }
+          if (act === 'texte') {
+            var txtScript = '(function(){var t=(document.body&&(document.body.innerText||document.body.textContent))||"";return {ready:document.readyState,url:location.href,titre:document.title||"",texte:t.replace(/\\n{3,}/g,"\\n\\n").trim().slice(0,24000)};})()';
+            var txtRes = null;
+            for (var tTry = 0; tTry < 16; tTry++) {
+              txtRes = await invoke('browser_eval_json', { script: txtScript });
+              if (txtRes && typeof txtRes === 'object' && txtRes.texte && (txtRes.ready === 'complete' || tTry >= 3)) break;
+              await new Promise(function (r) { setTimeout(r, 350); });
+            }
+            return jsonResp({
+              ok: true,
+              navigateur: 'pret',
+              action: 'texte',
+              url: txtRes && txtRes.url ? txtRes.url : '',
+              titre: txtRes && txtRes.titre ? txtRes.titre : '',
+              texte: (txtRes && txtRes.texte) ? txtRes.texte : '(aucun texte visible sur la page)',
+            });
+          }
+          if (act === 'html') {
+            var htmlScript = '(function(){return {url:location.href,titre:document.title||"",html:(document.documentElement?document.documentElement.outerHTML:"").slice(0,32000)};})()';
+            var htmlRes = await invoke('browser_eval_json', { script: htmlScript });
+            return jsonResp({
+              ok: true,
+              navigateur: 'pret',
+              action: 'html',
+              url: htmlRes && htmlRes.url ? htmlRes.url : '',
+              titre: htmlRes && htmlRes.titre ? htmlRes.titre : '',
+              html: (htmlRes && htmlRes.html) ? htmlRes.html : '',
+            });
+          }
+          if (act === 'cliquer' && arg) {
+            var clkScript = '(function(a){'
+              + 'var el=document.querySelector("[data-athena-ref="+JSON.stringify(a)+"]")||document.querySelector(a);'
+              + 'if(!el){var all=Array.from(document.querySelectorAll("a,button,[role=button]"));el=all.find(function(x){return (x.innerText||"").toLowerCase().indexOf(a.toLowerCase())>=0;});}'
+              + 'if(!el) return {ok:false,erreur:"Élément introuvable : "+a};'
+              + 'el.scrollIntoView({block:"center"});el.click();'
+              + 'return {ok:true,sortie:"Cliqué sur "+(el.innerText||el.tagName).trim().slice(0,80),url:location.href};'
+              + '})(' + JSON.stringify(arg) + ')';
+            var clkRes = await invoke('browser_eval_json', { script: clkScript });
+            return jsonResp(Object.assign({ ok: true, navigateur: 'pret', action: 'cliquer' }, clkRes || {}));
+          }
+          if (act === 'taper' && arg) {
+            var spIdx = arg.indexOf(' ');
+            var refT = spIdx > 0 ? arg.slice(0, spIdx).trim() : '';
+            var valT = spIdx > 0 ? arg.slice(spIdx + 1) : arg;
+            var tapScript = '(function(ref,val){'
+              + 'var el=(ref?document.querySelector("[data-athena-ref="+JSON.stringify(ref)+"]"):null)||document.activeElement||document.querySelector("input,textarea");'
+              + 'if(!el) return {ok:false,erreur:"Champ de saisie introuvable"};'
+              + 'el.focus();if("value" in el){el.value=val;el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));}'
+              + 'return {ok:true,sortie:"Saisi dans "+(el.name||el.id||el.tagName)};'
+              + '})(' + JSON.stringify(refT) + ',' + JSON.stringify(valT) + ')';
+            var tapRes = await invoke('browser_eval_json', { script: tapScript });
+            return jsonResp(Object.assign({ ok: true, navigateur: 'pret', action: 'taper' }, tapRes || {}));
+          }
+          if (act === 'defiler' || act === 'scroller') {
+            var partsD = String(arg || '0,600').split(/[,\s]+/);
+            var dx = parseInt(partsD[0], 10) || 0;
+            var dy = parseInt(partsD[1], 10) || 600;
+            var scrRes = await invoke('browser_eval_json', {
+              script: '(function(){window.scrollBy(' + dx + ',' + dy + ');return {ok:true,sortie:"Défilé ("+Math.round(window.scrollX)+","+Math.round(window.scrollY)+")"};})()',
+            });
+            return jsonResp(Object.assign({ ok: true, navigateur: 'pret', action: act }, scrRes || {}));
+          }
           if (act === 'retour' || act === 'suivant' || act === 'recharger') {
             await invoke('browser_nav', { action: act });
-            return jsonResp({ ok: true, navigateur: 'pret', action: act });
+            return jsonResp({ ok: true, navigateur: 'pret', action: act, sortie: 'Action ' + act + ' effectuée' });
           }
           if (act === 'fermer') {
             await invoke('browser_close');
-            return jsonResp({ ok: true, navigateur: 'inactif', action: 'fermer' });
+            return jsonResp({ ok: true, navigateur: 'inactif', action: 'fermer', sortie: 'Navigateur fermé' });
           }
           if (act === 'js' && arg) {
-            await invoke('browser_eval', { script: arg });
-            return jsonResp({ ok: true, navigateur: 'pret', action: 'js' });
+            var jsRes = await invoke('browser_eval_json', { script: arg });
+            return jsonResp({
+              ok: true,
+              navigateur: 'pret',
+              action: 'js',
+              sortie: typeof jsRes === 'string' ? jsRes : JSON.stringify(jsRes),
+            });
           }
-          return jsonResp({ ok: true, navigateur: 'pret', action: act });
+          return jsonResp({ ok: true, navigateur: 'pret', action: act, sortie: 'Action ' + act + ' exécutée' });
         }
       }
       if (path === '/api/memory') {
@@ -317,6 +422,7 @@
       browserActive = false;
       return invoke('browser_close');
     },
+    syncBrowserBounds: syncEmbeddedBrowser,
     isBrowserActive: function () { return browserActive; },
     storage: {
       saveConversations: function (payload) {

@@ -3452,7 +3452,9 @@ const serveur = http.createServer(async (req, res) => {
         if (!['read', 'list'].includes(action) || !brutL || brutL.length > 500 || brutL.includes('\0')) {
           return { ok: false, status: 400, erreur: 'action (read|list) et chemin valide requis' };
         }
-        const absL = path.resolve(process.cwd(), brutL);
+        const cwdL = String(url.searchParams.get('cwd') || '').trim();
+      const baseL = (cwdL && fs.existsSync(cwdL) && estDossier(cwdL)) ? cwdL : process.cwd();
+      const absL = path.resolve(baseL, brutL);
         const reelL = cheminReel(absL) || cheminReelApprox(absL);
         if (DENY_WRITE.some((re) => re.test(absL) || re.test(reelL))) {
           return { ok: false, status: 403, erreur: 'lecture bloquee : dossier systeme', chemin: absL };
@@ -3516,7 +3518,9 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 400, { erreur: 'chemin requis (max 500 caracteres)' }, origin, req);
         return;
       }
-      const absL = path.resolve(process.cwd(), brutL);
+      const cwdL = String(url.searchParams.get('cwd') || '').trim();
+      const baseL = (cwdL && fs.existsSync(cwdL) && estDossier(cwdL)) ? cwdL : process.cwd();
+      const absL = path.resolve(baseL, brutL);
       /* v1.3.8 (sécurité) : résolution des liens AVANT contrôle — un symlink
          qui pointe vers .ssh/.aws/.config/Windows est bloqué comme sa cible. */
       const reelL = cheminReel(absL) || cheminReelApprox(absL);
@@ -3625,7 +3629,9 @@ const serveur = http.createServer(async (req, res) => {
       }
       try { rxG = new RegExp(motifG, corpsG.sensible === true ? 'g' : 'gi'); }
       catch (eR) { json(res, 400, { erreur: 'regex invalide : ' + String(eR.message).slice(0, 160) }, origin, req); return; }
-      const absG = path.resolve(process.cwd(), cibleG);
+      const cwdG = String(corpsG.cwd || '').trim();
+      const baseG = (cwdG && fs.existsSync(cwdG) && estDossier(cwdG)) ? cwdG : process.cwd();
+      const absG = path.resolve(baseG, cibleG);
       const reelG = cheminReel(absG) || cheminReelApprox(absG);
       if (DENY_WRITE.some((re) => re.test(absG) || re.test(reelG))) {
         json(res, 403, { erreur: 'recherche bloquee : dossier systeme - ' + absG }, origin, req);

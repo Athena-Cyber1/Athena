@@ -3639,8 +3639,8 @@ dl.hud-contexte-lignes dd {
   position: relative;
   flex: 0 0 var(--hud-largeur, 480px);
   width: var(--hud-largeur, 480px);
-  max-width: 65vw;
-  min-width: 320px;
+  max-width: 85vw;
+  min-width: 260px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -3653,15 +3653,17 @@ dl.hud-contexte-lignes dd {
 .sidebar-droite > .navigateur-bord {
   position: absolute;
   top: 0;
-  left: -3px;
+  left: 0;
   bottom: 0;
-  width: 6px;
+  width: 8px;
   cursor: col-resize;
-  z-index: 4;
+  z-index: 25;
+  touch-action: none;
+  transition: background-color 120ms ease;
 }
 .sidebar-droite > .navigateur-bord:hover,
 .sidebar-droite > .navigateur-bord.drague {
-  background: color-mix(in srgb, var(--texte) 14%, transparent);
+  background: color-mix(in srgb, var(--texte) 18%, transparent);
 }
 .rside-tete {
   flex: 0 0 auto;

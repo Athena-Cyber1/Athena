@@ -59,6 +59,7 @@ pub fn run() {
             browser::browser_set_visible,
             browser::browser_nav,
             browser::browser_eval,
+            browser::browser_eval_json,
             browser::browser_close,
             storage::storage_save_conversations,
             storage::storage_load_conversations,

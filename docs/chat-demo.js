@@ -199,6 +199,7 @@ let fichiersJoints = [];
    pour la SESSION en cours, y compris après la purge des puces (envoyer) et
    pendant une régénération. */
 const contenusFichiers = new Map();
+const imagesFichiers = new Map();
 /* v20260922l (21) : true PENDANT un re-rendu complet de vue (changement de
    conversation) — l'observateur de pastille ignore ces mutations-là. */
 let renduVueEnCours = false;
@@ -470,19 +471,37 @@ async function ajouterFichiers(liste) {
     const attente = { name: fichier.name, size: fichier.size, status: 'uploading', chunks: 0, file_id: null, erreur: null };
     fichiersJoints.push(attente);
     afficherFichiers(); majBouton();
+    const texteLocal = await lireTexteSiPossible(fichier);
+    let imageDataUrl = null;
+    if (!texteLocal && fichier.type && fichier.type.indexOf('image/') === 0 && fichier.size <= 4 * 1024 * 1024) {
+      imageDataUrl = await new Promise((resolve) => {
+        try {
+          const rdr = new FileReader();
+          rdr.onload = () => resolve(typeof rdr.result === 'string' ? rdr.result : null);
+          rdr.onerror = () => resolve(null);
+          rdr.readAsDataURL(fichier);
+        } catch (_) { resolve(null); }
+      });
+    }
     try {
-      Object.assign(attente, await uploaderFichier(fichier));
+      const up = await uploaderFichier(fichier);
+      Object.assign(attente, up);
     } catch (e) {
       attente.status = 'failed';
       attente.erreur = (e && e.message) || 'transfert impossible';
     }
-    /* v20260926a (pièces jointes) : on garde en mémoire le contenu TEXTUEL du
-       fichier — seul moyen pour les chemins sans serveur (Pages) de faire
-       lire le fichier au modèle. Borne stricte + sniffer binaire ; si c'est du
-       binaire ou trop gros, rien n'est retenu (le nom reste joint). */
+    /* Repli local garanti : si /api/files échoue (ex. sidecar hors ligne) mais que
+       le fichier est lisible en texte ou image, on l'indexe localement pour que
+       le modèle puisse TOUJOURS le lire. */
+    if ((!attente.file_id || attente.status !== 'indexed') && (texteLocal || imageDataUrl)) {
+      attente.file_id = attente.file_id || ('loc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6));
+      attente.status = 'indexed';
+      attente.chunks = 1;
+      attente.erreur = null;
+    }
     if (attente.file_id) {
-      const texte = await lireTexteSiPossible(fichier);
-      if (texte) contenusFichiers.set(attente.file_id, texte);
+      if (texteLocal) contenusFichiers.set(attente.file_id, texteLocal);
+      if (imageDataUrl) imagesFichiers.set(attente.file_id, imageDataUrl);
     }
     /* v20261007 (dz) : URL d'APERÇU pour les images.
        On fabrique un object URL depuis le File déjà en mémoire — jamais une
@@ -586,6 +605,8 @@ function enrichirPieces(pieces) {
     const piece = p || {};
     const sortie = { file_id: piece.file_id };
     if (piece.name) sortie.name = piece.name;
+    const imgUrl = piece.file_id ? imagesFichiers.get(piece.file_id) : null;
+    if (imgUrl) sortie.image_data_url = imgUrl;
     const contenu = piece.file_id ? contenusFichiers.get(piece.file_id) : null;
     if (contenu) {
       if (restant <= 0) sortie.contenu_tronque = 'budget de pièces atteint';
@@ -870,6 +891,10 @@ function appliquerDossierConversation(choisi) {
   c.maj = Date.now();
   sauverConversations();
   majBoutonDossierConvo();
+  if (typeof preferences !== 'undefined' && preferences) {
+    preferences.dossierTravail = c.dossier || '';
+    try { sauverPreferences(); } catch (_) {}
+  }
   try { window.dispatchEvent(new CustomEvent('athena:folder-changed', { detail: c.dossier })); } catch (_) {}
   if (typeof rafraichirArbreFichiersSiOuvert === 'function') rafraichirArbreFichiersSiOuvert();
   notifier(c.dossier ? ('Dossier actif : ' + c.dossier) : 'Dossier réinitialisé');
@@ -4919,12 +4944,16 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
       if (!fichier) {
         return finir({ commande, lecture: true, type, ok: false, code: null, stdout: '', stderr: 'athena-read : argument fichier="chemin" manquant (optionnel debut= fin= max=)', duree_ms: Date.now() - debut, meta: {} });
       }
+      const cwdActifR = dossierActif();
       urlL = '/api/read?chemin=' + encodeURIComponent(fichier)
+        + (cwdActifR ? '&cwd=' + encodeURIComponent(cwdActifR) : '')
         + (p.debut ? '&debut=' + encodeURIComponent(p.debut) : '')
         + (p.fin ? '&fin=' + encodeURIComponent(p.fin) : '')
         + (p.max ? '&max=' + encodeURIComponent(p.max) : '');
     } else if (type === 'list') {
-      urlL = '/api/list?chemin=' + encodeURIComponent(p.chemin || p.dossier || p.path || p.dir || '.');
+      const cwdActifL = dossierActif();
+      urlL = '/api/list?chemin=' + encodeURIComponent(p.chemin || p.dossier || p.path || p.dir || '.')
+        + (cwdActifL ? '&cwd=' + encodeURIComponent(cwdActifL) : '');
     } else if (type === 'grep') {
       const motif = p.motif || p.pattern;
       if (!motif) {
@@ -4937,6 +4966,7 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
         body: JSON.stringify({
           motif,
           chemin: p.chemin || p.path || p.dir || '.',
+          ...(dossierActif() ? { cwd: dossierActif() } : {}),
           sous: p.sous !== 'false',
           max_fichiers: p.max_fichiers ? parseInt(p.max_fichiers, 10) : undefined,
           max_occurrences: p.max_occurrences ? parseInt(p.max_occurrences, 10) : undefined,
@@ -5079,7 +5109,7 @@ window.__athenaPlanLire = planActif;
    observée côté outil — « claims VERIFIED jamais le LLM »). */
 async function lirePourVerification(chemin) {
   try {
-const rV = await appelAgent('/api/read?chemin=' + encodeURIComponent(String(chemin || ''))
+const rV = await appelAgent('/api/read?chemin=' + encodeURIComponent(String(chemin || '')) + (dossierActif() ? '&cwd=' + encodeURIComponent(dossierActif()) : '')
     + '&debut=1&fin=60&max=4000', {}, BORNES_AGENT.lecture);
     let dV = {};
     try { dV = await rV.json(); } catch (_) { dV = {}; }
@@ -7244,6 +7274,8 @@ function corpsChat(historique, attachments, stream) {
     effort: effortChoisi,
     /* v10.9.4 (HUD) : modèle choisi (sinon cascade par défaut). */
     ...(modeleChoisi && typeof modeleChoisi.id === 'string' && modeleChoisi.id ? { model_id: modeleChoisi.id } : {}),
+    /* Dossier local actif (projet choisi) → injecté dans le prompt système du modèle. */
+    ...(dossierActif() ? { dossier: dossierActif() } : {}),
     /* Menu « / » : skill forcé (le sidecar le priorise sur type/motifs). */
     ...(skillForce ? { skill: skillForce } : {}),
     ...(attachments && attachments.length
@@ -9323,6 +9355,8 @@ function ouvrirSidebarDroite(onglet) {
   const largeur = typeof largeurHudEnregistree === 'function' ? largeurHudEnregistree() : null;
   if (largeur && typeof appliquerLargeurHud === 'function') appliquerLargeurHud(largeur);
   if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
+  const largSaved = largeurHudEnregistree();
+  if (largSaved) appliquerLargeurHud(largSaved);
   rside.hidden = false;
   if (btnToggle) btnToggle.setAttribute('aria-expanded', 'true');
 
@@ -9685,10 +9719,13 @@ function largeurHudEnregistree() {
   } catch (e) { return 0; }
 }
 function appliquerLargeurHud(px) {
-  const min = 420;
-  const max = Math.max(min + 60, Math.round(window.innerWidth) - 600);
+  const min = 260;
+  const max = Math.max(360, Math.round(window.innerWidth) - 260);
   document.documentElement.style.setProperty('--hud-largeur', Math.round(Math.min(Math.max(px, min), max)) + 'px');
   evaluerAdaptationHud();
+  if (typeof window !== 'undefined' && window.AthenaTauri && typeof window.AthenaTauri.syncBrowserBounds === 'function') {
+    window.AthenaTauri.syncBrowserBounds();
+  }
 }
 /* Adaptation de la page : sous 920 px de contenu disponible (HUD large ou
    écran moyen), la barre latérale se rétracte (hud-economie) pour rendre la
@@ -10812,22 +10849,13 @@ function rendreHudContexte() {
   const ratio = lim ? Math.max(0, Math.min(1, totalTok / lim)) : 0;
   const pct = Math.min(100, Math.round(ratio * 100));
 
-  /* 1. Header : Context window + pill du modèle actif */
+  /* 1. Header : Fenêtre de contexte */
   const head = document.createElement('div');
   head.className = 'ctx-head';
   const title = document.createElement('span');
   title.className = 'ctx-title';
   title.textContent = 'Fenêtre de contexte';
-  const modelPill = document.createElement('span');
-  modelPill.className = 'ctx-model-pill';
-  const nomMod = (modeleChoisi && modeleChoisi.name)
-    || (dernierModeleServi && dernierModeleServi.name)
-    || (modeleLeaderAuto && modeleLeaderAuto.name)
-    || 'auto';
-  const nomCourt = String(nomMod).replace(/\s*·\s*[^·]+$/, '').split('/').pop();
-  modelPill.append(icoSvg('cpu'), document.createTextNode(nomCourt));
-  modelPill.title = nomMod;
-  head.append(title, modelPill);
+  head.append(title);
   panneau.appendChild(head);
 
   /* 2. Métrique principale + badge % */
@@ -12694,7 +12722,8 @@ function ouvrirHudNavigateur(depuisSidebar) {
       if (!glisse) return;
       glisse = false;
       bord.classList.remove('drague');
-      const w = Math.round(panneau.getBoundingClientRect().width);
+      const rsideEl = document.getElementById('sidebar-droite');
+      const w = Math.round((rsideEl || panneau).getBoundingClientRect().width);
       if (w > 0) {
         try { localStorage.setItem('athena_largeur_hud', String(w)); } catch (err) { /* stockage facultatif */ }
       }

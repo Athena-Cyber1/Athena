@@ -309,6 +309,73 @@ pub async fn browser_eval(app: AppHandle, script: String) -> Result<bool, String
     Ok(true)
 }
 
+/// Exécute un script JS dans le navigateur intégré et retourne sa valeur JSON
+/// réelle (indispensable pour `snapshot`, `texte`, `html`, `cliquer`, `taper`…).
+#[tauri::command]
+pub async fn browser_eval_json(app: AppHandle, script: String) -> Result<serde_json::Value, String> {
+    let wv = app
+        .get_webview(BROWSER_LABEL)
+        .ok_or_else(|| "Aucun navigateur intégré ouvert — ouvre d'abord une URL.".to_string())?;
+
+    #[cfg(windows)]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
+        let tx = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
+        let tx_cb = tx.clone();
+
+        wv.with_webview(move |platform_wv| unsafe {
+            let js = windows_core::HSTRING::from(script);
+            let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(
+                move |error, result| {
+                    if let Ok(mut guard) = tx_cb.lock() {
+                        if let Some(sender) = guard.take() {
+                            let _ = sender.send(match error {
+                                Ok(()) => Ok(result),
+                                Err(e) => Err(format!("ExecuteScript échoué : {e}")),
+                            });
+                        }
+                    }
+                    Ok(())
+                },
+            ));
+            match platform_wv.controller().CoreWebView2() {
+                Ok(core_wv) => {
+                    if let Err(e) = core_wv.ExecuteScript(&js, &handler) {
+                        if let Ok(mut guard) = tx.lock() {
+                            if let Some(sender) = guard.take() {
+                                let _ = sender.send(Err(format!("ExecuteScript appel refusé : {e}")));
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    if let Ok(mut guard) = tx.lock() {
+                        if let Some(sender) = guard.take() {
+                            let _ = sender.send(Err(format!("CoreWebView2 indisponible : {e}")));
+                        }
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("Accès WebView2 impossible : {e}"))?;
+
+        let raw = tokio::time::timeout(std::time::Duration::from_secs(10), rx)
+            .await
+            .map_err(|_| "Délai dépassé lors de la lecture de la page (10 s)".to_string())?
+            .map_err(|_| "Canal WebView2 fermé avant réponse".to_string())??;
+
+        let parsed: serde_json::Value =
+            serde_json::from_str(&raw).unwrap_or(serde_json::Value::String(raw));
+        return Ok(parsed);
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (wv, script);
+        Err("Extraction DOM synchrone disponible uniquement sous Windows WebView2".into())
+    }
+}
+
 #[tauri::command]
 pub async fn browser_close(app: AppHandle) -> Result<bool, String> {
     if let Ok(mut guard) = last_bounds().lock() {
