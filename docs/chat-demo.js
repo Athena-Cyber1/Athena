@@ -7939,40 +7939,17 @@ async function genererReponse(convo, opts) {
       if (vueOuverte()) {
         /* v20260922m (F3) : garde de retrait — la rangée peut avoir été
            détachée entre-temps (changement de vue/conversation). */
-        if (suiteBox) {
-          /* Mode suite : on ne touche PAS à la bulle partagée — on note
-             juste l'interruption dans la section, qui reste visible. */
-          const note = document.createElement('div');
-          note.className = 'md';
-          note.textContent = 'Génération interrompue.';
-          suiteBox.appendChild(note);
-        } else {
+        if (!suiteBox) {
           const rangeePensee = think.closest ? think.closest('.row') : null;
-          /* v20261007 : on NE DÉTRUIT PLUS le texte déjà composé. Il était
-             supprimé avec la rangée puis remplacé par la seule phrase
-             « Génération interrompue. » : des dizaines de kilo-caractères
-             disparaissaient du■. On le conserve, on le marque tronqué, et on
-             le persiste pour qu'un F5 ne le fasse pas disparaître non plus. */
           const dejaAfficheStop = (diffusion && typeof diffusion.texte === 'function')
             ? diffusion.texte() : '';
           if (rangeePensee) rangeePensee.remove();
-          const msgStop = dejaAfficheStop.trim()
-            ? dejaAfficheStop + '\n\n[…génération interrompue — ' + dejaAfficheStop.length
-              + ' caractères conservés…]'
-            : 'Génération interrompue.';
           if (dejaAfficheStop.trim()) {
-            convo.messages.push({ role: 'assistant', content: msgStop, tronquee: true });
+            convo.messages.push({ role: 'assistant', content: dejaAfficheStop, tronquee: true });
             convo.maj = Date.now();
             sauverConversations();
+            bulle('assistant', dejaAfficheStop, null, null, { actions: false });
           }
-          /* v20261007 (fd) : `actions: false` sur une reponse INTERROMPUE. Mesure :
-           pendant le flux il y a deja 0 `.message-actions` (la bulle de
-           reflexion est creee avec `{ actions: false }`), donc le defaut
-           annonce — « la barre s affiche pendant l ecriture » — ne se
-           reproduit pas. Le cas reel qui restait : a l arret, on pousse un
-           message tronque, et la barre proposait de COPIER un texte coupe en
-           plein. Rien a copier : elle est retiree. */
-          bulle('assistant', msgStop, null, null, { actions: false });
         }
       }
       /* §8.7 : dé-verrouillage géré par le finally (compteur) — ne pas
@@ -7985,7 +7962,7 @@ async function genererReponse(convo, opts) {
      doublonner) — la frappe déjà affichée devient la réponse, marquée. */
   if (r && r.ok && r.partiel) {
     const textePartiel = (r.reponse && r.reponse.trim()) ? r.reponse : diffusion.texte();
-    r.reponse = (textePartiel || '(réponse vide)') + '\n\n[…réponse interrompue en cours de frappe — début conservé tel quel…]';
+    r.reponse = textePartiel || '';
   }
   /* v1.2 (fuite raisonnement) : la réponse FINALE est nettoyée avant d'être
      rendue, persistée et renvoyée dans l'historique — la pensée du modèle ne
@@ -10927,6 +10904,9 @@ function noterActionNavigateur(d) {
 let hnavDirectArret = 0;
 function hnavDirectOk() {
   if (Date.now() < hnavDirectArret) return false;
+  /* Sans jeton explicitement saisi dans localStorage, passer par Next.js
+     (/api/browser) qui lit automatiquement le fichier de jeton local. */
+  if (!jetonAgentLocal()) return false;
   const h = location.hostname;
   return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
 }
