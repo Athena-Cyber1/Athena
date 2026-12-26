@@ -77,6 +77,7 @@
     '/api/folder-pick': true,
     '/api/git': true,
     '/api/memory': true,
+    '/api/browser': true,
   };
 
   function canHandle(path) {
@@ -172,6 +173,38 @@
         }
         return jsonResp(await invoke('git_status', { cwd: q.cwd || null }));
       }
+      if (path === '/api/browser') {
+        if (m === 'GET') {
+          return jsonResp({
+            ok: true,
+            navigateur: 'pret',
+            nav_moteur: 'WebView2',
+            nav_version: 'natif',
+            nav_pret: true,
+          });
+        }
+        if (m === 'POST') {
+          var act = String(b.action || '').trim();
+          var arg = String(b.arg || '').trim();
+          if (act === 'ouvrir' && arg) {
+            var resOpen = await invoke('browser_open', { url: arg });
+            return jsonResp(Object.assign({ navigateur: 'pret', action: 'ouvrir' }, resOpen));
+          }
+          if (act === 'retour' || act === 'suivant' || act === 'recharger') {
+            await invoke('browser_nav', { action: act });
+            return jsonResp({ ok: true, navigateur: 'pret', action: act });
+          }
+          if (act === 'fermer') {
+            await invoke('browser_close');
+            return jsonResp({ ok: true, navigateur: 'inactif', action: 'fermer' });
+          }
+          if (act === 'js' && arg) {
+            await invoke('browser_eval', { script: arg });
+            return jsonResp({ ok: true, navigateur: 'pret', action: 'js' });
+          }
+          return jsonResp({ ok: true, navigateur: 'pret', action: act });
+        }
+      }
       if (path === '/api/memory') {
         if (m === 'GET') {
           return jsonResp(await invoke('memory_read', { cwd: q.cwd || null }));
@@ -190,55 +223,11 @@
   }
 
   var browserActive = false;
-  var browserSyncBound = false;
+  var browserUrlBound = false;
 
-  function getBrowserRect() {
-    var el = document.getElementById('navigateur-corps');
-    if (!el) return { x: 760, y: 86, w: 560, h: 700 };
-    var r = el.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.round(r.left)),
-      y: Math.max(0, Math.round(r.top)),
-      w: Math.max(200, Math.round(r.width)),
-      h: Math.max(200, Math.round(r.height)),
-    };
-  }
-
-  function isBrowserPanelVisible() {
-    var rside = document.getElementById('sidebar-droite');
-    var nav = document.getElementById('hud-navigateur');
-    var hasModal = !!document.querySelector('.bui-settings-backdrop, .athena-modal-overlay, #panneau-fichiers:not([hidden])');
-    return !!(rside && !rside.hidden && nav && !nav.hidden && !hasModal);
-  }
-
-  function syncEmbeddedBrowser() {
-    if (!enabled || !browserActive) return;
-    var vis = isBrowserPanelVisible();
-    invoke('browser_set_visible', { visible: vis }).catch(function () {});
-    if (vis) {
-      var rect = getBrowserRect();
-      invoke('browser_set_bounds', rect).catch(function () {});
-    }
-  }
-
-  function bindBrowserSync() {
-    if (!enabled || browserSyncBound || typeof document === 'undefined') return;
-    browserSyncBound = true;
-    var corps = document.getElementById('navigateur-corps');
-    if (corps && typeof ResizeObserver === 'function') {
-      new ResizeObserver(function () { syncEmbeddedBrowser(); }).observe(corps);
-    }
-    window.addEventListener('resize', syncEmbeddedBrowser);
-    var rside = document.getElementById('sidebar-droite');
-    var nav = document.getElementById('hud-navigateur');
-    var fexp = document.getElementById('panneau-fichiers');
-    var obs = new MutationObserver(function () { syncEmbeddedBrowser(); });
-    [rside, nav, fexp].forEach(function (el) {
-      if (el) obs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
-    });
-    if (document.body) {
-      new MutationObserver(function () { syncEmbeddedBrowser(); }).observe(document.body, { childList: true });
-    }
+  function bindBrowserUrlSync() {
+    if (!enabled || browserUrlBound || typeof document === 'undefined') return;
+    browserUrlBound = true;
     listen('athena:browser-url', function (payload) {
       if (!payload || !payload.url) return;
       var inp = document.getElementById('navigateur-url');
@@ -253,26 +242,14 @@
     canHandle: canHandle,
     handle: handle,
     openNativeBrowser: function (url) {
-      bindBrowserSync();
-      var rect = getBrowserRect();
+      bindBrowserUrlSync();
       browserActive = true;
-      return invoke('browser_open', {
-        url: String(url || ''),
-        x: rect.x,
-        y: rect.y,
-        w: rect.w,
-        h: rect.h,
-      }).then(function (res) {
-        setTimeout(syncEmbeddedBrowser, 80);
-        return res;
-      });
+      return invoke('browser_open', { url: String(url || '') });
     },
-    setBrowserVisible: function (visible) {
-      if (!browserActive) return Promise.resolve(false);
-      return invoke('browser_set_visible', { visible: !!visible });
+    focusNativeBrowser: function () {
+      return invoke('browser_focus');
     },
     navBrowser: function (action) {
-      if (!browserActive) return Promise.resolve(false);
       return invoke('browser_nav', { action: String(action || '') });
     },
     closeNativeBrowser: function () {

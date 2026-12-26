@@ -11700,6 +11700,7 @@ function hnavSuivreBoite() {
    - `hnavImageId` : une réponse arrivée hors ordre ne recouvre JAMAIS une
      image plus récente (deux sockets fetch peuvent se croiser). */
 async function hudNavCapture(prioritaire) {
+  if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) return null;
   if (hnavVol >= (prioritaire === true ? 3 : 2)) return null;
   hnavVol++;
   hnavCaptureEnCours = true;
@@ -11773,6 +11774,7 @@ function hnavFluxRedimensionner() {
 }
 
 function hnavFluxDemarrer() {
+  if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) return;
   if (hnavFluxActif || !hudNavigateurOuvert()) return;
   /* P4 : hors localhost le navigateur INTERDIT http://127.0.0.1 (mixed
      content) — le flux part alors par le relais Next /api/browser?flux=W,H.
@@ -12220,22 +12222,49 @@ async function hnavOuvrirAdresse(brut) {
       return hnavAfficherWebCourant();
     }
   } catch (_) {}
-  /* Mode Desktop Rust (Tauri v2) : vrai Child WebView2 natif intégré dans #navigateur-corps (60-144 FPS) */
+  /* Mode Desktop Rust (Tauri v2) : vraie fenêtre WebView2 native (60-144 FPS, zéro occlusion HWND) */
   if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) {
     hnavWebActif = false;
     hnavWebHtml = null;
+    hnavEtat = 'pret';
     hnavUrl = avecScheme;
     const champUrl = document.getElementById('navigateur-url');
     if (champUrl) champUrl.value = avecScheme;
     const panneau = document.getElementById('navigateur-corps');
-    if (panneau) panneau.replaceChildren();
+    const afficherCarteNatif = (titreTxt, descTxt) => {
+      if (!panneau) return;
+      panneau.replaceChildren();
+      const box = document.createElement('div');
+      box.className = 'hnav-accueil';
+      const h3 = document.createElement('h3');
+      h3.className = 'hnav-accueil-titre';
+      h3.textContent = titreTxt;
+      const p = document.createElement('p');
+      p.className = 'hnav-accueil-desc';
+      p.textContent = descTxt;
+      const bar = document.createElement('div');
+      bar.className = 'cles-actions';
+      const bFoc = document.createElement('button');
+      bFoc.type = 'button'; bFoc.className = 'ui-button'; bFoc.dataset.variant = 'primary'; bFoc.dataset.size = 'sm';
+      bFoc.textContent = 'Afficher la fenêtre';
+      bFoc.addEventListener('click', () => window.AthenaTauri.focusNativeBrowser().catch(() => {}));
+      const bCls = document.createElement('button');
+      bCls.type = 'button'; bCls.className = 'ui-button'; bCls.dataset.variant = 'secondary'; bCls.dataset.size = 'sm';
+      bCls.textContent = 'Fermer';
+      bCls.addEventListener('click', () => { window.AthenaTauri.closeNativeBrowser().catch(() => {}); hnavRendreAccueilWeb(panneau); });
+      bar.append(bFoc, bCls);
+      box.append(h3, p, bar);
+      panneau.appendChild(box);
+    };
     return window.AthenaTauri.openNativeBrowser(avecScheme).then((res) => {
-      if (res && res.url) {
-        hnavUrl = res.url;
-        if (champUrl) champUrl.value = res.url;
-      }
+      const uFin = (res && res.url) ? res.url : avecScheme;
+      hnavUrl = uFin;
+      if (champUrl) champUrl.value = uFin;
+      afficherCarteNatif('Navigateur WebView2 ouvert', uFin);
       hnavMajOutilsWeb();
-    }).catch(() => hnavNaviguerWeb(avecScheme, { push: true }));
+    }).catch((err) => {
+      afficherCarteNatif('Erreur navigateur natif', String((err && err.message) || err));
+    });
   }
   /* Si l’état Playwright est encore inconnu, re-sonder l’agent avant de basculer en mode lecteur */
   if (hnavEtat === 'inconnu') {

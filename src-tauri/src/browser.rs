@@ -1,5 +1,5 @@
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const BROWSER_LABEL: &str = "athena-browser";
 
@@ -8,7 +8,6 @@ pub struct BrowserResult {
     pub ok: bool,
     pub url: String,
     pub natif: bool,
-    pub embedded: bool,
     pub message: String,
 }
 
@@ -41,43 +40,33 @@ fn normalize_url(raw: &str) -> Result<tauri::Url, String> {
 }
 
 #[tauri::command]
-pub async fn browser_open(
-    app: AppHandle,
-    url: String,
-    x: Option<f64>,
-    y: Option<f64>,
-    w: Option<f64>,
-    h: Option<f64>,
-) -> Result<BrowserResult, String> {
+pub async fn browser_open(app: AppHandle, url: String) -> Result<BrowserResult, String> {
     let parsed = normalize_url(&url)?;
     let final_url = parsed.to_string();
 
-    let pos = LogicalPosition::new(x.unwrap_or(760.0).max(0.0), y.unwrap_or(86.0).max(0.0));
-    let size = LogicalSize::new(w.unwrap_or(560.0).max(200.0), h.unwrap_or(720.0).max(200.0));
-
-    /* Si le Child WebView2 natif existe déjà, on navigue + repositionne sans rien recréer. */
-    if let Some(wv) = app.get_webview(BROWSER_LABEL) {
-        let _ = wv.navigate(parsed);
-        let _ = wv.set_position(pos);
-        let _ = wv.set_size(size);
-        let _ = wv.show();
-        let _ = wv.set_focus();
+    if let Some(win) = app.get_webview_window(BROWSER_LABEL) {
+        win.navigate(parsed)
+            .map_err(|e| format!("Navigation impossible : {e}"))?;
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
         let _ = app.emit("athena:browser-url", BrowserUrlEvent { url: final_url.clone() });
         return Ok(BrowserResult {
             ok: true,
             url: final_url,
             natif: true,
-            embedded: true,
-            message: "Navigation effectuée dans WebView2 intégré (60-144 FPS)".into(),
+            message: "Page ouverte dans le navigateur natif WebView2".into(),
         });
     }
 
-    let main_win = app
-        .get_window("main")
-        .ok_or_else(|| "Fenêtre principale introuvable".to_string())?;
-
     let app_for_nav = app.clone();
-    let builder = WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(parsed))
+    let builder = WebviewWindowBuilder::new(&app, BROWSER_LABEL, WebviewUrl::External(parsed))
+        .title("Athéna — Navigateur")
+        .inner_size(1080.0, 760.0)
+        .min_inner_size(520.0, 400.0)
+        .resizable(true)
+        .center()
+        .focused(true)
         .on_navigation(move |nav_url| {
             let _ = app_for_nav.emit(
                 "athena:browser-url",
@@ -88,9 +77,9 @@ pub async fn browser_open(
             true
         });
 
-    main_win
-        .add_child(builder, pos, size)
-        .map_err(|e| format!("Création WebView2 intégré impossible : {e}"))?;
+    builder
+        .build()
+        .map_err(|e| format!("Création fenêtre navigateur impossible : {e}"))?;
 
     let _ = app.emit("athena:browser-url", BrowserUrlEvent { url: final_url.clone() });
 
@@ -98,37 +87,16 @@ pub async fn browser_open(
         ok: true,
         url: final_url,
         natif: true,
-        embedded: true,
-        message: "Navigateur WebView2 intégré ouvert (60-144 FPS)".into(),
+        message: "Navigateur natif WebView2 ouvert (60-144 FPS)".into(),
     })
 }
 
 #[tauri::command]
-pub async fn browser_set_bounds(
-    app: AppHandle,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-) -> Result<bool, String> {
-    if let Some(wv) = app.get_webview(BROWSER_LABEL) {
-        if w >= 80.0 && h >= 80.0 {
-            let _ = wv.set_position(LogicalPosition::new(x.max(0.0), y.max(0.0)));
-            let _ = wv.set_size(LogicalSize::new(w, h));
-        }
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-#[tauri::command]
-pub async fn browser_set_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
-    if let Some(wv) = app.get_webview(BROWSER_LABEL) {
-        if visible {
-            let _ = wv.show();
-        } else {
-            let _ = wv.hide();
-        }
+pub async fn browser_focus(app: AppHandle) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window(BROWSER_LABEL) {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
         return Ok(true);
     }
     Ok(false)
@@ -136,7 +104,7 @@ pub async fn browser_set_visible(app: AppHandle, visible: bool) -> Result<bool, 
 
 #[tauri::command]
 pub async fn browser_nav(app: AppHandle, action: String) -> Result<bool, String> {
-    let Some(wv) = app.get_webview(BROWSER_LABEL) else {
+    let Some(win) = app.get_webview_window(BROWSER_LABEL) else {
         return Ok(false);
     };
     let js = match action.as_str() {
@@ -145,24 +113,25 @@ pub async fn browser_nav(app: AppHandle, action: String) -> Result<bool, String>
         "reload" | "recharger" => "window.location.reload();",
         _ => return Err(format!("Action navigateur inconnue : {action}")),
     };
-    wv.eval(js).map_err(|e| format!("Navigation impossible : {e}"))?;
+    win.eval(js).map_err(|e| format!("Navigation impossible : {e}"))?;
+    let _ = win.set_focus();
     Ok(true)
 }
 
 #[tauri::command]
 pub async fn browser_eval(app: AppHandle, script: String) -> Result<bool, String> {
-    let wv = app
-        .get_webview(BROWSER_LABEL)
+    let win = app
+        .get_webview_window(BROWSER_LABEL)
         .ok_or_else(|| "Aucun navigateur natif ouvert".to_string())?;
-    wv.eval(&script)
+    win.eval(&script)
         .map_err(|e| format!("Évaluation JS impossible : {e}"))?;
     Ok(true)
 }
 
 #[tauri::command]
 pub async fn browser_close(app: AppHandle) -> Result<bool, String> {
-    if let Some(wv) = app.get_webview(BROWSER_LABEL) {
-        let _ = wv.close();
+    if let Some(win) = app.get_webview_window(BROWSER_LABEL) {
+        let _ = win.close();
         return Ok(true);
     }
     Ok(false)
