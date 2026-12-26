@@ -132,7 +132,7 @@ const NAV_COORD_MAX = 20000;            // bornes des coordonnées/pas reçus
    autour de l'image, et page.screenshot ne paie QUE ce qui est vu (le panneau
    fait ~640 px de large, pas 854). NAV_TAILLE_VUE reste le viewport du
    LANCEMENT (avant que le panneau n'ait rien envoyé). */
-const NAV_TAILLE_VUE = { w: 854, h: 600 };  // viewport au lancement
+const NAV_TAILLE_VUE = { w: 1280, h: 800 };  // viewport HD par défaut
 let navVue = { w: NAV_TAILLE_VUE.w, h: NAV_TAILLE_VUE.h };  // viewport courant
 /* Fréquence réelle des requêtes /browser (fenêtre d'1 s) : un panneau qui
    STREAMER occupe le verrou la moitié du temps — deux clients ouverts, c'est
@@ -176,9 +176,11 @@ function navNoteFlux() {
    ~32 ms à 3,5 Mpx contre ~16 ms à 0,7 Mpx. On achète de la netteté contre
    de la cadence. `ATHENA_VUE_MAX_PX` permet de redescendre si un poste le
    trouve trop lent — c'est à ça que sert la variable d'environnement. */
+/* Budget pixels équilibré HD / CPU : 1,6 Mpx (~1280x800 à 1440x900) offre un
+   texte parfaitement net avec quality=88 sans jamais saturer le CPU. */
 const NAV_VUE_MAX_PX = (() => {
   const v = Number(process.env.ATHENA_VUE_MAX_PX);
-  return Number.isFinite(v) && v >= 100000 ? Math.round(v) : 4000000;
+  return Number.isFinite(v) && v >= 100000 ? Math.round(v) : 1600000;
 })();
 
 /* Une capture JPEG, quelle que soit la voie (action `cadre` = image par image,
@@ -214,7 +216,7 @@ async function navCapturer(page, voulue) {
   }
   const t0 = Date.now();
   const buf = await navBorne(
-    page.screenshot({ type: 'jpeg', quality: 60, fullPage: false }),
+    page.screenshot({ type: 'jpeg', quality: 88, fullPage: false }),
     NAV_TIMEOUT,
   );
   return { buf: buf, ms: Date.now() - t0 };
@@ -297,6 +299,16 @@ const fluxTours = { image: 0, verrou: 0, action: 0, pasSession: 0, erreur: 0, to
    abonnés — N panneaux coûtent UNE capture, quelle que soit leur taille. */
 let fluxTourneGlobal = false;
 let fluxMetaDernier = 0;
+let fluxDernierBuf = null;
+let navDerniereActivite = Date.now();
+const FLUX_INTERVALLE_ACTIF_MS = 70;   // ~14 FPS pendant interaction/navigation
+const FLUX_INTERVALLE_REPOS_MS = 450;  // ~2 FPS au repos (quasi 0% CPU)
+const FLUX_FENETRE_ACTIVE_MS = 2200;
+
+function marquerActiviteNav() {
+  navDerniereActivite = Date.now();
+  fluxDernierBuf = null;
+}
 
 function fluxTailleMax(cibles) {
   let max = null;
@@ -308,6 +320,7 @@ async function fluxBoucler(groupe) {
   if (fluxTourneGlobal) return;           // une boucle tourne déjà pour tout le monde
   fluxTourneGlobal = true;
   if (groupe) groupe.tourne = true;
+  fluxDernierBuf = null;
   try {
     for (;;) {
       const cibles = [];
@@ -317,32 +330,34 @@ async function fluxBoucler(groupe) {
       }
       if (!cibles.length) break;
       const t0 = Date.now();
+      const actif = (t0 - navDerniereActivite) < FLUX_FENETRE_ACTIVE_MS;
+      const cibleMs = actif ? FLUX_INTERVALLE_ACTIF_MS : FLUX_INTERVALLE_REPOS_MS;
       try {
         if (navEtat() !== 'pret' || !nav.page) {
           fluxTours.pasSession++;
-          await fluxDormir(50);          // pas de session : rien à publier
+          await fluxDormir(120);         // pas de session : repos
         } else if (navActionEnCours) {
           fluxTours.action++;
-          await fluxDormir(8);           // P1 : une action tourne, on n'empile pas
+          await fluxDormir(45);          // P1 : priorité totale aux actions utilisateur/modèle
         } else {
           const liberer = await fluxVerrou(25);
           if (!liberer) {
             fluxTours.verrou++;
-            await fluxDormir(6);         // verrou pris : on réessaie au prochain tour
+            await fluxDormir(25);        // verrou pris : laisse finir l'action sans spin
           } else {
             try {
               const c = await navCapturer(nav.page, fluxTailleMax(cibles));
-              for (const g of cibles) fluxPublier(g, FLUX_IMAGE, navVue.w, navVue.h, c.buf);
-              navNoteFlux();
-              /* MÊMES diagnostics que la voie `cadre` : coût réel de l'image
-                 (nav_duree_ms = tour complet, nav_capture_ms = page.screenshot)
-                 lus dans /sante pendant le streaming. */
+              /* Déduplication : si l'image est strictement identique à la
+                 précédente, on ne la pousse pas (0 décodage côté client). */
+              const identique = fluxDernierBuf && fluxDernierBuf.length === c.buf.length && fluxDernierBuf.equals(c.buf);
+              if (!identique) {
+                fluxDernierBuf = c.buf;
+                for (const g of cibles) fluxPublier(g, FLUX_IMAGE, navVue.w, navVue.h, c.buf);
+                navNoteFlux();
+                fluxTours.image++;
+              }
               navNoteDuree(Date.now() - t0, c.ms);
-              fluxTours.image++;
-              /* Métadonnées : l'URL coûte un aller-retour Playwright (~3 ms) —
-                 on ne la recalcule que 4 fois/s, une navigation reste vue en
-                 <250 ms (et l'action pose déjà l'URL elle-même côté client). */
-              if (Date.now() - fluxMetaDernier >= 250) {
+              if (Date.now() - fluxMetaDernier >= 300) {
                 fluxMetaDernier = Date.now();
                 const meta = JSON.stringify({ navigateur: navEtat(), url: navUrlCourante(), vue: navVue.w + 'x' + navVue.h });
                 for (const g of cibles) {
@@ -355,17 +370,18 @@ async function fluxBoucler(groupe) {
             } finally { liberer(); }
           }
         }
-      } catch (e) { fluxTours.erreur++; fluxTours.err = String((e && e.message) || e); await fluxDormir(30); }
+      } catch (e) { fluxTours.erreur++; fluxTours.err = String((e && e.message) || e); await fluxDormir(80); }
       const pris = Date.now() - t0;
       fluxTours.pris += pris;
       fluxTours.tours++;
-      if (pris < 2) await fluxDormir(2 - pris);   // jamais de boucle à vide
+      const reste = cibleMs - pris;
+      if (reste > 0) await fluxDormir(reste);
     }
   } finally {
     fluxTourneGlobal = false;
+    fluxDernierBuf = null;
     for (const g of fluxGroupes.values()) g.tourne = false;
     if (!fluxGroupes.size) { navFluxI = 0; navFluxN = 0; }
-    /* Abonné arrivé pendant la sortie : on repart (sinon son flux reste muet). */
     for (const g of fluxGroupes.values()) {
       if (g.abonnes.size) { fluxBoucler(g).catch(() => {}); break; }
     }
@@ -2167,6 +2183,7 @@ const serveur = http.createServer(async (req, res) => {
          renvoyée qu'à la différence) : on la lui donne tout de suite. */
       if (groupe.meta) fluxEcrire(abo, FLUX_META, 0, 0, Buffer.from(groupe.meta, 'utf8'));
       fluxAbonnesN++;
+      marquerActiviteNav();
       if (!groupe.tourne) fluxBoucler(groupe).catch(() => {});
       let retire = false;
       const retirer = () => {
@@ -2375,6 +2392,50 @@ const serveur = http.createServer(async (req, res) => {
       } finally {
         execEnVol = Math.max(0, execEnVol - 1);
       }
+    }
+
+    /* Exécution directe d'un fichier (.py, .js, .mjs, .cjs, .ts, .ps1, .sh)
+       ou de sa suite de tests (test:true) — utilisé par l'outil athena-run. */
+    if (req.method === 'POST' && chemin === '/run') {
+      const brut = await lireCorps(req);
+      let corps = {};
+      try { corps = JSON.parse(brut || '{}'); } catch (_) {}
+      const cheminFich = String(corps.chemin || corps.path || corps.file || '').trim();
+      if (!cheminFich || cheminFich.includes('\0') || cheminFich.length > 500) {
+        json(res, 400, { erreur: 'chemin de fichier invalide' }, origin, req);
+        return;
+      }
+      const abs = path.resolve(process.cwd(), cheminFich);
+      if (!dansAllowDir(path.dirname(abs)) || !estFichier(abs)) {
+        json(res, 404, { erreur: 'fichier introuvable : ' + cheminFich }, origin, req);
+        return;
+      }
+      const ext = path.extname(abs).toLowerCase();
+      const modeTest = corps.test === true;
+      const q = `"${abs.replace(/"/g, '\\"')}"`;
+      let cmd = '';
+      if (ext === '.py') cmd = modeTest ? `python -m pytest ${q}` : `python ${q}`;
+      else if (ext === '.js' || ext === '.mjs' || ext === '.cjs') cmd = modeTest ? `node --test ${q}` : `node ${q}`;
+      else if (ext === '.ts') cmd = modeTest ? `npx tsx --test ${q}` : `npx tsx ${q}`;
+      else if (ext === '.ps1') cmd = `powershell -NoProfile -ExecutionPolicy Bypass -File ${q}`;
+      else if (ext === '.sh') cmd = `sh ${q}`;
+      else {
+        json(res, 400, { erreur: 'extension non exécutable directement : ' + (ext || '(aucune)') }, origin, req);
+        return;
+      }
+      if (execEnVol >= EXEC_CONCURRENTS_MAX) {
+        json(res, 429, { erreur: 'trop de commandes simultanées' }, origin, req);
+        return;
+      }
+      execEnVol += 1;
+      try {
+        const r = await executer(cmd, path.dirname(abs), TIMEOUT_MS);
+        journaliser({ ts: Date.now(), commande: `run ${cheminFich}`, ok: r.ok, code: r.code, duree_ms: r.duree_ms });
+        json(res, 200, { ...r, commande: cmd, chemin: abs }, origin, req);
+      } finally {
+        execEnVol = Math.max(0, execEnVol - 1);
+      }
+      return;
     }
 
     /* v1.1 (direct) : écriture d'un fichier créé par le modèle.
@@ -2875,6 +2936,7 @@ const serveur = http.createServer(async (req, res) => {
         }
       }
       const confirmeN = confirmeDemande || AUTO;
+      if (action !== 'cadre') marquerActiviteNav();
       /* v1.4 (flux d'images) : le `cadre` ne prend PAS le verrou quand une
          action tourne — il renvoie sa DERNIÈRE image. Le JPEG (~50 ms) ne
          s'intercale plus entre deux gestes du modèle, et le rendu du panneau
@@ -3416,20 +3478,8 @@ serveur.listen(PORT, HOST, () => {
   console.log(`  actions navigateur : ${NAV_ACTIONS.join(', ')}`);
 });
 
-/* v1.3 : session navigateur seule = fermeture automatique. Sans ça, une
-   fenêtre Firefox ouverte oubliée reste affichée indéfiniment après la
-   dernière action du modèle. */
-setInterval(() => {
-  if (!nav.browser) return;
-  /* Préchauffé sans session = 60 s ; session ouverte = 10 min. */
-  const delai = nav.ferme ? NAV_PRECHAUFFE_MS : NAV_IDLE_MS;
-  if (Date.now() - nav.dernier > delai) {
-    const pourquoi = nav.ferme ? 'préchauffage inutilisé' : 'inactivité';
-    console.log('[local-agent] navigateur : ' + pourquoi + ' > '
-      + Math.round(delai / 1000) + ' s → fermeture');
-    navFermer(pourquoi).catch(() => {});
-  }
-}, 15000).unref();
+/* Navigateur persistant sans fermeture par inactivité : reste ouvert tant que
+   l'utilisateur ou le modèle ne demande pas explicitement `fermer`. */
 
 /* v1.2 (audit) : arrêt propre — avant, SIGINT tuait le process en laissant
    les enfants tourner (zombies) et les requêtes en plan. */

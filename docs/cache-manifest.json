@@ -1,12 +1,12 @@
 {
-  "version": "20261226d",
+  "version": "20261226e",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "7ddabb1d32d3529e",
     "./keys.js": "25bf135f97d8d419",
     "./completion-engine.js": "1648b968e4c9964b",
     "./sandbox-tools.js": "b6004a655212a124",
-    "./api-shim.js": "864b5d4ef7599f30",
+    "./api-shim.js": "db73f6b44963cd3b",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
     "./chat-demo.js": "3453b7b2aadd2c16",

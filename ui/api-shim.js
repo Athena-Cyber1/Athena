@@ -3372,6 +3372,7 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
 
   var ROUTES_AGENT_NEXT = {
     '/api/exec': true,
+    '/api/run': true,
     '/api/kill': true,
     '/api/read': true,
     '/api/list': true,
