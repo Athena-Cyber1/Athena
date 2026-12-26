@@ -56,14 +56,25 @@ if (!JETON) {
   JETON = crypto.randomBytes(24).toString('hex');
   JETON_GENERE = true;
   try {
-    fs.writeFileSync(FICHIER_JETON, JETON + '\n', { encoding: 'utf8', mode: 0o600 });
-    try { fs.chmodSync(FICHIER_JETON, 0o600); } catch (_) {}
-    if (process.platform === 'win32') {
-      /* ACL : seul le compte courant peut lire le fichier (best-effort). */
+    if (process.platform === 'win32' && fs.existsSync(FICHIER_JETON)) {
       const utilisateur = process.env.USERNAME || '';
       if (utilisateur) {
         try {
-          spawnSync('icacls', [FICHIER_JETON, '/inheritance:r', '/grant:r', utilisateur + ':R'],
+          spawnSync('icacls', [FICHIER_JETON, '/grant:r', utilisateur + ':F'],
+            { windowsHide: true, timeout: 2000, stdio: 'ignore' });
+        } catch (_) {}
+      }
+      try { fs.chmodSync(FICHIER_JETON, 0o600); } catch (_) {}
+      try { fs.unlinkSync(FICHIER_JETON); } catch (_) {}
+    }
+    fs.writeFileSync(FICHIER_JETON, JETON + '\n', { encoding: 'utf8', mode: 0o600 });
+    try { fs.chmodSync(FICHIER_JETON, 0o600); } catch (_) {}
+    if (process.platform === 'win32') {
+      /* ACL : seul le compte courant peut lire/écrire le fichier (best-effort). */
+      const utilisateur = process.env.USERNAME || '';
+      if (utilisateur) {
+        try {
+          spawnSync('icacls', [FICHIER_JETON, '/inheritance:r', '/grant:r', utilisateur + ':F'],
             { windowsHide: true, timeout: 2000, stdio: 'ignore' });
         } catch (_) {}
       }
