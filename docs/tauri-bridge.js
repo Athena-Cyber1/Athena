@@ -189,17 +189,104 @@
     }
   }
 
+  var browserActive = false;
+  var browserSyncBound = false;
+
+  function getBrowserRect() {
+    var el = document.getElementById('navigateur-corps');
+    if (!el) return { x: 760, y: 86, w: 560, h: 700 };
+    var r = el.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.round(r.left)),
+      y: Math.max(0, Math.round(r.top)),
+      w: Math.max(200, Math.round(r.width)),
+      h: Math.max(200, Math.round(r.height)),
+    };
+  }
+
+  function isBrowserPanelVisible() {
+    var rside = document.getElementById('sidebar-droite');
+    var nav = document.getElementById('hud-navigateur');
+    var hasModal = !!document.querySelector('.bui-settings-backdrop, .athena-modal-overlay, #panneau-fichiers:not([hidden])');
+    return !!(rside && !rside.hidden && nav && !nav.hidden && !hasModal);
+  }
+
+  function syncEmbeddedBrowser() {
+    if (!enabled || !browserActive) return;
+    var vis = isBrowserPanelVisible();
+    invoke('browser_set_visible', { visible: vis }).catch(function () {});
+    if (vis) {
+      var rect = getBrowserRect();
+      invoke('browser_set_bounds', rect).catch(function () {});
+    }
+  }
+
+  function bindBrowserSync() {
+    if (!enabled || browserSyncBound || typeof document === 'undefined') return;
+    browserSyncBound = true;
+    var corps = document.getElementById('navigateur-corps');
+    if (corps && typeof ResizeObserver === 'function') {
+      new ResizeObserver(function () { syncEmbeddedBrowser(); }).observe(corps);
+    }
+    window.addEventListener('resize', syncEmbeddedBrowser);
+    var rside = document.getElementById('sidebar-droite');
+    var nav = document.getElementById('hud-navigateur');
+    var fexp = document.getElementById('panneau-fichiers');
+    var obs = new MutationObserver(function () { syncEmbeddedBrowser(); });
+    [rside, nav, fexp].forEach(function (el) {
+      if (el) obs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    });
+    if (document.body) {
+      new MutationObserver(function () { syncEmbeddedBrowser(); }).observe(document.body, { childList: true });
+    }
+    listen('athena:browser-url', function (payload) {
+      if (!payload || !payload.url) return;
+      var inp = document.getElementById('navigateur-url');
+      if (inp && document.activeElement !== inp) inp.value = payload.url;
+    });
+  }
+
   window.AthenaTauri = {
     enabled: enabled,
     invoke: invoke,
     listen: listen,
     canHandle: canHandle,
     handle: handle,
-    openNativeBrowser: function (url, titre) {
-      return invoke('browser_open', { url: String(url || ''), titre: titre || null });
+    openNativeBrowser: function (url) {
+      bindBrowserSync();
+      var rect = getBrowserRect();
+      browserActive = true;
+      return invoke('browser_open', {
+        url: String(url || ''),
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+      }).then(function (res) {
+        setTimeout(syncEmbeddedBrowser, 80);
+        return res;
+      });
+    },
+    setBrowserVisible: function (visible) {
+      if (!browserActive) return Promise.resolve(false);
+      return invoke('browser_set_visible', { visible: !!visible });
+    },
+    navBrowser: function (action) {
+      if (!browserActive) return Promise.resolve(false);
+      return invoke('browser_nav', { action: String(action || '') });
     },
     closeNativeBrowser: function () {
+      browserActive = false;
       return invoke('browser_close');
+    },
+    isBrowserActive: function () { return browserActive; },
+    storage: {
+      saveConversations: function (payload) {
+        return invoke('storage_save_conversations', { payload: String(payload || '') });
+      },
+      loadConversations: function () {
+        return invoke('storage_load_conversations');
+      },
     },
     pty: {
       spawn: function (cwd, cols, rows) {

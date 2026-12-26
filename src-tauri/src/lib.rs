@@ -5,6 +5,7 @@ pub mod memory;
 pub mod orchestrator;
 pub mod pty;
 pub mod shell;
+pub mod storage;
 
 use serde::Serialize;
 
@@ -54,8 +55,13 @@ pub fn run() {
             memory::memory_read,
             memory::memory_write,
             browser::browser_open,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_nav,
             browser::browser_eval,
             browser::browser_close,
+            storage::storage_save_conversations,
+            storage::storage_load_conversations,
             orchestrator::bg_spawn,
             orchestrator::bg_list,
             orchestrator::bg_cancel,

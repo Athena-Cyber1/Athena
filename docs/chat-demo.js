@@ -1056,8 +1056,12 @@ sauverConversations.main = function () {
      conversations épinglées (tête de liste) ne sont jamais les premières
      sacrifiées si la limite est atteinte. */
   const ecrire = (convos) => {
+    const serialized = JSON.stringify(convos);
     localStorage.setItem(CLE_COURANTE, JSON.stringify(idConversation));
-    localStorage.setItem(CLE_CONVOS, JSON.stringify(convos));
+    localStorage.setItem(CLE_CONVOS, serialized);
+    if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled && window.AthenaTauri.storage) {
+      window.AthenaTauri.storage.saveConversations(serialized).catch(() => {});
+    }
   };
   let garde = trierPourAffichage().slice(0, MAX_CONVOS_UI);
   try {
@@ -1478,14 +1482,42 @@ function ouvrirConversation(id) {
           groupes.push({ ...m, role });
         }
       }
-      groupes.forEach((m) => {
-        try {
-          bulle(m.role, m.content, m.outil, { verification: m.verification, rag: m.rag, raisonnement: m.raisonnement, attachments: m.attachments || null, traces: null });
-        } catch (e) {
-          if (console && console.warn) console.warn('rejeu : message non rendu', e);
-          bulle('assistant', '(message non affiché - erreur de rejeu)');
+      const PAGE_INITIALE = 24;
+      const rendreLot = (liste, avantNoeud) => {
+        const prevCount = msgsEl.childNodes.length;
+        liste.forEach((m) => {
+          try {
+            bulle(m.role, m.content, m.outil, { verification: m.verification, rag: m.rag, raisonnement: m.raisonnement, attachments: m.attachments || null, traces: null });
+          } catch (e) {
+            if (console && console.warn) console.warn('rejeu : message non rendu', e);
+            bulle('assistant', '(message non affiché - erreur de rejeu)');
+          }
+        });
+        if (avantNoeud) {
+          const ajoutes = Array.from(msgsEl.childNodes).slice(prevCount);
+          ajoutes.forEach((n) => msgsEl.insertBefore(n, avantNoeud));
         }
-      });
+      };
+      if (groupes.length > PAGE_INITIALE + 2) {
+        const anciens = groupes.slice(0, groupes.length - PAGE_INITIALE);
+        const recents = groupes.slice(-PAGE_INITIALE);
+        const btnPlus = document.createElement('button');
+        btnPlus.type = 'button';
+        btnPlus.className = 'btn-charger-anciens';
+        btnPlus.textContent = 'Afficher les ' + anciens.length + ' messages précédents';
+        btnPlus.addEventListener('click', () => {
+          const hAvant = msgsEl.scrollHeight;
+          const topAvant = msgsEl.scrollTop;
+          const suivant = btnPlus.nextSibling;
+          btnPlus.remove();
+          rendreLot(anciens, suivant);
+          msgsEl.scrollTop = topAvant + (msgsEl.scrollHeight - hAvant);
+        });
+        msgsEl.appendChild(btnPlus);
+        rendreLot(recents, null);
+      } else {
+        rendreLot(groupes, null);
+      }
     }
     majBoutonDossierConvo();
     rendreConversations();
@@ -11053,7 +11085,8 @@ function hudNavigateurOuvert() {
 }
 
 function hnavMajOutilsWeb() {
-  const actifAgent = hnavEtat === 'pret' && !hnavWebActif;
+  const actifNatif = !!(typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled && window.AthenaTauri.isBrowserActive());
+  const actifAgent = actifNatif || (hnavEtat === 'pret' && !hnavWebActif);
   const prec = document.getElementById('navigateur-precedent');
   const suiv = document.getElementById('navigateur-suivant');
   const rech = document.getElementById('navigateur-recharger');
@@ -12187,10 +12220,21 @@ async function hnavOuvrirAdresse(brut) {
       return hnavAfficherWebCourant();
     }
   } catch (_) {}
-  /* Mode Desktop Rust (Tauri v2) : ouvre le vrai navigateur WebView2 natif (60+ FPS, zéro lag JPEG) */
+  /* Mode Desktop Rust (Tauri v2) : vrai Child WebView2 natif intégré dans #navigateur-corps (60-144 FPS) */
   if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) {
-    return window.AthenaTauri.openNativeBrowser(avecScheme).then(() => {
-      if (typeof hnavInfo === 'function') hnavInfo('Ouvert dans le navigateur natif WebView2', false);
+    hnavWebActif = false;
+    hnavWebHtml = null;
+    hnavUrl = avecScheme;
+    const champUrl = document.getElementById('navigateur-url');
+    if (champUrl) champUrl.value = avecScheme;
+    const panneau = document.getElementById('navigateur-corps');
+    if (panneau) panneau.replaceChildren();
+    return window.AthenaTauri.openNativeBrowser(avecScheme).then((res) => {
+      if (res && res.url) {
+        hnavUrl = res.url;
+        if (champUrl) champUrl.value = res.url;
+      }
+      hnavMajOutilsWeb();
     }).catch(() => hnavNaviguerWeb(avecScheme, { push: true }));
   }
   /* Si l’état Playwright est encore inconnu, re-sonder l’agent avant de basculer en mode lecteur */
@@ -12445,6 +12489,10 @@ function ouvrirHudNavigateur(depuisSidebar) {
   };
   const versPage = (action) => {
     hnavInfo('');
+    if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled && window.AthenaTauri.isBrowserActive()) {
+      window.AthenaTauri.navBrowser(action).catch(() => {});
+      return;
+    }
     if (hnavWebActif || hnavEtat !== 'pret') {
       if (action === 'retour') naviguerHistWeb(-1);
       else if (action === 'suivant') naviguerHistWeb(1);

@@ -4826,6 +4826,34 @@ button:active:not(:disabled),
   font-size: 0.78rem;
 }
 
+/* ==================== OPTIMISATIONS FLUIDITÉ & PAGINATION ==================== */
+#msgs {
+  contain: layout style;
+}
+.sidebar-droite {
+  contain: layout style;
+}
+.btn-charger-anciens {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 auto 18px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte-doux);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.btn-charger-anciens:hover {
+  background: var(--carte-survol);
+  color: var(--texte);
+}
+
 /* Vue 4 : Terminal PowerShell / PTY Rust (adaptatif Dark/Light) */
 .rside-terminal {
   background: var(--terminal-bg) !important;
