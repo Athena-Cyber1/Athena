@@ -70,13 +70,16 @@
     '/api/run': true,
     '/api/kill': true,
     '/api/read': true,
+    '/api/read-raw': true,
     '/api/list': true,
+    '/api/search-files': true,
     '/api/write': true,
     '/api/patch': true,
     '/api/grep': true,
     '/api/folder-pick': true,
     '/api/git': true,
     '/api/memory': true,
+    '/api/mcp': true,
     '/api/browser': true,
   };
 
@@ -129,11 +132,46 @@
           cwd: q.cwd || null,
         }));
       }
+      if (path === '/api/read-raw' && m === 'GET') {
+        return jsonResp(await invoke('athena_read_binary', {
+          chemin: q.chemin || '',
+          cwd: q.cwd || null,
+          maxBytes: q.max ? parseInt(q.max, 10) : null,
+        }));
+      }
       if (path === '/api/list' && m === 'GET') {
         return jsonResp(await invoke('athena_list', {
           chemin: q.chemin || '.',
           cwd: q.cwd || null,
         }));
+      }
+      if (path === '/api/search-files' && m === 'GET') {
+        var hits = await invoke('athena_search_files', {
+          query: q.q || q.query || '',
+          cwd: q.cwd || null,
+          limit: q.limit ? parseInt(q.limit, 10) : 60,
+        });
+        return jsonResp({ ok: true, entrees: hits });
+      }
+      if (path === '/api/mcp') {
+        if (m === 'GET') {
+          var srv = q.server || q.serveur || '';
+          if (srv) {
+            var toolsRes = await invoke('mcp_list_tools', { server: srv, cwd: q.cwd || null });
+            return jsonResp({ ok: true, server: srv, result: toolsRes });
+          }
+          var servers = await invoke('mcp_list_servers', { cwd: q.cwd || null });
+          return jsonResp({ ok: true, serveurs: servers });
+        }
+        if (m === 'POST') {
+          var callRes = await invoke('mcp_call_tool', {
+            server: String(b.server || b.serveur || ''),
+            tool: String(b.tool || b.outil || ''),
+            arguments: b.arguments || b.args || {},
+            cwd: b.cwd || null,
+          });
+          return jsonResp({ ok: true, result: callRes });
+        }
       }
       if (path === '/api/write' && m === 'POST') {
         return jsonResp(await invoke('athena_write', {
@@ -293,6 +331,10 @@
             });
             return jsonResp(Object.assign({ ok: true, navigateur: 'pret', action: act }, scrRes || {}));
           }
+          if (act === 'capture' || act === 'capturer') {
+            var capRes = await invoke('browser_capture');
+            return jsonResp(Object.assign({ ok: true, navigateur: 'pret', action: 'capture' }, capRes || {}));
+          }
           if (act === 'retour' || act === 'suivant' || act === 'recharger') {
             await invoke('browser_nav', { action: act });
             return jsonResp({ ok: true, navigateur: 'pret', action: act, sortie: 'Action ' + act + ' effectuée' });
@@ -430,6 +472,19 @@
       },
       loadConversations: function () {
         return invoke('storage_load_conversations');
+      },
+      saveAttachment: function (fileId, contenu) {
+        return invoke('storage_save_attachment', { fileId: String(fileId || ''), contenu: String(contenu || '') });
+      },
+      loadAttachment: function (fileId) {
+        return invoke('storage_load_attachment', { fileId: String(fileId || '') });
+      },
+    },
+    mcp: {
+      listServers: function (cwd) { return invoke('mcp_list_servers', { cwd: cwd || null }); },
+      listTools: function (server, cwd) { return invoke('mcp_list_tools', { server: String(server || ''), cwd: cwd || null }); },
+      callTool: function (server, tool, args, cwd) {
+        return invoke('mcp_call_tool', { server: String(server || ''), tool: String(tool || ''), arguments: args || {}, cwd: cwd || null });
       },
     },
     pty: {

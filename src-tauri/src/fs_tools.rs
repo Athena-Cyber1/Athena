@@ -439,6 +439,105 @@ pub async fn athena_pick_folder(
     }
 }
 
+#[derive(Serialize)]
+pub struct SearchFileHit {
+    pub nom: String,
+    pub chemin: String,
+    pub chemin_rel: String,
+    pub taille: u64,
+    pub score: i32,
+}
+
+fn fuzzy_score(haystack: &str, needle: &str) -> Option<i32> {
+    if needle.is_empty() {
+        return Some(1);
+    }
+    let h = haystack.to_lowercase();
+    let n = needle.to_lowercase();
+    let file_name = h.rsplit('/').next().unwrap_or(&h);
+    if file_name == n {
+        return Some(1000);
+    }
+    if file_name.starts_with(&n) {
+        return Some(800 - file_name.len() as i32);
+    }
+    if file_name.contains(&n) {
+        return Some(600 - file_name.len() as i32);
+    }
+    if h.contains(&n) {
+        return Some(400 - h.len() as i32);
+    }
+    // Subsequence fuzzy match
+    let mut hi = h.chars();
+    let mut matched = 0i32;
+    for nc in n.chars() {
+        if hi.any(|hc| hc == nc) {
+            matched += 1;
+        } else {
+            return None;
+        }
+    }
+    Some(100 + matched * 5 - h.len() as i32)
+}
+
+#[tauri::command]
+pub fn athena_search_files(
+    query: String,
+    cwd: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<SearchFileHit>, String> {
+    let abs = resolve_path(cwd.as_deref(), ".");
+    if is_system_blocked(&abs) {
+        return Err("Dossier système interdit".into());
+    }
+    let max_hits = limit.unwrap_or(60).clamp(1, 200);
+    let q = query.trim().to_string();
+    let skip: HashSet<&str> = [
+        "node_modules", ".git", "target", ".next", "dist", "build", "__pycache__", ".venv",
+    ]
+    .into_iter()
+    .collect();
+    let mut hits = Vec::new();
+    let t0 = Instant::now();
+    for entry in WalkDir::new(&abs)
+        .max_depth(8)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            let n = e.file_name().to_string_lossy();
+            !skip.contains(n.as_ref())
+        })
+        .flatten()
+    {
+        if t0.elapsed().as_millis() > 1500 || hits.len() >= 1500 {
+            break;
+        }
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = entry
+            .path()
+            .strip_prefix(&abs)
+            .unwrap_or(entry.path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        if let Some(score) = fuzzy_score(&rel, &q) {
+            let nom = entry.file_name().to_string_lossy().into_owned();
+            let taille = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            hits.push(SearchFileHit {
+                nom,
+                chemin: entry.path().to_string_lossy().into_owned(),
+                chemin_rel: rel,
+                taille,
+                score,
+            });
+        }
+    }
+    hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.chemin_rel.cmp(&b.chemin_rel)));
+    hits.truncate(max_hits);
+    Ok(hits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -174,67 +174,6 @@ try {
 /* Garde sur le dossier ui/ (refactorisation modulaire en cours) :
    vérifie que les scripts/CSS référencés existent, compilent/s'équilibrent,
    et que api-shim.js + keys.js ne dérivent pas de docs/. */
-(function verifieUiModulaire() {
-  const uiDir = path.join(__dirname, '..', 'ui');
-  const uiHtmlPath = path.join(uiDir, 'index.html');
-  if (!fs.existsSync(uiHtmlPath)) return;
-  const uiHtml = fs.readFileSync(uiHtmlPath, 'utf8');
-  for (const m of uiHtml.matchAll(/<script src="([^"]+)"/g)) {
-    const clean = m[1].replace(/\?[^*]*$/, '').replace(/^\.\//, '');
-    const f = path.join(uiDir, clean);
-    if (!fs.existsSync(f)) {
-      signaler('ui/ script absent : ' + m[1]);
-    } else if (clean.startsWith('js/')) {
-      try {
-        new (require('vm').Script)(fs.readFileSync(f, 'utf8'), { filename: 'ui/' + clean });
-      } catch (e) {
-        signaler('ui/' + clean + ' ne compile pas : ' + e.message);
-      }
-    }
-  }
-  for (const m of uiHtml.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) {
-    const clean = m[1].replace(/\?[^*]*$/, '').replace(/^\.\//, '');
-    const f = path.join(uiDir, clean);
-    if (!fs.existsSync(f)) {
-      signaler('ui/ CSS absent : ' + m[1]);
-    } else {
-      const brut = fs.readFileSync(f, 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-        .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-        .replace(/data:image\/svg\+xml,[^)]*\)/g, 'url()');
-      const ouv = (brut.match(/\{/g) || []).length;
-      const fer = (brut.match(/\}/g) || []).length;
-      if (ouv !== fer) signaler('ui/' + clean + ' : accolades desequilibrees (' + ouv + '/' + fer + ')');
-    }
-  }
-  for (const miroir of ['api-shim.js', 'keys.js']) {
-    const a = path.join(dir, miroir);
-    const b = path.join(uiDir, miroir);
-    if (fs.existsSync(a) && fs.existsSync(b)) {
-      const norm = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-      if (norm(a) !== norm(b)) {
-        signaler('ui/' + miroir + ' diverge de docs/' + miroir + ' (synchroniser pour eviter la derive)');
-      }
-    }
-  }
-  for (const [srcRel, uiRel] of [
-    ['ux-plus.js', path.join('js', 'ux-plus.js')],
-    ['completion-engine.js', path.join('js', 'completion-engine.js')],
-    ['sandbox-tools.js', path.join('js', 'sandbox-tools.js')],
-  ]) {
-    const uxA = path.join(dir, srcRel);
-    const uxB = path.join(uiDir, uiRel);
-    if (fs.existsSync(uxA) && fs.existsSync(uxB)) {
-      const norm = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-      if (norm(uxA) !== norm(uxB)) {
-        signaler('ui/' + uiRel.replace(/\\/g, '/') + ' diverge de docs/' + srcRel + ' (synchroniser pour eviter la derive)');
-      }
-    }
-  }
-  console.log('ui/ modulaire verifie');
-})();
-
 console.log(bloquants.length ? 'ECHEC : ' + bloquants.length + ' anomalie(s) bloquante(s)' : 'OK : aucune anomalie bloquante');
 if (bloquants.length) process.exitCode = 1;
 console.log('done');

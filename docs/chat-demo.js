@@ -500,7 +500,12 @@ async function ajouterFichiers(liste) {
       attente.erreur = null;
     }
     if (attente.file_id) {
-      if (texteLocal) contenusFichiers.set(attente.file_id, texteLocal);
+      if (texteLocal) {
+        contenusFichiers.set(attente.file_id, texteLocal);
+        if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled && window.AthenaTauri.storage && window.AthenaTauri.storage.saveAttachment) {
+          window.AthenaTauri.storage.saveAttachment(attente.file_id, texteLocal).catch(() => {});
+        }
+      }
       if (imageDataUrl) imagesFichiers.set(attente.file_id, imageDataUrl);
     }
     /* v20261007 (dz) : URL d'APERÇU pour les images.
@@ -770,76 +775,6 @@ function tableauSimple(entetes, lignes) {
   cadre.className = 'journal-cadre';
   cadre.appendChild(table);
   return cadre;
-}
-async function chargerJournalAgent() {
-  const r = await fetch(URL_JOURNAL_AGENT, { signal: delaiFetch(8000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const d = await r.json();
-  return Array.isArray(d.entrees) ? d.entrees : [];
-}
-function afficherJournal() {
-  msgsEl.replaceChildren();
-  const vue = document.createElement('section');
-  vue.className = 'workspace-view journal-view';
-  const h = document.createElement('h2');
-  h.textContent = 'Journal et requêtes';
-  const intro = document.createElement('p');
-  intro.textContent = 'Tout ce qui a été envoyé : commandes et écritures de l’agent local, et requêtes de vos discussions.';
-  const barre = document.createElement('div');
-  barre.className = 'journal-barre';
-  const retour = document.createElement('button');
-  retour.type = 'button';
-  retour.className = 'journal-btn';
-  retour.textContent = '← Retour à la discussion';
-  retour.addEventListener('click', () => ouvrirConversation(idConversation));
-  const rafraichir = document.createElement('button');
-  rafraichir.type = 'button';
-  rafraichir.className = 'journal-btn';
-  rafraichir.append(icoSvg('refresh'), document.createTextNode(' Actualiser'));
-  rafraichir.addEventListener('click', () => afficherJournal());
-  barre.append(retour, rafraichir);
-  vue.append(h, intro, barre);
-  /* — Agent local : exécutions + écritures — */
-  const hAgent = document.createElement('h3');
-  hAgent.textContent = 'Agent local (exécutions et fichiers)';
-  vue.appendChild(hAgent);
-  const zoneAgent = document.createElement('div');
-  zoneAgent.textContent = 'Chargement…';
-  vue.appendChild(zoneAgent);
-  chargerJournalAgent().then((entrees) => {
-    zoneAgent.replaceChildren();
-    if (!entrees.length) {
-      zoneAgent.textContent = 'Aucune entrée — aucune commande ni écriture enregistrée pour le moment.';
-      return;
-    }
-    const lignes = [...entrees].reverse().map((e) => {
-      if (e && e.ecriture) {
-        return [heureCourte(e.ts), 'écriture', String(e.ecriture).slice(-80), 'oui', tailleFichier(e.octets || 0) + (e.ecrase ? ' (remplacé)' : '')];
-      }
-      return [heureCourte(e.ts), 'commande', String((e && e.commande) || '').slice(0, 80), (e && e.ok) ? 'oui' : 'non (code ' + ((e && e.code) ?? '?') + ')', ((e && e.duree_ms) ?? '?') + ' ms'];
-    });
-    zoneAgent.appendChild(tableauSimple(['Heure', 'Type', 'Détail', 'Réussi', 'Mesure'], lignes));
-  }).catch(() => {
-    zoneAgent.textContent = 'Agent local injoignable (127.0.0.1:3020) — démarrez node mini-services/local-agent/index.js pour voir son journal.';
-  });
-  /* — Requêtes des discussions — */
-  const hReq = document.createElement('h3');
-  hReq.textContent = 'Requêtes envoyées (discussions)';
-  vue.appendChild(hReq);
-  let totalMessages = 0;
-  let totalPieces = 0;
-  const lignes = conversations.map((c) => {
-    const msgs = Array.isArray(c.messages) ? c.messages : [];
-    const questions = msgs.filter((m) => m && m.role === 'user').length;
-    const pieces = msgs.reduce((n, m) => n + (Array.isArray(m.attachments) ? m.attachments.length : 0), 0);
-    totalMessages += msgs.length;
-    totalPieces += pieces;
-    return [c.titre || 'Sans titre', String(questions), String(pieces), heureCourte(c.maj)];
-  });
-  const resume = document.createElement('p');
-  resume.textContent = conversations.length + ' discussion(s), ' + totalMessages + ' message(s), ' + totalPieces + ' pièce(s) jointe(s).';
-  vue.append(resume, tableauSimple(['Discussion', 'Questions', 'Pièces jointes', 'Dernière activité'], lignes));
-  msgsEl.appendChild(vue);
 }
 
 /* ---------- Conversations persistées (localStorage) ---------- */
@@ -1259,13 +1194,6 @@ function apercuConversation(c) {
   if (!dernier) return 'Conversation vide';
   const t = nettoyerApercu(dernier.content);
   return (dernier.role === 'user' ? 'Vous : ' : '') + (t.length > 72 ? t.slice(0, 72) + '…' : t);
-}
-function heureCourt(ts) {
-  /* v20260926d (kimi) : Date invalide ne lève pas — toLocaleTimeString
-     rendrait la chaîne "Invalid Date" dans la sidebar. */
-  const n = Number(ts);
-  if (!Number.isFinite(n)) return '';
-  try { return new Date(n).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
 }
 /* Ordre d'affichage des conversations : épinglées d'abord (tête de liste),
    activité récente au sein de chaque groupe. Source unique partagée par le
@@ -2884,24 +2812,6 @@ function afficherCompte() {
   afficherVue('Compte', 'Gérez vos informations et les préférences associées à cette session.', details);
 }
 
-async function ajouterProjet() {
-  /* Un projet = une conversation nommée ET épinglée : elle apparaît dans la
-     section Projets et en tête des Conversations, et SURVIT au rechargement
-     (l'ancien bouton purement DOM était effacé à chaque reload).
-     v9.4 : modale avec champ au lieu de window.prompt. */
-  const nom = await boiteModale({
-    titre: 'Nouveau projet',
-    message: 'Un projet est une conversation épinglée en tête de liste.',
-    champ: '', labelOk: 'Créer', labelAnnuler: 'Annuler',
-  });
-  if (!nom) return;
-  const c = creerConversation();
-  c.titre = nom;
-  c.epingle = true;
-  conversations.push(c);
-  sauverConversations();
-  ouvrirConversation(c.id);
-}
 appliquerPreferences();
 /* v7.2.2 (BUG CRITIQUE — « L'UI bug ») : ouvrirConversation() était exécuté
    ICI, 178 lignes AVANT la déclaration d'une const du module (à l'époque :
@@ -5966,33 +5876,6 @@ function autoFileBlocs(bulleEl, opts) {
     return resultats;
   })();
 }
-function creerGroupeActivite() {
-  const groupe = document.createElement('details');
-  groupe.className = 'activity-group';
-  groupe.open = true;
-  const sum = document.createElement('summary');
-  sum.appendChild(icoSvg('terminal'));
-  const label = document.createElement('span');
-  label.className = 'activity-label';
-  label.textContent = 'Exécuté';
-  const count = document.createElement('span');
-  count.className = 'activity-count';
-  count.textContent = '0 commande';
-  const chev = document.createElement('span');
-  chev.className = 'chev';
-  chev.appendChild(icoSvg('chevron'));
-  sum.append(label, count, chev);
-  const body = document.createElement('div');
-  body.className = 'activity-body';
-  groupe.append(sum, body);
-  return groupe;
-}
-function ajouterTraceAuGroupe(groupe, donnees) {
-  const body = groupe.querySelector('.activity-body');
-  body.appendChild(creerBlocTraceCommande({ ...donnees, ok: donnees.ok !== false }));
-  const n = body.querySelectorAll('.action').length;
-  groupe.querySelector('.activity-count').textContent = n + ' commande' + (n > 1 ? 's' : '');
-}
 function ajouterTraceActivite() {
   /* Supprimé : les lignes outils 1-ligne (Shell, Lecture, Exécution) portent déjà
      leur statut et leur sortie dépliable sans doublon .activity-group. */
@@ -6469,11 +6352,6 @@ function agregerRaisonnement(etapes) {
      s'affichaient en lignes séparées) ; les blocs multi-\n sont réduits. */
   const texte = morceaux.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return { texte, transitions };
-}
-function texteEtape(et) {
-  /* le pipeline préfixe parfois « ⚠ » : gardé pour la classe .doute,
-     retiré du texte affiché (marque visuelle gérée par le style). */
-  return String((et && et.message) || '').replace(/^\s*⚠\s*/, '');
 }
 /* v20260926g : construireListeEtapes/estEtapeDoute supprimées — la frise
    d'événements (console de logs) est remplacée par le composant agrégé. */
@@ -7472,7 +7350,6 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
                 window.__athenaDebug.traces.push(ev.trace);
                 if (window.__athenaDebug.traces.length > 200) window.__athenaDebug.traces.shift();
               } catch (_) {}
-              majBadgeJournal();
             }
           }
           else if (ev.type === 'final') {
@@ -7493,7 +7370,6 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
                   payload: { llm_appels: typeof ev.llm_appels === 'number' ? ev.llm_appels : null, run_id: ev.run_id || null, trace_id: ev.trace_id || null },
                 });
                 if (window.__athenaDebug.traces.length > 200) window.__athenaDebug.traces.shift();
-                majBadgeJournal();
               } catch (_) {}
             }
             /* v20261007 : le shim envoie maintenant le raisonnement agrégé, la
@@ -7517,7 +7393,6 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
                         + (m.essais > 1 ? ' (' + m.essais + ' essais)' : '')));
                 });
                 if (window.__athenaDebug.journal.length > 100) window.__athenaDebug.journal.splice(0, window.__athenaDebug.journal.length - 100);
-                majBadgeJournal();
               }
             } catch (_) {}
           }
@@ -7530,7 +7405,6 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
                 ev.debug.forEach((l) => window.__athenaDebug.journal.push(String(l)));
                 if (window.__athenaDebug.journal.length > 100) window.__athenaDebug.journal.splice(0, window.__athenaDebug.journal.length - 100);
               } catch (_) {}
-              majBadgeJournal();
             }
             /* v20261007 : CHAÎNE DE CASCADE structurée (rang, statut, durée,
                raison par modèle). On la range dans le journal ET on en garde un
@@ -7549,7 +7423,6 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
                 if (window.__athenaDebug.journal.length > 100) window.__athenaDebug.journal.splice(0, window.__athenaDebug.journal.length - 100);
                 cadenaEchec = ev.chain;
               } catch (_) {}
-              majBadgeJournal();
             }
           }
         } catch { /* ligne partielle -> ignorée */ }
@@ -8905,97 +8778,6 @@ function fichiersDeLaConversation() {
   return fichiers;
 }
 /* MagicUI File Tree : arborescence hiérarchique dossiers/fichiers avec lignes guides */
-function construireFileTree(fichiers, onSelect) {
-  const root = { dirs: new Map(), files: [] };
-  for (const f of fichiers) {
-    const norm = String(f.chemin || f.nom || '').replace(/\\/g, '/').replace(/^\.\/+/, '');
-    const parts = norm.split('/').filter(Boolean);
-    let cur = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const seg = parts[i];
-      if (!cur.dirs.has(seg)) cur.dirs.set(seg, { name: seg, dirs: new Map(), files: [] });
-      cur = cur.dirs.get(seg);
-    }
-    cur.files.push(f);
-  }
-  const tree = document.createElement('div');
-  tree.className = 'mui-tree';
-  tree.setAttribute('role', 'tree');
-
-  const renderNode = (node, parentEl) => {
-    const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
-    for (const d of dirs) {
-      const wrap = document.createElement('div');
-      wrap.className = 'mui-tree__folder';
-      wrap.setAttribute('role', 'treeitem');
-      wrap.setAttribute('aria-expanded', 'true');
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mui-tree__folder-btn';
-      const ico = icoSvg('folderOpen');
-      const nm = document.createElement('span');
-      nm.className = 'mui-tree__name';
-      nm.textContent = d.name;
-      btn.append(ico, nm);
-      const children = document.createElement('div');
-      children.className = 'mui-tree__children';
-      children.setAttribute('role', 'group');
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const open = children.hidden;
-        children.hidden = !open;
-        wrap.setAttribute('aria-expanded', open ? 'true' : 'false');
-        const nextIco = icoSvg(open ? 'folderOpen' : 'folder');
-        btn.replaceChild(nextIco, btn.firstChild);
-      });
-      renderNode(d, children);
-      wrap.append(btn, children);
-      parentEl.appendChild(wrap);
-    }
-    const files = node.files.slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
-    for (const f of files) {
-      const ext = (String(f.nom || '').split('.').pop() || '').toLowerCase();
-      const estCode = /^(js|ts|tsx|jsx|py|json|html?|css|scss|sh|ps1|rs|go|c|cpp|h|java|sql|yml|yaml|toml|md)$/i.test(ext);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mui-tree__file';
-      btn.setAttribute('role', 'treeitem');
-      btn.title = f.chemin || f.nom;
-      const nm = document.createElement('span');
-      nm.className = 'mui-tree__name';
-      nm.textContent = f.nom;
-      const meta = document.createElement('span');
-      meta.className = 'mui-tree__meta';
-      if (f.contenu != null) {
-        try { meta.textContent = tailleFichier(new Blob([f.contenu]).size); } catch (_) { meta.textContent = f.contenu.length + ' o'; }
-      } else if (f.meta) {
-        meta.textContent = f.meta;
-      }
-      btn.append(icoSvg(estCode ? 'fileCode' : 'file'), nm, meta);
-      if (f.contenu != null && /^(html?|xhtml|svg)$/i.test(ext)) {
-        const prevBtn = document.createElement('span');
-        prevBtn.className = 'mui-tree__preview-btn';
-        prevBtn.title = 'Prévisualiser dans le navigateur intégré';
-        prevBtn.setAttribute('role', 'button');
-        prevBtn.appendChild(icoSvg('globe'));
-        prevBtn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          if (typeof ouvrirHtmlDansNavigateur === 'function') ouvrirHtmlDansNavigateur(f.nom, f.contenu);
-        });
-        btn.appendChild(prevBtn);
-      }
-      btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        tree.querySelectorAll('.mui-tree__file.actif').forEach((el) => el.classList.remove('actif'));
-        btn.classList.add('actif');
-        onSelect(f);
-      });
-      parentEl.appendChild(btn);
-    }
-  };
-  renderNode(root, tree);
-  return tree;
-}
 
 let rsideOngletActif = 'menu';
 const rsideOngletsOuverts = [];   // [{ id, type: 'code'|'terminal'|'navigateur', label, icon, file }]
@@ -9203,11 +8985,38 @@ function decouperHtmlHljsParLigne(html) {
     return prefixe + ligne + suffixe;
   });
 }
-function formaterTailleCode(str) {
-  const octets = new Blob([str]).size;
-  if (octets < 1024) return octets + ' o';
-  return (octets / 1024).toFixed(1) + ' Ko';
+function formaterOctetsViewer(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 1024) return n + ' o';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' Ko';
+  return (n / (1024 * 1024)).toFixed(2) + ' Mo';
 }
+
+function parserCsvLignes(texte) {
+  const lignes = String(texte || '').replace(/\r\n?/g, '\n').split('\n').filter((l) => l.length > 0);
+  if (!lignes.length) return [];
+  const first = lignes[0];
+  const sep = (first.split('\t').length > 2) ? '\t' : ((first.split(';').length > first.split(',').length) ? ';' : ',');
+  return lignes.slice(0, 500).map((line) => {
+    const cells = [];
+    let cur = '';
+    let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (ch === sep && !inQ) {
+        cells.push(cur); cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur);
+    return cells;
+  });
+}
+
 function ouvrirCodeDansSidebar(f) {
   if (!f) return;
   rsideFichierActif = f;
@@ -9228,35 +9037,47 @@ function ouvrirCodeDansSidebar(f) {
   const findClose = document.getElementById('rside-code-find-close');
   const chemin = String(f.chemin || f.nom || 'fichier').replace(/\\/g, '/');
   if (crumb) { crumb.textContent = chemin.split('/').join('  ›  '); crumb.title = chemin; }
-  const contenu = String(f.contenu != null ? f.contenu : '');
+  let contenu = String(f.contenu != null ? f.contenu : '');
   const extBrut = (chemin.split('.').pop() || '').toLowerCase();
+  const cat = String(f.categorie || '').toLowerCase()
+    || (/^(png|jpe?g|gif|webp|bmp|ico|avif)$/.test(extBrut) ? 'image'
+      : extBrut === 'svg' ? 'svg'
+      : extBrut === 'pdf' ? 'pdf'
+      : /^(mp3|wav|ogg|oga|flac|m4a|aac)$/.test(extBrut) ? 'audio'
+      : /^(mp4|webm|mov|mkv)$/.test(extBrut) ? 'video'
+      : /^(csv|tsv)$/.test(extBrut) ? 'csv'
+      : /^(md|markdown|mdx)$/.test(extBrut) ? 'markdown'
+      : /^(html?|xhtml)$/.test(extBrut) ? 'html'
+      : /^(docx|xlsx|odt)$/.test(extBrut) ? extBrut
+      : f.hex_apercu ? 'binary'
+      : 'code');
   const lang = String(f.langage || extBrut || 'text').toLowerCase();
   const estDiff = lang === 'diff' || /^diff\b/i.test(chemin);
-  const estHtml = /^(html?|xhtml|svg)$/i.test(lang);
-  const estMarkdown = /^(md|markdown|mdx)$/i.test(lang);
-  let apercuMd = estMarkdown;
+  const estHtml = cat === 'html';
+  const estMarkdown = cat === 'markdown';
+  const estSvg = cat === 'svg';
+  const estPdf = cat === 'pdf';
+  const estCsv = cat === 'csv';
+  const estMedia = cat === 'image' || cat === 'audio' || cat === 'video';
+  const estBinary = cat === 'binary';
+
+  if (lang === 'json' && contenu && contenu.length < 250000) {
+    try { contenu = JSON.stringify(JSON.parse(contenu), null, 2); } catch (_) {}
+  }
+
+  let modeApercu = estMarkdown || estSvg || estPdf || estCsv;
   let matchRows = [];
   let matchIdx = -1;
 
-  function rendreLignes() {
-    if (!body) return;
-    body.replaceChildren();
-    body.classList.toggle('is-md-preview', apercuMd);
-    if (apercuMd) {
-      const mdWrap = document.createElement('div');
-      mdWrap.className = 'rside-md-preview md';
-      mdWrap.appendChild(formater(contenu));
-      body.appendChild(mdWrap);
-      return;
-    }
-
+  function rendreCodeLignes(texteSource, langForce) {
     const pre = document.createElement('pre');
     pre.className = 'rside-code-pre';
     const codeEl = document.createElement('code');
-    const lignesBrutes = contenu.replace(/\r\n?/g, '\n').split('\n');
-    const colore = (!estDiff && typeof colorerCodeBloc === 'function') ? colorerCodeBloc(lang, contenu) : null;
+    const lignesBrutes = String(texteSource || '').replace(/\r\n?/g, '\n').split('\n');
+    const lg = langForce || lang;
+    const colore = (!estDiff && typeof colorerCodeBloc === 'function') ? colorerCodeBloc(lg, texteSource) : null;
     const lignesHtml = colore ? decouperHtmlHljsParLigne(colore) : null;
-    codeEl.className = colore ? ('hljs language-' + lang) : 'hljs';
+    codeEl.className = colore ? ('hljs language-' + lg) : 'hljs';
     const frag = document.createDocumentFragment();
     for (let idx = 0; idx < lignesBrutes.length; idx++) {
       const raw = lignesBrutes[idx];
@@ -9288,62 +9109,220 @@ function ouvrirCodeDansSidebar(f) {
     body.appendChild(pre);
   }
 
+  function rendreLignes() {
+    if (!body) return;
+    body.replaceChildren();
+    body.classList.toggle('is-md-preview', estMarkdown && modeApercu);
+
+    if (cat === 'image' && f.data_url) {
+      const wrap = document.createElement('div');
+      wrap.className = 'rside-media-wrap';
+      const img = document.createElement('img');
+      img.className = 'rside-media-img';
+      img.src = f.data_url;
+      img.alt = f.nom || chemin;
+      const meta = document.createElement('div');
+      meta.className = 'rside-media-meta';
+      meta.textContent = (f.mime || 'image') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
+      img.onload = () => {
+        meta.textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' px · ' + (f.mime || 'image') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
+      };
+      img.addEventListener('click', () => img.classList.toggle('zoom-100'));
+      wrap.append(img, meta);
+      body.appendChild(wrap);
+      return;
+    }
+
+    if (cat === 'audio' && f.data_url) {
+      const wrap = document.createElement('div');
+      wrap.className = 'rside-media-wrap';
+      const aud = document.createElement('audio');
+      aud.className = 'rside-audio-player';
+      aud.controls = true;
+      aud.src = f.data_url;
+      const meta = document.createElement('div');
+      meta.className = 'rside-media-meta';
+      meta.textContent = (f.nom || chemin) + ' · ' + (f.mime || 'audio') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
+      wrap.append(aud, meta);
+      body.appendChild(wrap);
+      return;
+    }
+
+    if (cat === 'video' && f.data_url) {
+      const wrap = document.createElement('div');
+      wrap.className = 'rside-media-wrap';
+      const vid = document.createElement('video');
+      vid.className = 'rside-video-player';
+      vid.controls = true;
+      vid.src = f.data_url;
+      const meta = document.createElement('div');
+      meta.className = 'rside-media-meta';
+      meta.textContent = (f.nom || chemin) + ' · ' + (f.mime || 'video') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
+      wrap.append(vid, meta);
+      body.appendChild(wrap);
+      return;
+    }
+
+    if (estSvg && modeApercu && f.data_url) {
+      const wrap = document.createElement('div');
+      wrap.className = 'rside-media-wrap';
+      const img = document.createElement('img');
+      img.className = 'rside-media-img';
+      img.src = f.data_url;
+      img.alt = f.nom || chemin;
+      img.addEventListener('click', () => img.classList.toggle('zoom-100'));
+      const meta = document.createElement('div');
+      meta.className = 'rside-media-meta';
+      meta.textContent = 'SVG vectoriel' + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
+      wrap.append(img, meta);
+      body.appendChild(wrap);
+      return;
+    }
+
+    if (estPdf) {
+      if (modeApercu && f.data_url) {
+        const ifr = document.createElement('iframe');
+        ifr.className = 'rside-pdf-frame';
+        ifr.src = f.data_url;
+        ifr.title = f.nom || 'Aperçu PDF';
+        body.appendChild(ifr);
+        return;
+      }
+      const txtPdf = contenu || '(Aucun texte extractible dans ce PDF — basculez en aperçu visuel.)';
+      rendreCodeLignes(txtPdf, 'plaintext');
+      return;
+    }
+
+    if (estCsv && modeApercu) {
+      const rows = parserCsvLignes(contenu);
+      if (rows.length) {
+        const wrap = document.createElement('div');
+        wrap.className = 'rside-csv-wrap';
+        const tbl = document.createElement('table');
+        tbl.className = 'rside-csv-table';
+        const thead = document.createElement('thead');
+        const trH = document.createElement('tr');
+        rows[0].forEach((c) => { const th = document.createElement('th'); th.textContent = c; trH.appendChild(th); });
+        thead.appendChild(trH);
+        tbl.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        rows.slice(1).forEach((r) => {
+          const tr = document.createElement('tr');
+          r.forEach((c) => { const td = document.createElement('td'); td.textContent = c; td.title = c; tr.appendChild(td); });
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        body.appendChild(wrap);
+        return;
+      }
+    }
+
+    if (estMarkdown && modeApercu) {
+      const mdWrap = document.createElement('div');
+      mdWrap.className = 'rside-md-preview md';
+      mdWrap.appendChild(formater(contenu));
+      body.appendChild(mdWrap);
+      return;
+    }
+
+    if (estBinary) {
+      const barB = document.createElement('div');
+      barB.className = 'rside-binary-bar';
+      barB.textContent = 'Fichier binaire · ' + (f.mime || 'application/octet-stream') + (f.octets ? (' · ' + formaterOctetsViewer(f.octets)) : '');
+      const hexPre = document.createElement('pre');
+      hexPre.className = 'rside-hex-view';
+      hexPre.textContent = f.hex_apercu || '(Aperçu hexadécimal indisponible)';
+      body.append(barB, hexPre);
+      return;
+    }
+
+    rendreCodeLignes(contenu, (cat === 'docx' || cat === 'xlsx' || cat === 'odt') ? 'plaintext' : lang);
+  }
+
   function executerRecherche(q) {
     if (!body) return;
-    const rows = Array.from(body.querySelectorAll('.rside-code-row'));
-    rows.forEach((r) => r.classList.remove('is-match', 'is-match-cur'));
+    body.querySelectorAll('.rside-code-row.is-match, .rside-code-row.is-current-match').forEach((r) => {
+      r.classList.remove('is-match', 'is-current-match');
+    });
     matchRows = [];
     matchIdx = -1;
     const needle = String(q || '').trim().toLowerCase();
     if (!needle) { if (findCnt) findCnt.textContent = '0/0'; return; }
-    rows.forEach((r) => {
-      const t = (r.querySelector('.rside-code-txt')?.textContent || '').toLowerCase();
-      if (t.includes(needle)) { r.classList.add('is-match'); matchRows.push(r); }
+    body.querySelectorAll('.rside-code-row').forEach((r) => {
+      const t = (r.querySelector('.rside-code-txt') || r).textContent || '';
+      if (t.toLowerCase().includes(needle)) { r.classList.add('is-match'); matchRows.push(r); }
     });
-    if (matchRows.length) allerOccurrence(0);
-    else if (findCnt) findCnt.textContent = '0/0';
+    if (matchRows.length) {
+      matchIdx = 0;
+      matchRows[0].classList.add('is-current-match');
+      matchRows[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    if (findCnt) findCnt.textContent = matchRows.length ? ((matchIdx + 1) + '/' + matchRows.length) : '0/0';
   }
+
   function allerOccurrence(delta) {
     if (!matchRows.length) return;
-    if (matchIdx >= 0 && matchRows[matchIdx]) matchRows[matchIdx].classList.remove('is-match-cur');
-    matchIdx = (matchIdx < 0 ? 0 : (matchIdx + delta + matchRows.length) % matchRows.length);
-    const cur = matchRows[matchIdx];
-    cur.classList.add('is-match-cur');
-    cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    matchRows[matchIdx].classList.remove('is-current-match');
+    matchIdx = (matchIdx + delta + matchRows.length) % matchRows.length;
+    matchRows[matchIdx].classList.add('is-current-match');
+    matchRows[matchIdx].scrollIntoView({ block: 'center', behavior: 'smooth' });
     if (findCnt) findCnt.textContent = (matchIdx + 1) + '/' + matchRows.length;
   }
 
   if (prevBtn) {
-    prevBtn.hidden = !(estHtml || estMarkdown);
-    prevBtn.setAttribute('aria-pressed', apercuMd ? 'true' : 'false');
-    prevBtn.title = estMarkdown ? (apercuMd ? 'Voir le code source Markdown' : 'Voir le Markdown interprété') : 'Aperçu dans le navigateur';
-    prevBtn.onclick = estMarkdown
-      ? () => {
-          apercuMd = !apercuMd;
-          prevBtn.setAttribute('aria-pressed', apercuMd ? 'true' : 'false');
-          prevBtn.title = apercuMd ? 'Voir le code source Markdown' : 'Voir le Markdown interprété';
-          if (findBar && apercuMd) findBar.hidden = true;
-          rendreLignes();
-        }
-      : (estHtml ? () => ouvrirHtmlDansNavigateur(f.nom || chemin, contenu) : null);
+    const peutBasculer = estMarkdown || estSvg || (estPdf && Boolean(contenu)) || estCsv;
+    prevBtn.hidden = !(estHtml || peutBasculer);
+    const majPrevBtn = () => {
+      if (peutBasculer) {
+        prevBtn.title = modeApercu ? 'Voir le texte / code brut' : 'Voir l’aperçu rendu';
+        prevBtn.setAttribute('aria-label', prevBtn.title);
+        prevBtn.replaceChildren(icoSvg(modeApercu ? 'code' : 'eye'));
+      } else {
+        prevBtn.title = 'Ouvrir dans le navigateur';
+        prevBtn.setAttribute('aria-label', 'Ouvrir dans le navigateur');
+        prevBtn.replaceChildren(icoSvg('globe'));
+      }
+    };
+    majPrevBtn();
+    prevBtn.onclick = () => {
+      if (peutBasculer) {
+        modeApercu = !modeApercu;
+        if (findBar && modeApercu) findBar.hidden = true;
+        majPrevBtn();
+        rendreLignes();
+        return;
+      }
+      ouvrirFichierDansNavigateur(chemin, contenu);
+    };
   }
-  if (copyBtn) copyBtn.onclick = () => copierTexte(contenu, copyBtn);
+  if (copyBtn) {
+    copyBtn.hidden = estMedia && !contenu;
+    copyBtn.onclick = () => copierTexte(contenu || f.hex_apercu || '', copyBtn);
+  }
   if (dlBtn) {
     dlBtn.onclick = () => {
+      if (f.data_url) {
+        const a = document.createElement('a');
+        a.href = f.data_url;
+        a.download = f.nom || nomBaseFichier(chemin);
+        a.click();
+        return;
+      }
       const blob = new Blob([contenu], { type: 'text/plain;charset=utf-8' });
       const u = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = u;
-      a.download = f.nom || chemin.split('/').pop() || 'fichier.txt';
+      a.download = f.nom || nomBaseFichier(chemin);
       a.click();
-      setTimeout(() => URL.revokeObjectURL(u), 2000);
+      setTimeout(() => URL.revokeObjectURL(u), 1500);
     };
   }
   if (findBtn && findBar && findIn) {
+    findBtn.hidden = estMedia || estBinary || (estPdf && modeApercu);
     findBtn.onclick = () => {
-      if (apercuMd) {
-        apercuMd = false;
-        if (prevBtn) prevBtn.setAttribute('aria-pressed', 'false');
+      if (modeApercu && (estMarkdown || estSvg || estCsv)) {
+        modeApercu = false;
         rendreLignes();
       }
       findBar.hidden = !findBar.hidden;
@@ -9559,7 +9538,35 @@ function rendrePanneauFichiers(filtreInit, sousDossierArg) {
     }
   };
 
-  search.addEventListener('input', () => { idxSel = 0; rendreListe(search.value); });
+  let fuzzyTimer = null;
+  let fuzzySeq = 0;
+  search.addEventListener('input', () => {
+    idxSel = 0;
+    const q = search.value.trim();
+    rendreListe(q);
+    clearTimeout(fuzzyTimer);
+    if (q.length >= 2) {
+      const seq = ++fuzzySeq;
+      fuzzyTimer = setTimeout(() => {
+        const cwdP = racine ? ('&cwd=' + encodeURIComponent(racine)) : '';
+        fetch('/api/search-files?q=' + encodeURIComponent(q) + cwdP + '&limit=60')
+          .then((r) => r.ok ? r.json() : null)
+          .then((d) => {
+            if (seq !== fuzzySeq || !d || !Array.isArray(d.entrees)) return;
+            entreesCourantes = d.entrees.map((e) => ({
+              nom: e.chemin_rel || e.nom,
+              chemin: e.chemin,
+              cheminRel: e.chemin_rel || e.nom,
+              type: 'f',
+              dossier: false,
+              taille: e.taille,
+              disque: true,
+            }));
+            rendreListe('');
+          }).catch(() => {});
+      }, 140);
+    }
+  });
   search.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') { ev.stopPropagation(); panneauFichiersEl.hidden = true; return; }
     if (ev.key === 'ArrowDown') { ev.preventDefault(); idxSel += 1; rendreListe(search.value); return; }
@@ -9622,6 +9629,23 @@ async function ouvrirDepuisListeFichiers(f) {
     const racine = dossierActif();
     const cwdParam = racine ? ('&cwd=' + encodeURIComponent(racine)) : '';
     try {
+      const rRaw = await fetch('/api/read-raw?chemin=' + encodeURIComponent(cible) + cwdParam);
+      const dRaw = await rRaw.json().catch(() => ({}));
+      if (rRaw.ok && dRaw && dRaw.ok !== false) {
+        ouvrirCodeDansSidebar({
+          chemin: cible,
+          nom: dRaw.nom || f.nom || cible,
+          categorie: dRaw.categorie,
+          mime: dRaw.mime,
+          octets: dRaw.octets,
+          data_url: dRaw.data_url || null,
+          contenu: dRaw.texte != null ? dRaw.texte : '',
+          hex_apercu: dRaw.hex_apercu || null,
+        });
+        return;
+      }
+    } catch (_) {}
+    try {
       const r = await fetch('/api/read?chemin=' + encodeURIComponent(cible) + cwdParam);
       const d = await r.json().catch(() => ({}));
       if (r.ok && d && d.ok !== false) {
@@ -9638,6 +9662,15 @@ async function ouvrirDepuisListeFichiers(f) {
     return;
   }
   if (f.attache) f.attache.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+if (typeof window !== 'undefined' && !window.__athenaCtrlPBound) {
+  window.__athenaCtrlPBound = true;
+  document.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && String(ev.key || '').toLowerCase() === 'p') {
+      ev.preventDefault();
+      basculerPanneauFichiers(true);
+    }
+  });
 }
 function basculerPanneauFichiers(force) {
   const rside = document.getElementById('sidebar-droite');
@@ -10669,37 +10702,7 @@ function majBadgeEffort() {
     if (sep) sep.hidden = sansEffet;
   }
 
-function fermerHudEffort() { /* panneau commun : la sélection ne le ferme plus */ }
 
-function itemEffortHud(e) {
-  const actif = e.v === effortChoisi;
-  const item = document.createElement('button');
-  item.type = 'button';
-  item.className = 'sh-ms-radio' + (actif ? ' actif' : '');
-  item.setAttribute('role', 'menuitemradio');
-  item.setAttribute('aria-checked', actif ? 'true' : 'false');
-  item.title = e.aide;
-  const lbl = document.createElement('span');
-  lbl.textContent = e.nom;
-  item.appendChild(lbl);
-  if (actif) item.appendChild(icoSvg('check'));
-  item.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    effortChoisi = e.v;
-    try { localStorage.setItem(CLE_EFFORT, e.v); } catch { /* stockage optionnel */ }
-    const idEff = idModeleEffectif();
-    if (idEff && !(modeleChoisi && modeleChoisi.local)) {
-      try { localStorage.setItem(CLE_EFFORT_MODELE + ':' + idEff, e.v); } catch { /* stockage optionnel */ }
-    }
-    majBadgeEffort();
-    rendreHudEffort();
-    const pEff = document.getElementById('hud-efforts');
-    const bEff = document.getElementById('btn-effort-menu');
-    if (pEff) pEff.hidden = true;
-    if (bEff) bEff.setAttribute('aria-expanded', 'false');
-  });
-  return item;
-}
 
 function rendreHudEffort() {
   const panneau = document.getElementById('hud-efforts');
@@ -10855,15 +10858,6 @@ if (saisieEl) {
 
 /* ---------- Contexte (tokens de la discussion) ---------- */
 /* LIMITES_CTX déclarées près de CLE_MODELE (anti-TDZ à l'init). */
-function jetonsDiscussion() {
-  const c = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
-  let n = 0;
-  /* v20261001 : car/3.5 (avant /4) — aligné sur jetonsEstimes() du shim :
-     /4 sous-estimait ~14 % et la jauge ne montrait la saturation qu'après
-     le vrai seuil de compression (95 %). */
-  ((c && c.messages) || []).forEach((m) => { n += Math.ceil(String((m && m.content) || '').length / 3.5) + 4; });
-  return n;
-}
 function limiteDiscussion() {
   if (modeleChoisi && modeleChoisi.local) {
     const n = parseInt(preferences.contexteLocal, 10);
@@ -11142,7 +11136,6 @@ function rendreHudContexte() {
   tacheFond(() => { try { majBadgeContexte(); } catch (_) {} }, 5000);
 })();
 
-function majBadgeJournal() {}
 
 /* ---------- HUD — NAVIGATEUR DU MODÈLE (v1.3, surface interactive) ----------
    Le panneau EST le navigateur : une image de la page que la personne peut

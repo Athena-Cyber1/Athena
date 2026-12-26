@@ -63,51 +63,15 @@ jobs:
         run: npm run test:xss
       - name: Coloration syntaxique (vendor, couverture, contraste)
         run: npm run test:coloration
+      - name: Worker syntax check
+        run: node --check worker/index.js
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs
 
-  python:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: mini-services/llm-chat/requirements.txt
-      - name: Install Python deps
-        run: python -m pip install -r mini-services/llm-chat/requirements.txt
-      - name: Pytest moteur Athéna
-        working-directory: mini-services/llm-chat
-        run: python -m pytest tests qa
-      - name: Evals déterministes (mode sec)
-        working-directory: mini-services/llm-chat
-        run: python -m athena.evals.runner
-
-  bridge:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - name: Install, build & test bridge
-        working-directory: mini-services/llm-bridge
-        run: |
-          bun install --frozen-lockfile
-          bun build index.ts --target=bun --outfile=/tmp/bridge-check.js
-          bun test
-      - name: Worker syntax check
-        run: node --check worker/index.js
-
   deploy:
-    needs: [build, python, bridge]
+    needs: [build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages

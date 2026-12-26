@@ -3496,7 +3496,9 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     '/api/folder-pick': true,
     '/api/kill': true,
     '/api/read': true,
+    '/api/read-raw': true,
     '/api/list': true,
+    '/api/search-files': true,
     '/api/grep': true,
     '/api/write': true,
     '/api/patch': true,
@@ -3702,29 +3704,6 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
         return json({ file_id: 'f' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6), filename: fb.filename || 'fichier', status: 'indexed', chunks: 1 });
       }
       if (method === 'DELETE') return json({ ok: true });
-      return json({ erreur: 'méthode' }, 405);
-    }
-    if (path === '/api/entrainer') {
-      if (method === 'GET') {
-        return json({
-          conversations: 0,
-          base_connaissances: 0,
-          preuves: 0,
-          en_cours: false,
-          progression: {},
-          exemples: [],
-        });
-      }
-      if (method === 'DELETE') return json({ ok: true });
-      if (method === 'POST' || method === 'PATCH') {
-        return json({ erreur: 'Entraînement indisponible sur GitHub Pages (site statique — servez le pipeline complet pour cet écran).' });
-      }
-      return json({ erreur: 'méthode' }, 405);
-    }
-    if (path === '/api/design') {
-      if (method === 'GET') return json({ tokens: null });
-      if (method === 'DELETE') return json({ ok: true });
-      if (method === 'POST') return json({ erreur: 'Import de thème indisponible sur GitHub Pages (site statique).' }, 400);
       return json({ erreur: 'méthode' }, 405);
     }
     return json({ erreur: 'route inconnue' }, 404);

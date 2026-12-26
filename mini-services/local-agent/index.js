@@ -3512,6 +3512,125 @@ const serveur = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && chemin === '/read-raw') {
+      const brutR = String(url.searchParams.get('chemin') || url.searchParams.get('path') || '').trim();
+      if (!brutR || brutR.length > 500 || brutR.includes('\0')) {
+        json(res, 400, { erreur: 'chemin requis' }, origin, req);
+        return;
+      }
+      const cwdR = String(url.searchParams.get('cwd') || '').trim();
+      const baseR = (cwdR && fs.existsSync(cwdR) && estDossier(cwdR)) ? cwdR : process.cwd();
+      const absR = path.resolve(baseR, brutR);
+      const reelR = cheminReel(absR) || cheminReelApprox(absR);
+      if (DENY_WRITE.some((re) => re.test(absR) || re.test(reelR)) || lectureBloquee(absR) || lectureBloquee(reelR)) {
+        json(res, 403, { erreur: 'lecture bloquee : zone sensible' }, origin, req);
+        return;
+      }
+      if (!fs.existsSync(absR) || !fs.statSync(absR).isFile()) {
+        json(res, 404, { erreur: 'fichier introuvable : ' + absR }, origin, req);
+        return;
+      }
+      const statR = fs.statSync(absR);
+      if (statR.size > 16 * 1024 * 1024) {
+        json(res, 413, { erreur: 'fichier trop volumineux (> 16 Mo)' }, origin, req);
+        return;
+      }
+      const bufR = fs.readFileSync(absR);
+      const nomR = path.basename(absR);
+      const extR = path.extname(nomR).replace(/^\./, '').toLowerCase();
+      const MIME_MAP = {
+        png: ['image/png', 'image'], jpg: ['image/jpeg', 'image'], jpeg: ['image/jpeg', 'image'],
+        gif: ['image/gif', 'image'], webp: ['image/webp', 'image'], bmp: ['image/bmp', 'image'],
+        ico: ['image/x-icon', 'image'], avif: ['image/avif', 'image'], svg: ['image/svg+xml', 'svg'],
+        pdf: ['application/pdf', 'pdf'],
+        mp3: ['audio/mpeg', 'audio'], wav: ['audio/wav', 'audio'], ogg: ['audio/ogg', 'audio'],
+        flac: ['audio/flac', 'audio'], m4a: ['audio/mp4', 'audio'], aac: ['audio/aac', 'audio'],
+        mp4: ['video/mp4', 'video'], webm: ['video/webm', 'video'], mov: ['video/quicktime', 'video'],
+        mkv: ['video/x-matroska', 'video'],
+        csv: ['text/csv', 'csv'], tsv: ['text/tab-separated-values', 'csv'],
+        md: ['text/markdown', 'markdown'], mdx: ['text/markdown', 'markdown'],
+        html: ['text/html', 'html'], htm: ['text/html', 'html'],
+        json: ['application/json', 'json'],
+        exe: ['application/octet-stream', 'binary'], dll: ['application/octet-stream', 'binary'],
+        wasm: ['application/wasm', 'binary'], zip: ['application/zip', 'binary'],
+        bin: ['application/octet-stream', 'binary'], sqlite: ['application/octet-stream', 'binary'],
+      };
+      let [mimeR, catR] = MIME_MAP[extR] || ['text/plain', 'code'];
+      if (catR === 'code') {
+        const sample = bufR.subarray(0, Math.min(bufR.length, 4096));
+        let bad = 0;
+        for (let bi = 0; bi < sample.length; bi++) {
+          const v = sample[bi];
+          if (v === 0 || (v < 32 && v !== 9 && v !== 10 && v !== 13)) bad++;
+        }
+        if (sample.length && (bad / sample.length) > 0.05) catR = 'binary';
+      }
+      const hexDump = (b) => {
+        const lim = Math.min(b.length, 4096);
+        const rows = [];
+        for (let off = 0; off < lim; off += 16) {
+          const sl = b.subarray(off, Math.min(off + 16, lim));
+          let hx = '';
+          let asc = '';
+          for (let k = 0; k < 16; k++) {
+            hx += k < sl.length ? sl[k].toString(16).padStart(2, '0') + ' ' : '   ';
+            if (k === 7) hx += ' ';
+            if (k < sl.length) asc += (sl[k] >= 32 && sl[k] <= 126) ? String.fromCharCode(sl[k]) : '.';
+          }
+          rows.push(off.toString(16).padStart(8, '0') + '  ' + hx + ' |' + asc + '|');
+        }
+        return rows.join('\n') + (b.length > lim ? ('\n\n… (' + b.length + ' octets au total)') : '');
+      };
+      const outR = { ok: true, chemin: absR, nom: nomR, ext: extR, mime: mimeR, categorie: catR, octets: statR.size };
+      if (catR === 'image' || catR === 'audio' || catR === 'video' || catR === 'pdf') {
+        outR.data_url = 'data:' + mimeR + ';base64,' + bufR.toString('base64');
+      } else if (catR === 'svg') {
+        outR.data_url = 'data:image/svg+xml;base64,' + bufR.toString('base64');
+        outR.texte = bufR.toString('utf8');
+      } else if (catR === 'binary') {
+        outR.hex_apercu = hexDump(bufR);
+      } else {
+        outR.texte = bufR.toString('utf8');
+      }
+      json(res, 200, outR, origin, req);
+      return;
+    }
+
+    if (req.method === 'GET' && chemin === '/search-files') {
+      const qS = String(url.searchParams.get('q') || url.searchParams.get('query') || '').trim().toLowerCase();
+      const cwdS = String(url.searchParams.get('cwd') || '').trim();
+      const baseS = (cwdS && fs.existsSync(cwdS) && estDossier(cwdS)) ? cwdS : process.cwd();
+      const limS = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '60', 10) || 60));
+      const skipS = new Set(['node_modules', '.git', 'target', '.next', 'dist', 'build', '__pycache__', '.venv']);
+      const hitsS = [];
+      const t0S = Date.now();
+      const walk = (dir, relBase, depth) => {
+        if (depth > 7 || Date.now() - t0S > 1200 || hitsS.length >= 600) return;
+        let items;
+        try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+        for (const it of items) {
+          if (skipS.has(it.name)) continue;
+          const rel = relBase ? (relBase + '/' + it.name) : it.name;
+          const full = path.join(dir, it.name);
+          if (it.isDirectory()) {
+            walk(full, rel, depth + 1);
+          } else if (it.isFile()) {
+            const low = rel.toLowerCase();
+            if (!qS || low.includes(qS)) {
+              let sz = 0;
+              try { sz = fs.statSync(full).size; } catch (_) {}
+              const score = !qS ? 1 : (it.name.toLowerCase().startsWith(qS) ? 800 : (it.name.toLowerCase().includes(qS) ? 600 : 300)) - rel.length;
+              hitsS.push({ nom: it.name, chemin: full, chemin_rel: rel, taille: sz, score });
+            }
+          }
+        }
+      };
+      walk(baseS, '', 0);
+      hitsS.sort((a, b) => b.score - a.score || a.chemin_rel.localeCompare(b.chemin_rel));
+      json(res, 200, { ok: true, entrees: hitsS.slice(0, limS) }, origin, req);
+      return;
+    }
+
     if (req.method === 'GET' && (chemin === '/read' || chemin === '/list')) {
       const brutL = String(url.searchParams.get('chemin') || url.searchParams.get('path') || '').trim();
       if (!brutL || brutL.length > 500 || brutL.includes('\0')) {

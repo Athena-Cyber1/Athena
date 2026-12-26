@@ -388,3 +388,151 @@ pub async fn browser_close(app: AppHandle) -> Result<bool, String> {
     }
     Ok(false)
 }
+
+#[cfg(windows)]
+fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc: u32 = 0xFFFF_FFFF;
+        for &b in data {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn write_chunk(out: &mut Vec<u8>, tag: &[u8; 4], payload: &[u8]) {
+        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(tag);
+        out.extend_from_slice(payload);
+        let c = crc32(&out[start..]);
+        out.extend_from_slice(&c.to_be_bytes());
+    }
+
+    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+    write_chunk(&mut out, b"IHDR", &ihdr);
+
+    let stride = (width as usize) * 4;
+    let mut raw = Vec::with_capacity((stride + 1) * (height as usize));
+    for y in 0..(height as usize) {
+        raw.push(0); // filter: None
+        raw.extend_from_slice(&rgba[y * stride..(y + 1) * stride]);
+    }
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+    let _ = enc.write_all(&raw);
+    let compressed = enc.finish().unwrap_or_default();
+    write_chunk(&mut out, b"IDAT", &compressed);
+    write_chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+/// Capture visuelle PNG directe du navigateur intégré WebView2 (pour les modèles Vision).
+#[tauri::command]
+pub async fn browser_capture(app: AppHandle) -> Result<serde_json::Value, String> {
+    let wv = app
+        .get_webview(BROWSER_LABEL)
+        .ok_or_else(|| "Aucun navigateur intégré ouvert".to_string())?;
+
+    #[cfg(windows)]
+    {
+        use base64::Engine;
+        use windows_sys::Win32::Foundation::{HWND, RECT};
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
+            ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn PrintWindow(hwnd: HWND, hdc_blt: *mut std::ffi::c_void, n_flags: u32) -> i32;
+        }
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<(u32, u32, Vec<u8>), String>>();
+        let tx = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
+
+        wv.with_webview(move |platform_wv| unsafe {
+            let res = (|| -> Result<(u32, u32, Vec<u8>), String> {
+                let mut raw_hwnd = std::mem::zeroed();
+                platform_wv
+                    .controller()
+                    .ParentWindow(&mut raw_hwnd)
+                    .map_err(|e| format!("ParentWindow : {e}"))?;
+                let hwnd = raw_hwnd.0 as HWND;
+                let mut rc: RECT = std::mem::zeroed();
+                if GetClientRect(hwnd, &mut rc) == 0 {
+                    return Err("GetClientRect échoué".into());
+                }
+                let w = (rc.right - rc.left).max(1) as u32;
+                let h = (rc.bottom - rc.top).max(1) as u32;
+                let hdc_screen = GetDC(hwnd);
+                let hdc_mem = CreateCompatibleDC(hdc_screen);
+                let hbm = CreateCompatibleBitmap(hdc_screen, w as i32, h as i32);
+                let old = SelectObject(hdc_mem, hbm as _);
+                PrintWindow(hwnd, hdc_mem as _, 2);
+                let mut bmi: BITMAPINFO = std::mem::zeroed();
+                bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                bmi.bmiHeader.biWidth = w as i32;
+                bmi.bmiHeader.biHeight = -(h as i32); // top-down
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = BI_RGB;
+                let mut bgra = vec![0u8; (w * h * 4) as usize];
+                GetDIBits(
+                    hdc_mem,
+                    hbm,
+                    0,
+                    h,
+                    bgra.as_mut_ptr() as *mut _,
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                );
+                SelectObject(hdc_mem, old);
+                DeleteObject(hbm as _);
+                DeleteDC(hdc_mem);
+                ReleaseDC(hwnd, hdc_screen);
+                // Convert BGRA -> RGBA
+                for px in bgra.chunks_exact_mut(4) {
+                    px.swap(0, 2);
+                    px[3] = 255;
+                }
+                Ok((w, h, bgra))
+            })();
+            if let Ok(mut guard) = tx.lock() {
+                if let Some(s) = guard.take() {
+                    let _ = s.send(res);
+                }
+            }
+        })
+        .map_err(|e| format!("Capture impossible : {e}"))?;
+
+        let (w, h, rgba) = tokio::time::timeout(std::time::Duration::from_secs(5), rx)
+            .await
+            .map_err(|_| "Délai dépassé capture WebView2".to_string())?
+            .map_err(|_| "Canal capture fermé".to_string())??;
+        let png = encode_png_rgba(w, h, &rgba);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+        return Ok(serde_json::json!({
+            "ok": true,
+            "largeur": w,
+            "hauteur": h,
+            "octets": png.len(),
+            "image_data_url": format!("data:image/png;base64,{b64}")
+        }));
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = wv;
+        Err("Capture WebView2 disponible uniquement sous Windows".into())
+    }
+}

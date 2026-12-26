@@ -1,6 +1,8 @@
 pub mod browser;
+pub mod docs_extract;
 pub mod fs_tools;
 pub mod git;
+pub mod mcp;
 pub mod memory;
 pub mod orchestrator;
 pub mod pty;
@@ -42,7 +44,12 @@ pub fn run() {
             fs_tools::athena_write,
             fs_tools::athena_patch,
             fs_tools::athena_grep,
+            fs_tools::athena_search_files,
             fs_tools::athena_pick_folder,
+            docs_extract::athena_read_binary,
+            mcp::mcp_list_servers,
+            mcp::mcp_list_tools,
+            mcp::mcp_call_tool,
             shell::athena_exec,
             shell::athena_run_file,
             shell::athena_kill,
@@ -60,9 +67,12 @@ pub fn run() {
             browser::browser_nav,
             browser::browser_eval,
             browser::browser_eval_json,
+            browser::browser_capture,
             browser::browser_close,
             storage::storage_save_conversations,
             storage::storage_load_conversations,
+            storage::storage_save_attachment,
+            storage::storage_load_attachment,
             orchestrator::bg_spawn,
             orchestrator::bg_list,
             orchestrator::bg_cancel,

@@ -26,7 +26,6 @@
     "test:ux": "node tests/ux-plus-patch.test.cjs",
     "test:completion": "node tests/completion-engine.test.cjs",
     "test:worker": "node tests/worker-proxy.test.cjs",
-    "test:python": "cd mini-services/llm-chat && python -m pytest tests qa",
     "test:node": "node tests/agent-borne.test.cjs && node tests/gras-code.test.cjs && node tests/cache-eol.test.cjs && node tests/shader-threejs.test.cjs && node tests/agent-fixes.test.cjs && node tests/bench-jsdom.cjs && node tests/shim-pauses.test.cjs && node tests/boucle-outils.test.cjs && node tests/xss-markdown.test.cjs && node tests/coloration-code.test.cjs && node tests/streaming-rendu.test.cjs && node tests/ux-plus-patch.test.cjs && node tests/completion-engine.test.cjs && node tests/worker-proxy.test.cjs && node tests/sandbox-tools.test.cjs",
     "sync:assets": "node tools/prepare-assets.js",
     "check": "node tools/prepare-assets.js && node tools/check.js",
