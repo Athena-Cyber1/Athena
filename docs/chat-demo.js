@@ -12223,7 +12223,7 @@ async function hnavOuvrirAdresse(brut) {
       return hnavAfficherWebCourant();
     }
   } catch (_) {}
-  /* Mode Desktop Rust (Tauri v2) : vraie fenêtre WebView2 native (60-144 FPS, zéro occlusion HWND) */
+  /* Mode Desktop Rust (Tauri v2) : WebView2 enfant intégré dans #navigateur-corps (même fenêtre, zéro popup) */
   if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) {
     hnavWebActif = false;
     hnavWebHtml = null;
@@ -12232,39 +12232,25 @@ async function hnavOuvrirAdresse(brut) {
     const champUrl = document.getElementById('navigateur-url');
     if (champUrl) champUrl.value = avecScheme;
     const panneau = document.getElementById('navigateur-corps');
-    const afficherCarteNatif = (titreTxt, descTxt) => {
+    if (panneau) panneau.replaceChildren();
+    return window.AthenaTauri.openNativeBrowser(avecScheme).then((res) => {
+      const uFin = (res && res.url) ? res.url : avecScheme;
+      hnavUrl = uFin;
+      if (champUrl) champUrl.value = uFin;
+      hnavMajOutilsWeb();
+    }).catch((err) => {
       if (!panneau) return;
       panneau.replaceChildren();
       const box = document.createElement('div');
       box.className = 'hnav-accueil';
       const h3 = document.createElement('h3');
       h3.className = 'hnav-accueil-titre';
-      h3.textContent = titreTxt;
+      h3.textContent = 'Erreur navigateur intégré';
       const p = document.createElement('p');
       p.className = 'hnav-accueil-desc';
-      p.textContent = descTxt;
-      const bar = document.createElement('div');
-      bar.className = 'cles-actions';
-      const bFoc = document.createElement('button');
-      bFoc.type = 'button'; bFoc.className = 'ui-button'; bFoc.dataset.variant = 'primary'; bFoc.dataset.size = 'sm';
-      bFoc.textContent = 'Afficher la fenêtre';
-      bFoc.addEventListener('click', () => window.AthenaTauri.focusNativeBrowser().catch(() => {}));
-      const bCls = document.createElement('button');
-      bCls.type = 'button'; bCls.className = 'ui-button'; bCls.dataset.variant = 'secondary'; bCls.dataset.size = 'sm';
-      bCls.textContent = 'Fermer';
-      bCls.addEventListener('click', () => { window.AthenaTauri.closeNativeBrowser().catch(() => {}); hnavRendreAccueilWeb(panneau); });
-      bar.append(bFoc, bCls);
-      box.append(h3, p, bar);
+      p.textContent = String((err && err.message) || err);
+      box.append(h3, p);
       panneau.appendChild(box);
-    };
-    return window.AthenaTauri.openNativeBrowser(avecScheme).then((res) => {
-      const uFin = (res && res.url) ? res.url : avecScheme;
-      hnavUrl = uFin;
-      if (champUrl) champUrl.value = uFin;
-      afficherCarteNatif('Navigateur WebView2 ouvert', uFin);
-      hnavMajOutilsWeb();
-    }).catch((err) => {
-      afficherCarteNatif('Erreur navigateur natif', String((err && err.message) || err));
     });
   }
   /* Si l’état Playwright est encore inconnu, re-sonder l’agent avant de basculer en mode lecteur */
