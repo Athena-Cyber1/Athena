@@ -3695,29 +3695,7 @@ function creerBlocFichier(params, contenu) {
 
   const actions = document.createElement('div');
   actions.className = 'file-actions';
-  /* Bouton ▶ Exécuter / Tester ce fichier directement (sandbox ou agent local) */
-  if (/\.(py|js|mjs|cjs|ts|html?|svg|ps1|sh|json)$/i.test(chemin)) {
-    const btnRun = document.createElement('button');
-    btnRun.type = 'button';
-    btnRun.className = 'file-btn-ico file-btn-run';
-    btnRun.title = 'Exécuter / tester ' + nomBaseFichier(chemin);
-    btnRun.setAttribute('aria-label', 'Exécuter ' + nomBaseFichier(chemin));
-    btnRun.appendChild(icoSvg('play'));
-    btnRun.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      if (window.AthenaSandbox && window.AthenaSandbox.vfs) {
-        window.AthenaSandbox.vfs.write(chemin, carte._contenuComplet != null ? carte._contenuComplet : texte);
-      }
-      const d = await lancerExecutionFichier('chemin="' + chemin + '"', btnRun, null, { carte });
-      if (d) {
-        statut.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
-        statut.className = 'file-statut ' + (d.ok ? 'ok' : 'err');
-        statut.title = (d.stdout || d.stderr || '').slice(0, 500);
-        notifier(nomBaseFichier(chemin) + ' : ' + ((d.ok ? d.stdout : d.stderr) || (d.ok ? 'OK' : 'Erreur')).slice(0, 140));
-      }
-    });
-    actions.appendChild(btnRun);
-  }
+  /* Bouton manuel Exécuter retiré : les modèles exécutent eux-mêmes les scripts. */
   const btnDl = document.createElement('button');
   btnDl.type = 'button';
   btnDl.className = 'file-btn-ico file-telecharger';
@@ -4554,9 +4532,8 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
       if (verb) verb.textContent = ok ? 'Exécuté' : 'Échec';
       if (ico) ico.replaceChildren(icoSvg('terminal'));
       if (badge) {
-        const ms = dureeMs != null ? ' · ' + (dureeMs < 1000 ? dureeMs + ' ms' : (dureeMs / 1000).toFixed(1) + ' s') : '';
-        badge.replaceChildren(icoSvg(ok ? 'check' : 'x'), document.createTextNode(' ' + (codeRet != null ? 'code ' + codeRet : (ok ? '0' : 'err')) + ms));
-        badge.className = 'outil-statut sh-term__badge ' + (ok ? 'ok' : 'err');
+        badge.replaceChildren();
+        badge.hidden = true;
       }
     }
   };
@@ -5148,16 +5125,8 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
       zone.className = 'exec-sortie' + (d.ok ? '' : ' err');
     }
     if (statutEl) {
-      const ms = d.duree_ms != null ? (d.duree_ms < 1000 ? d.duree_ms + ' ms' : (d.duree_ms / 1000).toFixed(1) + ' s') : '';
-      if (estShTerm) {
-        const codeTxt = d.code != null ? 'code ' + d.code : (d.ok ? 'code 0' : 'err');
-        statutEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'), document.createTextNode(' ' + codeTxt + (ms ? ' · ' + ms : '')));
-        statutEl.className = 'outil-statut sh-term__badge ' + (d.ok ? 'ok' : 'err');
-      } else {
-        statutEl.replaceChildren(icoSvg(d.ok ? 'check' : 'x'));
-        if (ms) statutEl.appendChild(document.createTextNode(' ' + ms));
-        statutEl.className = 'outil-statut ' + (d.ok ? 'ok' : 'err');
-      }
+      statutEl.replaceChildren();
+      statutEl.hidden = true;
     }
     try { if (codeEl) ajouterTraceActivite(codeEl, d); } catch (_) {}
     try { memoriserTraceActivite(commande, d, convoId); } catch (_) {}
@@ -9016,6 +8985,31 @@ function decouperHtmlHljsParLigne(html) {
 }
 function ouvrirCodeDansSidebar(f) {
   if (!f) return;
+  const chNorm = String(f.chemin || f.nom || '');
+  if (!f.data_url && !f._rawLoaded && /\.(pdf|png|jpe?g|gif|webp|bmp|ico|avif|svg|mp3|wav|ogg|flac|m4a|aac|mp4|webm|mov|mkv|docx|xlsx|odt|exe|dll|wasm|zip|bin|sqlite)$/i.test(chNorm)) {
+    const racine = dossierActif();
+    const cwdP = racine ? ('&cwd=' + encodeURIComponent(racine)) : '';
+    fetch('/api/read-raw?chemin=' + encodeURIComponent(chNorm) + cwdP)
+      .then((r) => r.ok ? r.json() : null)
+      .then((d) => {
+        if (d && d.ok !== false) {
+          ouvrirCodeDansSidebar(Object.assign({}, f, {
+            _rawLoaded: true,
+            nom: d.nom || f.nom,
+            categorie: d.categorie,
+            mime: d.mime,
+            octets: d.octets,
+            data_url: d.data_url || null,
+            contenu: d.texte != null ? d.texte : (f.contenu || ''),
+            hex_apercu: d.hex_apercu || null,
+          }));
+        } else {
+          ouvrirCodeDansSidebar(Object.assign({}, f, { _rawLoaded: true }));
+        }
+      })
+      .catch(() => ouvrirCodeDansSidebar(Object.assign({}, f, { _rawLoaded: true })));
+    return;
+  }
   rsideFichierActif = f;
   const tabId = 'code:' + String(f.chemin || f.nom || 'fichier');
   rsideAssurerOnglet({ id: tabId, type: 'code', label: f.nom || nomBaseFichier(f.chemin || 'fichier'), icon: 'fileCode', file: f });
