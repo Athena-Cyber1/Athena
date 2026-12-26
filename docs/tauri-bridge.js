@@ -1,0 +1,238 @@
+/* ============================================================================
+ * Athéna — Pont natif Rust / Tauri v2 (docs/tauri-bridge.js)
+ * Détecte automatiquement le runtime desktop Tauri v2 et route les appels
+ * /api/* locaux vers les commandes Rust IPC (zéro latence, zéro serveur Node).
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  function getTauriCore() {
+    if (typeof window === 'undefined') return null;
+    if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+      return window.__TAURI__.core;
+    }
+    if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
+      return { invoke: window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__) };
+    }
+    return null;
+  }
+
+  function getTauriEvent() {
+    if (typeof window === 'undefined') return null;
+    if (window.__TAURI__ && window.__TAURI__.event && typeof window.__TAURI__.event.listen === 'function') {
+      return window.__TAURI__.event;
+    }
+    return null;
+  }
+
+  var core = getTauriCore();
+  var enabled = !!core;
+
+  function jsonResp(data, status) {
+    return new Response(JSON.stringify(data), {
+      status: status || 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+
+  function parseBody(body) {
+    if (!body) return {};
+    if (typeof body === 'object') return body;
+    try { return JSON.parse(String(body)); } catch (_) { return {}; }
+  }
+
+  function parseQuery(url) {
+    var q = {};
+    var idx = url.indexOf('?');
+    if (idx < 0) return q;
+    var sp = new URLSearchParams(url.slice(idx + 1));
+    sp.forEach(function (v, k) { q[k] = v; });
+    return q;
+  }
+
+  async function invoke(cmd, args) {
+    var c = getTauriCore();
+    if (!c) throw new Error('Tauri runtime non disponible');
+    return c.invoke(cmd, args || {});
+  }
+
+  async function listen(eventName, handler) {
+    var ev = getTauriEvent();
+    if (!ev) return function () {};
+    return ev.listen(eventName, function (e) {
+      try { handler(e && e.payload); } catch (_) {}
+    });
+  }
+
+  var HANDLED = {
+    '/api/health': true,
+    '/api/exec': true,
+    '/api/run': true,
+    '/api/kill': true,
+    '/api/read': true,
+    '/api/list': true,
+    '/api/write': true,
+    '/api/patch': true,
+    '/api/grep': true,
+    '/api/folder-pick': true,
+    '/api/git': true,
+    '/api/memory': true,
+  };
+
+  function canHandle(path) {
+    return enabled && !!HANDLED[path];
+  }
+
+  async function handle(url, method, rawBody) {
+    var path = String(url || '').split('?')[0];
+    var m = String(method || 'GET').toUpperCase();
+    var q = parseQuery(url);
+    var b = parseBody(rawBody);
+    try {
+      if (path === '/api/health') {
+        var h = await invoke('athena_health');
+        return jsonResp(Object.assign({
+          degraded: false,
+          latence_ms: 0,
+          services: {
+            chat: { ok: true, mode: 'tauri-rust' },
+            agent: { ok: true, mode: 'tauri-rust' },
+          },
+        }, h));
+      }
+      if (path === '/api/exec' && m === 'POST') {
+        var rExec = await invoke('athena_exec', {
+          commande: String(b.commande || b.cmd || ''),
+          cwd: b.cwd || null,
+          timeoutMs: b.timeout_ms || null,
+        });
+        return jsonResp(rExec);
+      }
+      if (path === '/api/run' && m === 'POST') {
+        var rRun = await invoke('athena_run_file', {
+          chemin: String(b.chemin || b.path || b.file || ''),
+          test: b.test === true,
+          cwd: b.cwd || null,
+          timeoutMs: b.timeout_ms || null,
+        });
+        return jsonResp(rRun);
+      }
+      if (path === '/api/kill' && m === 'POST') {
+        return jsonResp(await invoke('athena_kill'));
+      }
+      if (path === '/api/read' && m === 'GET') {
+        return jsonResp(await invoke('athena_read', {
+          chemin: q.chemin || '',
+          debut: q.debut ? parseInt(q.debut, 10) : null,
+          fin: q.fin ? parseInt(q.fin, 10) : null,
+          cwd: q.cwd || null,
+        }));
+      }
+      if (path === '/api/list' && m === 'GET') {
+        return jsonResp(await invoke('athena_list', {
+          chemin: q.chemin || '.',
+          cwd: q.cwd || null,
+        }));
+      }
+      if (path === '/api/write' && m === 'POST') {
+        return jsonResp(await invoke('athena_write', {
+          chemin: String(b.chemin || b.path || ''),
+          contenu: String(b.contenu != null ? b.contenu : (b.content || '')),
+          dossier: b.dossier || b.cwd || null,
+        }));
+      }
+      if (path === '/api/patch' && m === 'POST') {
+        return jsonResp(await invoke('athena_patch', {
+          chemin: String(b.chemin || b.path || ''),
+          blocs: Array.isArray(b.blocs) ? b.blocs : null,
+          ancien: b.ancien || b.old || null,
+          nouveau: b.nouveau || b.new || null,
+          dossier: b.dossier || b.cwd || null,
+        }));
+      }
+      if (path === '/api/grep' && m === 'POST') {
+        return jsonResp(await invoke('athena_grep', {
+          motif: String(b.motif || b.pattern || ''),
+          chemin: b.chemin || '.',
+          cwd: b.cwd || null,
+          maxOccurrences: b.max_occurrences ? parseInt(b.max_occurrences, 10) : null,
+        }));
+      }
+      if (path === '/api/folder-pick' && m === 'POST') {
+        return jsonResp(await invoke('athena_pick_folder', {
+          action: b.action || null,
+          dossier: b.dossier || null,
+        }));
+      }
+      if (path === '/api/git' && m === 'GET') {
+        if (q.diff === '1' || q.diff === 'true') {
+          var st = await invoke('git_status', { cwd: q.cwd || null });
+          var df = await invoke('git_diff', { cwd: q.cwd || null, fichier: q.fichier || null });
+          return jsonResp(Object.assign({}, st, df));
+        }
+        return jsonResp(await invoke('git_status', { cwd: q.cwd || null }));
+      }
+      if (path === '/api/memory') {
+        if (m === 'GET') {
+          return jsonResp(await invoke('memory_read', { cwd: q.cwd || null }));
+        }
+        if (m === 'POST') {
+          return jsonResp(await invoke('memory_write', {
+            cwd: b.cwd || null,
+            contenu: String(b.contenu != null ? b.contenu : ''),
+          }));
+        }
+      }
+      return jsonResp({ ok: false, erreur: 'Route Tauri non gérée' }, 404);
+    } catch (err) {
+      return jsonResp({ ok: false, erreur: String(err && err.message ? err.message : err) }, 500);
+    }
+  }
+
+  window.AthenaTauri = {
+    enabled: enabled,
+    invoke: invoke,
+    listen: listen,
+    canHandle: canHandle,
+    handle: handle,
+    openNativeBrowser: function (url, titre) {
+      return invoke('browser_open', { url: String(url || ''), titre: titre || null });
+    },
+    closeNativeBrowser: function () {
+      return invoke('browser_close');
+    },
+    pty: {
+      spawn: function (cwd, cols, rows) {
+        return invoke('pty_spawn', { cwd: cwd || null, cols: cols || 100, rows: rows || 28 });
+      },
+      write: function (id, data) {
+        return invoke('pty_write', { id: id, data: String(data || '') });
+      },
+      resize: function (id, cols, rows) {
+        return invoke('pty_resize', { id: id, cols: cols, rows: rows });
+      },
+      kill: function (id) {
+        return invoke('pty_kill', { id: id });
+      },
+      onData: function (cb) { return listen('athena:pty-data', cb); },
+      onExit: function (cb) { return listen('athena:pty-exit', cb); },
+    },
+    bg: {
+      spawn: function (label, commande, cwd, timeoutMs) {
+        return invoke('bg_spawn', {
+          label: label || null,
+          commande: String(commande || ''),
+          cwd: cwd || null,
+          timeoutMs: timeoutMs || null,
+        });
+      },
+      list: function () { return invoke('bg_list'); },
+      cancel: function (id) { return invoke('bg_cancel', { id: id }); },
+      onUpdate: function (cb) { return listen('athena:task-update', cb); },
+    },
+  };
+
+  if (enabled && typeof document !== 'undefined') {
+    document.documentElement.dataset.runtime = 'tauri-rust';
+  }
+})();

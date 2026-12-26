@@ -2901,6 +2901,9 @@ function saturation(err) {
       consignes += '\n\nDOSSIER DE TRAVAIL DE CETTE CONVERSATION : ' + body.dossier.trim()
         + '\nToutes tes commandes, lectures et écritures relatives s\'exécutent dans ce dossier.';
     }
+    if (typeof window !== 'undefined' && typeof window.__athenaProjectMemory === 'string' && window.__athenaProjectMemory.trim()) {
+      consignes += '\n\nMÉMOIRE PROJET PERSISTANTE (ATHENA.md) :\n' + window.__athenaProjectMemory.trim().slice(0, 12000);
+    }
     /* v20261007 (coût) : NAVIGATEUR seulement si le navigateur est en jeu. */
     if (outilsDemandes && besoinNavigateur(messages)) {
       consignes = avecPlan(ATHENA_SYSTEM_BASE
@@ -3465,6 +3468,8 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     '/api/batch': true,
     '/api/browser': true,
     '/api/health': true,
+    '/api/git': true,
+    '/api/memory': true,
   };
 
   async function handleApi(url, input, init) {
@@ -3474,6 +3479,11 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     var body = (init && init.body != null) ? init.body : null;
     if (body == null && input && typeof input !== 'string' && typeof input.clone === 'function') {
       try { body = await input.clone().text(); } catch (e) { body = null; }
+    }
+
+    /* Mode Desktop Rust (Tauri v2) : exécution directe via IPC Rust natif. */
+    if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.canHandle && window.AthenaTauri.canHandle(path)) {
+      return window.AthenaTauri.handle(url, method, body);
     }
 
     /* Sur localhost (stack Next.js actif), toutes les routes de l'agent local
@@ -3569,6 +3579,31 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     }
     if (path === '/api/patch') {
       if (method === 'POST') return gererPatch(body, signal);
+      return json({ erreur: 'méthode' }, 405);
+    }
+    if (path === '/api/git') {
+      if (method === 'GET') {
+        var qGit = url.indexOf('?') >= 0 ? url.slice(url.indexOf('?')) : '';
+        try {
+          var rGit = await realFetch(LOCAL_AGENT + '/git' + qGit, initAgent({ method: 'GET' }));
+          return json(await rGit.json(), rGit.status);
+        } catch (eG) {
+          return json({ ok: false, is_repo: false, branch: '', modified_count: 0, files: [] });
+        }
+      }
+      return json({ erreur: 'méthode' }, 405);
+    }
+    if (path === '/api/memory') {
+      if (method === 'GET' || method === 'POST') {
+        var qMem = url.indexOf('?') >= 0 ? url.slice(url.indexOf('?')) : '';
+        try {
+          var optsMem = method === 'POST' ? { method: 'POST', body: body } : { method: 'GET' };
+          var rMem = await realFetch(LOCAL_AGENT + '/memory' + qMem, initAgent(optsMem));
+          return json(await rMem.json(), rMem.status);
+        } catch (eM) {
+          return json({ ok: false, existe: false, contenu: '' });
+        }
+      }
       return json({ erreur: 'méthode' }, 405);
     }
     if (path === '/api/batch') {

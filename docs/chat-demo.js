@@ -873,6 +873,7 @@ function appliquerDossierConversation(choisi) {
   c.maj = Date.now();
   sauverConversations();
   majBoutonDossierConvo();
+  try { window.dispatchEvent(new CustomEvent('athena:folder-changed', { detail: c.dossier })); } catch (_) {}
   if (typeof rafraichirArbreFichiersSiOuvert === 'function') rafraichirArbreFichiersSiOuvert();
   notifier(c.dossier ? ('Dossier actif : ' + c.dossier) : 'Dossier réinitialisé');
 }
@@ -8959,6 +8960,7 @@ function rsideRendreBarreOnglets() {
 }
 
 function rsideRendreMainMenu(filtre) {
+  if (typeof window !== 'undefined' && window.AthenaOrchestrator) return;
   const q = String(filtre || '').trim().toLowerCase();
   const agList = document.getElementById('rside-agents-list');
   const agCnt = document.getElementById('rside-agents-count');
@@ -9082,6 +9084,7 @@ function rsideRendreTerminal() {
   out.scrollTop = out.scrollHeight;
 }
 
+if (typeof window !== 'undefined') { window.athenaDossierActif = dossierActif; window.athenaOuvrirCode = ouvrirCodeDansSidebar; }
 function ouvrirCodeDansSidebar(f) {
   if (!f) return;
   rsideFichierActif = f;
@@ -12014,6 +12017,12 @@ function hnavOuvrirAdresse(brut) {
     : ressembleUrl
       ? 'https://' + url
       : 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(url);
+  /* Mode Desktop Rust (Tauri v2) : ouvre le vrai navigateur WebView2 natif (60+ FPS, zéro lag JPEG) */
+  if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) {
+    return window.AthenaTauri.openNativeBrowser(avecScheme).then(() => {
+      if (typeof hnavInfo === 'function') hnavInfo('Ouvert dans le navigateur natif WebView2', false);
+    }).catch(() => hnavNaviguerWeb(avecScheme, { push: true }));
+  }
   /* Si l’agent Playwright local n’est pas connecté, navigation directe dans le navigateur intégré */
   if (hnavEtat !== 'pret' && hnavEtat !== 'inactif') {
     return hnavNaviguerWeb(avecScheme, { push: true });

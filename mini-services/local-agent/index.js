@@ -3811,7 +3811,130 @@ const serveur = http.createServer(async (req, res) => {
       return;
     }
 
-    json(res, 404, { erreur: 'route inconnue (GET /sante, GET /journal, GET /read, GET /list, POST /grep, POST /exec, POST /run, POST /write, POST /patch, POST /batch, POST /browser)' }, origin, req);
+    /* ==== v1.6.0 : GET /git — branche active, fichiers modifiés, diff unifié ==== */
+    if (req.method === 'GET' && chemin === '/git') {
+      const qGit = url.searchParams;
+      const cwdDemande = String(qGit.get('cwd') || '').trim();
+      const baseGit = (cwdDemande && fs.existsSync(cwdDemande) && fs.statSync(cwdDemande).isDirectory())
+        ? cwdDemande
+        : (ALLOW_DIR || process.cwd());
+      const veutDiff = qGit.get('diff') === '1' || qGit.get('diff') === 'true';
+      const fichierDiff = String(qGit.get('fichier') || '').trim();
+      const lancerGit = (args) => spawnSync('git', args, {
+        cwd: baseGit,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 6000,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+      const st = lancerGit(['status', '--porcelain=v1', '--branch']);
+      if (st.error || st.status !== 0) {
+        json(res, 200, { ok: true, is_repo: false, branch: '', ahead: 0, behind: 0, modified_count: 0, files: [], cwd: baseGit }, origin, req);
+        return;
+      }
+      const lignes = String(st.stdout || '').split(/\r?\n/);
+      let branch = 'HEAD', ahead = 0, behind = 0;
+      const files = [];
+      for (let i = 0; i < lignes.length; i++) {
+        const l = lignes[i];
+        if (i === 0 && l.startsWith('## ')) {
+          const rest = l.slice(3);
+          const part = rest.split('...')[0];
+          branch = (part.split(' ')[0] || 'HEAD').trim();
+          if (branch === 'No' || !branch) branch = 'main';
+          const mA = rest.match(/ahead (\d+)/);
+          const mB = rest.match(/behind (\d+)/);
+          if (mA) ahead = parseInt(mA[1], 10) || 0;
+          if (mB) behind = parseInt(mB[1], 10) || 0;
+          continue;
+        }
+        if (l.length >= 4) {
+          const status = l.slice(0, 2).trim() || 'M';
+          const p = l.slice(3).trim();
+          if (p) files.push({ status, path: p });
+        }
+      }
+      const payload = {
+        ok: true,
+        is_repo: true,
+        branch,
+        ahead,
+        behind,
+        modified_count: files.length,
+        files: files.slice(0, 200),
+        cwd: baseGit,
+      };
+      if (veutDiff) {
+        const diffArgs = fichierDiff ? ['diff', 'HEAD', '--', fichierDiff] : ['diff', 'HEAD'];
+        const statArgs = fichierDiff ? ['diff', '--stat', 'HEAD', '--', fichierDiff] : ['diff', '--stat', 'HEAD'];
+        const dRes = lancerGit(diffArgs);
+        const sRes = lancerGit(statArgs);
+        const brutD = String(dRes.stdout || '');
+        payload.diff = brutD.length > 200_000 ? brutD.slice(0, 200_000) + '\n… [diff tronqué à 200 Ko]' : brutD;
+        payload.stat = String(sRes.stdout || '');
+        payload.fichier = fichierDiff || null;
+      }
+      json(res, 200, payload, origin, req);
+      return;
+    }
+
+    /* ==== v1.6.0 : GET/POST /memory — mémoire projet persistante (ATHENA.md) ==== */
+    if (chemin === '/memory' && (req.method === 'GET' || req.method === 'POST')) {
+      if (req.method === 'GET') {
+        const cwdMem = String(url.searchParams.get('cwd') || '').trim();
+        const baseMem = (cwdMem && fs.existsSync(cwdMem) && fs.statSync(cwdMem).isDirectory())
+          ? cwdMem
+          : (ALLOW_DIR || process.cwd());
+        const p1 = path.join(baseMem, 'ATHENA.md');
+        const p2 = path.join(baseMem, '.athena', 'ATHENA.md');
+        const cible = estFichier(p1) ? p1 : (estFichier(p2) ? p2 : p1);
+        if (!estFichier(cible)) {
+          json(res, 200, { ok: true, existe: false, chemin: cible, contenu: '', dossier: baseMem }, origin, req);
+          return;
+        }
+        try {
+          const contenu = fs.readFileSync(cible, 'utf8').slice(0, 128 * 1024);
+          json(res, 200, { ok: true, existe: true, chemin: cible, contenu, dossier: baseMem }, origin, req);
+        } catch (e) {
+          json(res, 500, { ok: false, erreur: String((e && e.message) || e) }, origin, req);
+        }
+        return;
+      }
+      if (READ_ONLY) {
+        json(res, 403, { ok: false, erreur: 'agent en mode lecture seule' }, origin, req);
+        return;
+      }
+      let brutM = '{}';
+      try { brutM = await lireCorps(req, 160 * 1024); } catch (e) {
+        json(res, 400, { ok: false, erreur: 'corps illisible' }, origin, req);
+        return;
+      }
+      let corpsM = {};
+      try { corpsM = JSON.parse(brutM || '{}'); } catch (_) {}
+      const cwdMem = String(corpsM.cwd || '').trim();
+      const baseMem = (cwdMem && fs.existsSync(cwdMem) && fs.statSync(cwdMem).isDirectory())
+        ? cwdMem
+        : (ALLOW_DIR || process.cwd());
+      const contenuM = String(corpsM.contenu || '');
+      if (contenuM.length > 128 * 1024) {
+        json(res, 413, { ok: false, erreur: 'ATHENA.md trop volumineux (> 128 Ko)' }, origin, req);
+        return;
+      }
+      const cible = path.join(baseMem, 'ATHENA.md');
+      if (DENY_WRITE.some((re) => re.test(cible))) {
+        json(res, 403, { ok: false, erreur: 'écriture interdite dans ce dossier' }, origin, req);
+        return;
+      }
+      try {
+        fs.writeFileSync(cible, contenuM, 'utf8');
+        json(res, 200, { ok: true, chemin: cible, octets: Buffer.byteLength(contenuM, 'utf8') }, origin, req);
+      } catch (e) {
+        json(res, 500, { ok: false, erreur: String((e && e.message) || e) }, origin, req);
+      }
+      return;
+    }
+
+    json(res, 404, { erreur: 'route inconnue (GET /sante, GET /journal, GET /read, GET /list, GET /git, GET/POST /memory, POST /grep, POST /exec, POST /run, POST /write, POST /patch, POST /batch, POST /browser)' }, origin, req);
   } catch (e) {
     /* v1.3.8 : le détail (chemins, erreurs système) reste dans les logs. */
     console.error(`[local-agent] erreur interne : ${String((e && e.stack) || e).slice(0, 500)}`);

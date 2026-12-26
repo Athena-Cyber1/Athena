@@ -5230,3 +5230,249 @@ button:active:not(:disabled),
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ==================== GIT NATIF, MÉMOIRE ATHENA.MD, PTY & ORCHESTRATEUR ==================== */
+.hud-git-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.git-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--carte-survol);
+  color: var(--texte);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+}
+.hud-git {
+  min-width: 260px;
+  max-width: min(360px, calc(100vw - 24px));
+}
+.hud-git-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hud-git-empty {
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  color: var(--texte-muet);
+}
+.hud-git-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hud-git-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hud-git-st {
+  flex: 0 0 22px;
+  font-family: var(--font-geist-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--texte-doux);
+  text-align: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--carte-doux);
+}
+.rside-diff-pre {
+  margin: 0;
+  padding: 14px 16px;
+  font-family: var(--font-geist-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--texte-doux);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rside-sec-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rside-sec-add {
+  width: 22px;
+  height: 22px;
+}
+.rside-orch-empty {
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  color: var(--texte-muet);
+}
+.rside-orch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 8px;
+  transition: background-color 140ms var(--ease);
+}
+.rside-orch-row:hover {
+  background: var(--carte-doux);
+}
+.rside-orch-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.rside-orch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 7px;
+  background: var(--texte-muet);
+}
+.rside-orch-row.status-running .rside-orch-dot {
+  background: var(--texte);
+  animation: orchPulse 1.2s ease-in-out infinite;
+}
+.rside-orch-row.status-done .rside-orch-dot {
+  background: var(--texte-doux);
+}
+@keyframes orchPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+.rside-orch-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rside-orch-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--texte);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rside-orch-meta {
+  font-size: 0.7rem;
+  color: var(--texte-muet);
+}
+.rside-term-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rside-term-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.rside-term-pty-stream {
+  margin: 0;
+  font-family: var(--font-geist-mono);
+  font-size: 0.78rem;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #e5e7eb;
+}
+.rside-term-meta {
+  font-size: 0.74rem;
+  color: var(--texte-muet);
+  padding: 6px 0;
+}
+.athena-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(0, 0, 0, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: buiFadeIn 140ms ease;
+}
+.athena-modal-card {
+  width: min(580px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--bord-fort);
+  background: var(--fond);
+  color: var(--texte);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+  animation: buiScaleIn 160ms var(--ease);
+}
+.athena-modal-card.athena-modal-sm {
+  width: min(460px, calc(100vw - 32px));
+}
+.athena-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.athena-modal-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--texte);
+}
+.athena-modal-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--texte-muet);
+  line-height: 1.45;
+}
+.athena-modal-input,
+.athena-modal-ta {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--bord-fort);
+  border-radius: 10px;
+  background: var(--carte);
+  color: var(--texte);
+  font-family: var(--font-geist-mono);
+  font-size: 0.8rem;
+  padding: 10px 12px;
+  outline: none;
+  resize: vertical;
+}
+.athena-modal-input:focus,
+.athena-modal-ta:focus {
+  border-color: var(--texte-doux);
+}
+.athena-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.athena-modal-status {
+  font-size: 0.72rem;
+  color: var(--texte-muet);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.athena-modal-save {
+  margin-left: auto;
+}

@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226q" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226q" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261226r" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261226r" />
   <style>
     :root {
       --font-geist-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -231,9 +231,17 @@
             </div>
           </div>
 
-          <!-- Barre contextuelle basse (Figma : Local Folders + Agent + Contexte) -->
+          <!-- Barre contextuelle basse (Figma : Git Branch + Local Folders + Contexte) -->
           <div class="composeur-meta-bar">
             <div class="composeur-meta-gauche">
+              <div class="hud-git-wrap">
+                <button id="btn-git-branche" type="button" class="meta-pill-btn" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-git" title="Branche Git active et modifications">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" /></svg>
+                  <span id="git-branche-nom">main</span>
+                  <span id="git-branche-badge" class="git-badge" hidden>0</span>
+                </button>
+                <div id="hud-git" class="hud-dossiers hud-git" hidden role="dialog" aria-label="État Git"></div>
+              </div>
               <div class="hud-dossiers-wrap">
                 <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux (ouvrir via Explorateur)">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
@@ -294,12 +302,22 @@
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
                 <span class="hnav-lbl">Navigateur</span>
               </button>
+              <button id="rside-btn-memory" type="button" class="rside-flat-item" role="menuitem" title="Mémoire projet persistante (ATHENA.md)">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" /><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" /><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" /></svg>
+                <span>Mémoire ATHENA.md</span>
+                <span id="rside-memory-badge" class="rside-count">Vide</span>
+              </button>
             </div>
 
             <section id="rside-sec-agents" class="rside-sec" aria-label="Sous-agents">
               <div class="rside-sec-head">
                 <span>Sous-agents</span>
-                <span id="rside-agents-count" class="rside-count">0</span>
+                <div class="rside-sec-head-actions">
+                  <span id="rside-agents-count" class="rside-count">0</span>
+                  <button id="rside-btn-new-agent" type="button" class="rside-ico-btn rside-sec-add" title="Lancer un sous-agent" aria-label="Lancer un sous-agent">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+                  </button>
+                </div>
               </div>
               <div id="rside-agents-list" class="rside-flat-list"></div>
             </section>
@@ -307,7 +325,12 @@
             <section id="rside-sec-tasks" class="rside-sec" aria-label="Tâches en arrière-plan">
               <div class="rside-sec-head">
                 <span>Tâches en arrière-plan</span>
-                <span id="rside-tasks-count" class="rside-count">0</span>
+                <div class="rside-sec-head-actions">
+                  <span id="rside-tasks-count" class="rside-count">0</span>
+                  <button id="rside-btn-new-task" type="button" class="rside-ico-btn rside-sec-add" title="Lancer une tâche en arrière-plan" aria-label="Lancer une tâche en arrière-plan">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+                  </button>
+                </div>
               </div>
               <div id="rside-tasks-list" class="rside-flat-list"></div>
             </section>
@@ -333,10 +356,18 @@
           <div id="rside-code-body" class="rside-code-body"></div>
         </div>
 
-        <!-- Vue 4 : Terminal (style PowerShell / console noire pure #000000) -->
+        <!-- Vue 4 : Terminal (style PowerShell / PTY Rust natif) -->
         <div id="rside-terminal" class="rside-vue rside-terminal" hidden role="tabpanel" aria-label="Terminal">
           <div class="rside-term-head">
             <span id="rside-term-title" class="rside-term-title">C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</span>
+            <div class="rside-term-acts">
+              <button id="rside-term-stop" type="button" class="rside-ico-btn" title="Interrompre (Ctrl+C)" aria-label="Interrompre">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+              </button>
+              <button id="rside-term-clear" type="button" class="rside-ico-btn" title="Effacer le terminal" aria-label="Effacer le terminal">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>
+              </button>
+            </div>
           </div>
           <div id="rside-term-out" class="rside-term-out"></div>
           <form id="rside-term-form" class="rside-term-form">
@@ -405,14 +436,18 @@
       </div>
     </div>
 
-    <script src="./keys.js?v=20261226q"></script>
-    <script src="./completion-engine.js?v=20261226q"></script>
-    <script src="./sandbox-tools.js?v=20261226q"></script>
-    <script src="./api-shim.js?v=20261226q"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261226q"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226q"></script>
-    <script src="./chat-demo.js?v=20261226q"></script>
-    <script src="./ux-plus.js?v=20261226q"></script>
+    <script src="./tauri-bridge.js?v=20261226r"></script>
+    <script src="./keys.js?v=20261226r"></script>
+    <script src="./completion-engine.js?v=20261226r"></script>
+    <script src="./sandbox-tools.js?v=20261226r"></script>
+    <script src="./api-shim.js?v=20261226r"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261226r"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261226r"></script>
+    <script src="./chat-demo.js?v=20261226r"></script>
+    <script src="./ux-plus.js?v=20261226r"></script>
+    <script src="./git-memory.js?v=20261226r"></script>
+    <script src="./pty-terminal.js?v=20261226r"></script>
+    <script src="./orchestrator.js?v=20261226r"></script>
   </div>
 </body>
 </html>

@@ -24,6 +24,10 @@ copy("docs/chat-demo.js", "public/chat-demo.js");
 copy("docs/ux-plus.js", "public/ux-plus.js");
 copy("docs/completion-engine.js", "public/completion-engine.js");
 copy("docs/sandbox-tools.js", "public/sandbox-tools.js");
+copy("docs/tauri-bridge.js", "public/tauri-bridge.js");
+copy("docs/git-memory.js", "public/git-memory.js");
+copy("docs/pty-terminal.js", "public/pty-terminal.js");
+copy("docs/orchestrator.js", "public/orchestrator.js");
 copy("docs/api-shim.js", "public/api-shim.js");
 copy("docs/keys.js", "public/keys.js"); // v20260928 : sinon localhost sert une vieille clé.
 copy("docs/index.html", "public/_index.html");
