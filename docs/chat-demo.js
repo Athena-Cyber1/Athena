@@ -5588,6 +5588,21 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
   const titreCourant = nbCourant > 1
     ? ('=== RÉSULTATS DE CE TOUR (' + nbCourant + ' actions — ce sont ceux qui comptent) ===')
     : '=== RÉSULTAT DE TA DERNIÈRE COMMANDE (c\'est celui-là qui compte) ===';
+  let alerteStagnation = '';
+  let toolResultsNatifs = null;
+  if (typeof window !== 'undefined' && window.AthenaHarness) {
+    try {
+      if (typeof window.AthenaHarness.enregistrerResultatsTour === 'function') {
+        const diagStag = window.AthenaHarness.enregistrerResultatsTour(convo.id, resultats);
+        if (diagStag && diagStag.alerte) alerteStagnation = '\n\n' + diagStag.alerte;
+      }
+      const dernierAssist = convo.messages[convo.messages.length - 1];
+      if (dernierAssist && dernierAssist.role === 'assistant' && Array.isArray(dernierAssist.tool_calls) && dernierAssist.tool_calls.length
+          && typeof window.AthenaHarness.construireMessagesOutils === 'function') {
+        toolResultsNatifs = window.AthenaHarness.construireMessagesOutils(dernierAssist.tool_calls, resultats);
+      }
+    } catch (_) {}
+  }
   let contenu = 'Commande(s) exécutée(s) : ' + convo._toursExec + '.'
     + ' Tour de chaîne ' + Math.min(rounds, ROUNDS_MAX_CHAINE) + '/' + ROUNDS_MAX_CHAINE + '.'
     + (anciens > 0 ? ' Les ' + anciens + ' plus anciennes ne sont plus en mémoire ; '
@@ -5598,25 +5613,21 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
       ? '\n\n=== RÉSULTATS DES TOURS PRÉCÉDENTS (contexte) ===\n'
         + precedents.join('\n\n')
       : '')
+    + alerteStagnation
     + '\n\n' + enonce;
   if (Number.isInteger(convo._msgExec) && convo.messages[convo._msgExec]
       && convo.messages[convo._msgExec]._exec) {
     /* Message unique réécrit à chaque tour : l'historique ne grossit pas.
-       v1.2 (audit 14:27) : le message est AUSSI remis en DERNIER. Avant, il
-       restait figé à son index : dès le 2e tour, le dernier message devenait
-       la propre réponse précédente du modèle, et le résultat frais se
-       retrouvait enterré au milieu — le modèle continuait sans l'avoir vu
-       (mesuré : tour 3 sans LIGNE-A alors que l'exec avait réussi). C'est
-       aussi l'ordre chronologique réel : le résultat arrive APRÈS la réponse
-       qui a lancé la commande. */
+       v1.2 (audit 14:27) : le message est AUSSI remis en DERNIER. */
     const msg = convo.messages.splice(convo._msgExec, 1)[0];
     msg._dernierIdx = blocs.length - 1;
     msg.content = contenu;
+    msg._toolResults = toolResultsNatifs;
     convo.messages.push(msg);
     convo._msgExec = convo.messages.length - 1;
   } else {
     convo._msgExec = convo.messages.length;
-    convo.messages.push({ role: 'user', content: contenu, _exec: true });
+    convo.messages.push({ role: 'user', content: contenu, _exec: true, _toolResults: toolResultsNatifs });
   }
   convo.maj = Date.now();
   try { sauverConversations(); } catch (_) {}
@@ -5768,18 +5779,29 @@ function autoFileBlocs(bulleEl, opts) {
           resultats.push({ commande: 'patch ' + demande, ok: false, code: 1, stdout: '', stderr: (spec && spec.erreur) || 'Patch invalide', duree_ms: null });
           continue;
         }
-        let okPatch = false, errPatch = '', diffPatch = '', contenuFinal = null;
+        let okPatch = false, errPatch = '', diffPatch = '', modeMatch = '', syntaxeRustErr = '', contenuFinal = null;
         if (!vfsSeul) {
           try {
             const rp = await appelAgent('/api/patch', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ chemin: demande, recherche: spec.recherche, remplacement: spec.remplacement, tous: spec.tous, confirme: true }),
+              body: JSON.stringify({
+                chemin: demande,
+                recherche: spec.recherche,
+                remplacement: spec.remplacement,
+                tous: spec.tous,
+                confirme: true,
+                ...(dossierActif() ? { dossier: dossierActif() } : {}),
+              }),
             }, BORNES_AGENT.ecriture || 15000);
             const jp = rp ? await rp.json().catch(() => ({})) : {};
-            if (rp && rp.ok) {
+            if (rp && rp.ok && jp && jp.ok !== false) {
               okPatch = true;
-              if (jp && typeof jp.diff === 'string') diffPatch = jp.diff;
+              if (typeof jp.diff_applique === 'string' && jp.diff_applique) diffPatch = jp.diff_applique;
+              else if (typeof jp.diff === 'string') diffPatch = jp.diff;
+              if (typeof jp.mode_match === 'string') modeMatch = jp.mode_match;
+              if (jp.syntaxe_ok === false && jp.syntaxe_erreur) syntaxeRustErr = String(jp.syntaxe_erreur);
+              rafraichirArbreFichiersSiOuvert();
             } else if (rp) {
               errPatch = jp.erreur || ('HTTP ' + rp.status);
             }
@@ -5787,7 +5809,7 @@ function autoFileBlocs(bulleEl, opts) {
         }
         if (sb && sb.vfs) {
           const vp = sb.vfs.patch(demande, spec.recherche, spec.remplacement, spec.tous);
-        if (vp && vp.ok) rafraichirArbreFichiersSiOuvert();
+          if (vp && vp.ok) rafraichirArbreFichiersSiOuvert();
           if (vp && vp.ok) {
             okPatch = true;
             contenuFinal = vp.contenu;
@@ -5798,17 +5820,23 @@ function autoFileBlocs(bulleEl, opts) {
         }
         carte.dataset.fileAuto = '1';
         const lint = (okPatch && contenuFinal != null && sb) ? sb.verifierSyntaxe(demande, contenuFinal) : { ok: true, erreurs: [] };
+        const lintOk = lint.ok && !syntaxeRustErr;
+        const lintErr = syntaxeRustErr || (!lint.ok ? lint.erreurs.join(' ; ') : '');
         if (statutEl) {
-          statutEl.replaceChildren(icoSvg(okPatch && lint.ok ? 'check' : (!okPatch ? 'x' : 'alert')));
-          statutEl.className = 'file-statut ' + (okPatch && lint.ok ? 'ok' : 'err');
-          statutEl.title = !okPatch ? (errPatch || 'Échec patch') : (!lint.ok ? lint.erreurs.join(' ; ') : 'Patch appliqué');
+          statutEl.replaceChildren(icoSvg(okPatch && lintOk ? 'check' : (!okPatch ? 'x' : 'alert')));
+          statutEl.className = 'file-statut ' + (okPatch && lintOk ? 'ok' : 'err');
+          statutEl.title = !okPatch ? (errPatch || 'Échec patch') : (!lintOk ? lintErr : 'Patch appliqué');
         }
+        const resumePatch = 'Patch appliqué sur ' + demande
+          + (modeMatch ? (' [' + modeMatch + ']') : '')
+          + (lintOk ? ' (syntaxe/compilateur OK)' : '')
+          + (diffPatch ? ('\n' + diffPatch.slice(0, 1200)) : '');
         resultats.push({
           commande: 'patch ' + demande,
-          ok: okPatch && lint.ok,
-          code: okPatch && lint.ok ? 0 : 1,
-          stdout: okPatch ? ('Patch appliqué sur ' + demande + (lint.ok ? ' (syntaxe OK)' : '')) : '',
-          stderr: !okPatch ? ('Échec patch : ' + (errPatch || 'inapplicable')) : (!lint.ok ? ('ERREUR SYNTAXE après patch : ' + lint.erreurs.join(' ; ')) : ''),
+          ok: okPatch && lintOk,
+          code: okPatch && lintOk ? 0 : 1,
+          stdout: okPatch ? resumePatch : '',
+          stderr: !okPatch ? ('Échec patch : ' + (errPatch || 'inapplicable')) : (!lintOk ? ('ERREUR SYNTAXE/COMPILATION après patch : ' + lintErr) : ''),
           duree_ms: null,
         });
         continue;
@@ -7003,19 +7031,42 @@ function preparerHistorique(messages) {
     const tete = Math.floor(utile * 0.55);
     return c.slice(0, tete) + MARQUEUR_COUPURE + c.slice(-(utile - tete));
   };
-  const propres = messages
-    .filter((m) => m && typeof m === 'object' && typeof m.content === 'string'
-      && (m.content.trim() !== '' || (Array.isArray(m.attachments) && m.attachments.length > 0)))
-    .map((m) => {
-      const brutM = m.content.trim() !== ''
-        ? m.content
-        : ('Analyse le(s) fichier(s) joint(s) : ' + m.attachments.map((a) => (a && a.name) || 'fichier').join(', '));
-      const content = brutM.length > MAX_CONTENU_API
-        ? coupure(brutM)
-        : brutM;
-      const role = m.role === 'assistant' || m.role === 'system' ? m.role : 'user';
-      return { role, content };
-    });
+  const propres = [];
+  for (let mi = 0; mi < messages.length; mi++) {
+    const m = messages[mi];
+    if (!m || typeof m !== 'object') continue;
+    const hasContent = typeof m.content === 'string' && m.content.trim() !== '';
+    const hasAtt = Array.isArray(m.attachments) && m.attachments.length > 0;
+    const hasTC = m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0;
+    if (!hasContent && !hasAtt && !hasTC) continue;
+    if (m._exec && Array.isArray(m._toolResults) && m._toolResults.length > 0) {
+      const prevP = propres[propres.length - 1];
+      if (prevP && prevP.role === 'assistant' && Array.isArray(prevP.tool_calls) && prevP.tool_calls.length > 0) {
+        for (const tr of m._toolResults) {
+          const cTr = String((tr && tr.content) || '');
+          propres.push({
+            role: 'tool',
+            tool_call_id: String((tr && tr.tool_call_id) || ''),
+            name: String((tr && tr.name) || 'tool'),
+            content: cTr.length > MAX_CONTENU_API ? coupure(cTr) : cTr,
+          });
+        }
+        continue;
+      }
+    }
+    const brutM = hasContent
+      ? m.content
+      : (hasAtt ? ('Analyse le(s) fichier(s) joint(s) : ' + m.attachments.map((a) => (a && a.name) || 'fichier').join(', ')) : '');
+    const content = brutM.length > MAX_CONTENU_API ? coupure(brutM) : brutM;
+    const role = (m.role === 'assistant' || m.role === 'system' || m.role === 'tool') ? m.role : 'user';
+    const item = { role, content };
+    if (hasTC) item.tool_calls = m.tool_calls;
+    if (role === 'tool' && m.tool_call_id) {
+      item.tool_call_id = String(m.tool_call_id);
+      if (m.name) item.name = String(m.name);
+    }
+    propres.push(item);
+  }
   if (propres.length === 0) return propres;
   /* Plafond global : on parcourt du plus récent au plus ancien ; les messages
      qui dépassent le budget total sont coupés (ou retirés s'ils sont trop
@@ -7255,7 +7306,7 @@ async function appelerApiClassique(historique, signal = null, attachments = []) 
         const d = JSON.parse(texte);
         if (!r.ok) return { ok: false, erreur: humaniserErreur(d.erreur, r.status), statut: r.status };
         if (d.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
-        return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli), usage: d.usage || null, llm_appels: typeof d.llm_appels === 'number' ? d.llm_appels : null, run_id: d.run_id || null, trace_id: d.trace_id || null };
+        return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli), usage: d.usage || null, llm_appels: typeof d.llm_appels === 'number' ? d.llm_appels : null, run_id: d.run_id || null, trace_id: d.trace_id || null, tool_calls: Array.isArray(d.tool_calls) ? d.tool_calls : null };
       } catch { cause = 'reponse'; /* corps non JSON -> réessai */ }
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;  // stop demandé : ne pas réessayer
@@ -7447,7 +7498,7 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
         if (final.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
         /* v20260926d : final PARTIEL (reponse null) — pas de '(réponse vide)'
            ici, genererReponse reprend la frappe déjà diffusée. */
-        return { ok: true, reponse: final.reponse || (final.partiel ? '' : '(réponse vide)'), outil: final.outil || null, correction: Boolean(final.correction), verification: final.verification || null, rag: final.rag || null, tache: final.tache || null, conversation_id: final.conversation_id || null, raisonnement: final.raisonnement || null, jetonsRecus, partiel: Boolean(final.partiel), tronquee: Boolean(final.tronquee), provider: typeof final.provider === 'string' ? final.provider : null, model: typeof final.model === 'string' ? final.model : null, modele_repli: Boolean(final.modele_repli), usage: final.usage || null, llm_appels: typeof final.llm_appels === 'number' ? final.llm_appels : null, run_id: final.run_id || null, trace_id: final.trace_id || null, meta: metaTour };
+        return { ok: true, reponse: final.reponse || (final.partiel ? '' : '(réponse vide)'), outil: final.outil || null, correction: Boolean(final.correction), verification: final.verification || null, rag: final.rag || null, tache: final.tache || null, conversation_id: final.conversation_id || null, raisonnement: final.raisonnement || null, jetonsRecus, partiel: Boolean(final.partiel), tronquee: Boolean(final.tronquee), provider: typeof final.provider === 'string' ? final.provider : null, model: typeof final.model === 'string' ? final.model : null, modele_repli: Boolean(final.modele_repli), usage: final.usage || null, llm_appels: typeof final.llm_appels === 'number' ? final.llm_appels : null, run_id: final.run_id || null, trace_id: final.trace_id || null, tool_calls: Array.isArray(final.tool_calls) ? final.tool_calls : null, meta: metaTour };
       }
       return { ok: false, erreur: 'Le flux de raisonnement a été interrompu avant la réponse — renvoyez votre message.' };
     }
@@ -7465,7 +7516,7 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
     }
     if (d) {
       if (d.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
-      return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli), usage: d.usage || null, llm_appels: typeof d.llm_appels === 'number' ? d.llm_appels : null, run_id: d.run_id || null, trace_id: d.trace_id || null };
+      return { ok: true, reponse: d.reponse || '(réponse vide)', outil: d.outil || null, correction: Boolean(d.correction), verification: d.verification || null, rag: d.rag || null, tache: d.tache || null, raisonnement: d.raisonnement || null, tronquee: Boolean(d.tronquee), provider: typeof d.provider === 'string' ? d.provider : null, model: typeof d.model === 'string' ? d.model : null, modele_repli: Boolean(d.modele_repli), usage: d.usage || null, llm_appels: typeof d.llm_appels === 'number' ? d.llm_appels : null, run_id: d.run_id || null, trace_id: d.trace_id || null, tool_calls: Array.isArray(d.tool_calls) ? d.tool_calls : null };
     }
     return { ok: false, erreur: 'Réponse illisible du service — utilisez « Régénérer ».', cause: 'reponse' };
   } catch (err) {
@@ -8033,6 +8084,9 @@ async function envoyer(texte) {
     sauverSaisies();
     indexSaisie = saisies.length;
   }
+  if (contenu && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.definirObjectif === 'function') {
+    window.AthenaHarness.definirObjectif(convo.id, contenu);
+  }
   /* v1.2 (anti-bâclage) : budget d'enchaînement neuf pour chaque demande —
      sans cette remise à zéro, une conversation déjà à 6 commandes ne
      pourrait plus jamais enchaîner. v20261007 : les 6 champs (et non 4). */
@@ -8254,7 +8308,7 @@ async function genererReponse(convo, opts) {
          ici était un bug : il est déclaré plus bas dans le bloc `if`, donc
          TDZ → ReferenceError → la boucle exec ne démarrait jamais (le
          défaut exact « la requête s'arrête après une commande »). */
-      convo.messages.push({ role: 'assistant', content: String(r.reponse || ''), outil: r.outil || null, verification: r.verification || null, rag: r.rag || null, raisonnement: etapesRaisonnement.length ? etapesRaisonnement : null });
+      convo.messages.push({ role: 'assistant', content: String(r.reponse || ''), outil: r.outil || null, verification: r.verification || null, rag: r.rag || null, raisonnement: etapesRaisonnement.length ? etapesRaisonnement : null, ...(Array.isArray(r.tool_calls) && r.tool_calls.length ? { tool_calls: r.tool_calls } : {}) });
       convo.maj = Date.now();
       rendreConversations();
       sauverConversations();

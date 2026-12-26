@@ -152,6 +152,11 @@
        censé répondre vite) — on ne dépasse pas la borne du HUD. */
     if (etat.effortBaisse) v = 'low';
     var admis = (entry && entry.efforts) || EFFORTS_HUD;
+    /* Escalade temporaire d'effort sur stagnation sémantique (low→medium, medium→high) */
+    if (!etat.effortBaisse && etat.effortBoost && typeof window !== 'undefined'
+        && window.AthenaHarness && typeof window.AthenaHarness.escaladerEffort === 'function') {
+      v = window.AthenaHarness.escaladerEffort(v, admis);
+    }
     if (admis.indexOf(v) >= 0) return v;
     /* v20260926d (kimi) : repli vers l'échelon admis le plus PROCHE, en
        descendant d'abord (jamais au-dessus du choix sauf impasse). */
@@ -1402,13 +1407,30 @@
       var tc = delta.tool_calls[iTC];
       if (!tc) continue;
       var idx = (typeof tc.index === 'number' && tc.index >= 0) ? tc.index : iTC;
-      if (!appels[idx]) appels[idx] = { name: '', args: '' };
+      if (!appels[idx]) appels[idx] = { id: '', name: '', args: '' };
+      if (typeof tc.id === 'string' && tc.id) appels[idx].id = tc.id;
       if (tc.function) {
         if (typeof tc.function.name === 'string') appels[idx].name += tc.function.name;
         if (typeof tc.function.arguments === 'string') appels[idx].args += tc.function.arguments;
       }
     }
     return appels;
+  }
+  function formaterToolCallsNatifs(appels) {
+    var out = [];
+    for (var i = 0; i < (appels || []).length; i++) {
+      var a = appels[i];
+      if (!a || !a.name) continue;
+      out.push({
+        id: a.id || ('call_' + Date.now().toString(36) + '_' + i),
+        type: 'function',
+        function: {
+          name: String(a.name),
+          arguments: typeof a.args === 'string' ? a.args : JSON.stringify(a.args || {}),
+        },
+      });
+    }
+    return out;
   }
   /* Clôture dynamique (N+1 backticks) : empêche qu'un fichier contenant ```
      ne soit tronqué par le parseur Markdown lors de la traduction tool_calls. */
@@ -2102,6 +2124,11 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       /* §8.7-3 : outils natifs si et seulement si l'entrée est marquée `fc`
          et qu'aucun 400 ne l'a désarmée en session (_toolsIgnore). */
       ajouterOutilsNatives(entry, c);
+      /* Protocole natif tool_calls / role:"tool" (avec repli automatique si !fc) */
+      if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.normaliserMessagesNatifs === 'function') {
+        var supporteFC = Boolean(c.tools && c.tools.length);
+        c.messages = window.AthenaHarness.normaliserMessagesNatifs(c.messages, supporteFC);
+      }
       return JSON.stringify(c);
     }
 
@@ -2215,6 +2242,9 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       /* §8.7-3 : tool_calls (non-stream) → traduits en blocs athena-* puis
          remis DANS le texte de sortie : le reste du pipeline (parseur,
          exécuteur, mémoire) ne voit que des blocs, comme en voie texte. */
+      if (c && Array.isArray(c.tool_calls) && c.tool_calls.length) {
+        try { entry._toolCalls = c.tool_calls; } catch (_) {}
+      }
       var blocsNT = toolCallsVersBlocs(c && c.tool_calls);
       if (blocsNT) txt = (txt ? String(txt) + '\n\n' : '') + blocsNT;
       return txt ? String(txt) : '';
@@ -2392,6 +2422,10 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
          contenu AVANT tout contrôle de vide : une réponse = « du texte,
          des deux, ou un appel d'outil » (les blocs comptent comme réponse,
          ils sont exécutés par le harnais à l'arrivée). */
+      var tcNatifs = formaterToolCallsNatifs(appelsNT);
+      if (tcNatifs.length) {
+        try { entry._toolCalls = tcNatifs; } catch (_) {}
+      }
       var blocsNT = toolCallsVersBlocs(appelsNT);
       if (blocsNT) contenu = (contenu ? contenu + '\n\n' : '') + blocsNT;
       var txt = contenu;
@@ -2881,13 +2915,22 @@ function saturation(err) {
        effortNvidia → reasoning_effort ; valeur inconnue → null (HUD). */
     et.effort = (body && typeof body.effort === 'string'
       && EFFORTS_HUD.indexOf(body.effort) >= 0) ? body.effort : null;
+    var convoIdChat = typeof body.conversation_id === 'string' ? body.conversation_id : '';
+    et.effortBoost = Boolean(
+      convoIdChat && typeof window !== 'undefined' && window.AthenaHarness
+      && typeof window.AthenaHarness.escaladeEffortActive === 'function'
+      && window.AthenaHarness.escaladeEffortActive(convoIdChat)
+    );
     /* Miroir pour l'écran de diagnostic (/api/sante hors requête). */
     etatDefaut.effort = et.effort;
     etatDefaut.cleTour = et.cleTour;
     etatDefaut.posts = et.posts;
     var wantStream = body.stream === true;
     var messages = (Array.isArray(body.messages) ? body.messages : [])
-      .filter(function (m) { return m && typeof m === 'object' && typeof m.content === 'string'; });
+      .filter(function (m) {
+        return m && typeof m === 'object'
+          && (typeof m.content === 'string' || (m.role === 'assistant' && Array.isArray(m.tool_calls)));
+      });
     if (!messages.length) {
       var e1 = 'Aucun message à traiter.';
       return wantStream ? ndjson([{ type: 'erreur', erreur: e1 }], 400) : json({ erreur: e1 }, 400);
@@ -2992,6 +3035,10 @@ function saturation(err) {
     if (typeof window !== 'undefined' && typeof window.__athenaProjectMemory === 'string' && window.__athenaProjectMemory.trim()) {
       consignes += '\n\nMÉMOIRE PROJET PERSISTANTE (ATHENA.md) :\n' + window.__athenaProjectMemory.trim().slice(0, 12000);
     }
+    if (convoIdChat && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.formaterMemoireTravail === 'function') {
+      var wmTxt = window.AthenaHarness.formaterMemoireTravail(convoIdChat);
+      if (wmTxt) consignes += '\n\n' + wmTxt;
+    }
     if (!aSystem) {
       messages = [{ role: 'system', content: consignes }].concat(messages);
     } else if (messages[0] && messages[0].role === 'system') {
@@ -3074,6 +3121,7 @@ function saturation(err) {
              modèle constaté (d.model) pour le même affichage UI. */
           provider: entry.providerKey || null,
           model: modeleReel || null,
+          tool_calls: Array.isArray(entry._toolCalls) && entry._toolCalls.length ? entry._toolCalls : undefined,
         },
       };
     }
@@ -3346,6 +3394,7 @@ if (err && /timeout|en-têtes jamais reçus|réponse vide/i.test(String((err && 
               tronquee: fin.payload.tronquee,
               provider: fin.payload.provider,
               model: fin.payload.model,
+              tool_calls: fin.payload.tool_calls,
               /* v20261224 : observabilité — un tour peut enchaîner plusieurs
                  modèles en cascade ; on expose le nombre d'appels réels. */
               llm_appels: chainDiag.length || 1,

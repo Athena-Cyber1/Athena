@@ -214,7 +214,117 @@ fn save_checkpoint(abs: &Path) {
     }
 }
 
-/// Vérification syntaxique rapide post-édition (Edit -> Check -> Self-Heal).
+fn run_cmd_with_timeout(mut cmd: std::process::Command, timeout_ms: u64) -> Option<(bool, String)> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                let out = child.wait_with_output().ok()?;
+                let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                if !stderr.trim().is_empty() {
+                    if !combined.is_empty() {
+                        combined.push('\n');
+                    }
+                    combined.push_str(&stderr);
+                }
+                return Some((out.status.success(), combined));
+            }
+            Ok(None) => {
+                if start.elapsed().as_millis() as u64 >= timeout_ms {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+fn find_upward(start_dir: &Path, filename: &str, max_depth: usize) -> Option<PathBuf> {
+    let mut cur = Some(start_dir);
+    for _ in 0..max_depth {
+        let dir = cur?;
+        if dir.join(filename).is_file() {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+fn check_css_braces(contenu: &str) -> Result<(), String> {
+    let bytes = contenu.as_bytes();
+    let mut i = 0usize;
+    let mut depth: i32 = 0;
+    let mut in_str: Option<u8> = None;
+    let mut in_comment = false;
+    let mut line = 1usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\n' {
+            line += 1;
+        }
+        if in_comment {
+            if b == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                in_comment = false;
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(q) = in_str {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            in_comment = true;
+            i += 2;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_str = Some(b);
+            i += 1;
+            continue;
+        }
+        if b == b'{' {
+            depth += 1;
+        } else if b == b'}' {
+            depth -= 1;
+            if depth < 0 {
+                return Err(format!("CSS : accolade fermante '}}' en trop ligne {line}"));
+            }
+        }
+        i += 1;
+    }
+    if in_comment {
+        return Err("CSS : commentaire /* non fermé".into());
+    }
+    if depth != 0 {
+        return Err(format!("CSS : {depth} accolade(s) '{{' non fermée(s)"));
+    }
+    Ok(())
+}
+
+/// Vérification syntaxique / compilateur rapide post-édition (Compile-Aware Editing).
 fn post_edit_syntax_check(abs: &Path, contenu: &str) -> (Option<bool>, Option<String>) {
     let ext = abs
         .extension()
@@ -226,36 +336,89 @@ fn post_edit_syntax_check(abs: &Path, contenu: &str) -> (Option<bool>, Option<St
             Err(e) => (Some(false), Some(format!("JSON invalide : {e}"))),
         };
     }
+    if ext == "css" {
+        return match check_css_braces(contenu) {
+            Ok(_) => (Some(true), None),
+            Err(e) => (Some(false), Some(e)),
+        };
+    }
     if matches!(ext.as_str(), "js" | "cjs" | "mjs") {
         let mut cmd = std::process::Command::new("node");
         cmd.arg("--check").arg(abs);
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        if let Ok(out) = cmd.output() {
-            if out.status.success() {
+        if let Some((ok, out)) = run_cmd_with_timeout(cmd, 5000) {
+            if ok {
                 return (Some(true), None);
             }
-            let err = String::from_utf8_lossy(&out.stderr).trim().chars().take(400).collect();
-            return (Some(false), Some(err));
+            return (Some(false), Some(out.trim().chars().take(480).collect()));
         }
     }
     if ext == "py" {
         let mut cmd = std::process::Command::new("python");
         cmd.args(["-m", "py_compile"]).arg(abs);
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        if let Ok(out) = cmd.output() {
-            if out.status.success() {
+        if let Some((ok, out)) = run_cmd_with_timeout(cmd, 5000) {
+            if ok {
                 return (Some(true), None);
             }
-            let err = String::from_utf8_lossy(&out.stderr).trim().chars().take(400).collect();
-            return (Some(false), Some(err));
+            return (Some(false), Some(out.trim().chars().take(480).collect()));
+        }
+    }
+    if matches!(ext.as_str(), "ts" | "tsx") {
+        if let Some(parent) = abs.parent() {
+            if let Some(proj) = find_upward(parent, "tsconfig.json", 6) {
+                let fname = abs
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                let local_tsc = if cfg!(target_os = "windows") {
+                    proj.join("node_modules").join(".bin").join("tsc.cmd")
+                } else {
+                    proj.join("node_modules").join(".bin").join("tsc")
+                };
+                if local_tsc.is_file() {
+                    let mut cmd = std::process::Command::new(&local_tsc);
+                    cmd.args(["--noEmit", "--pretty", "false"]).current_dir(&proj);
+                    if let Some((ok, out)) = run_cmd_with_timeout(cmd, 8000) {
+                        if ok {
+                            return (Some(true), None);
+                        }
+                        let relevant: Vec<&str> = out
+                            .lines()
+                            .filter(|l| l.to_lowercase().contains(&fname) && l.contains("error TS"))
+                            .take(6)
+                            .collect();
+                        if !relevant.is_empty() {
+                            return (Some(false), Some(relevant.join("\n").chars().take(600).collect()));
+                        }
+                        return (Some(true), None);
+                    }
+                }
+            }
+        }
+    }
+    if ext == "rs" {
+        if let Some(parent) = abs.parent() {
+            if let Some(proj) = find_upward(parent, "Cargo.toml", 6) {
+                let fname = abs
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                let mut cmd = std::process::Command::new("cargo");
+                cmd.args(["check", "--message-format=short", "--quiet"])
+                    .current_dir(&proj);
+                if let Some((ok, out)) = run_cmd_with_timeout(cmd, 12000) {
+                    if ok {
+                        return (Some(true), None);
+                    }
+                    let relevant: Vec<&str> = out
+                        .lines()
+                        .filter(|l| l.to_lowercase().contains(&fname) && l.contains("error"))
+                        .take(6)
+                        .collect();
+                    if !relevant.is_empty() {
+                        return (Some(false), Some(relevant.join("\n").chars().take(600).collect()));
+                    }
+                }
+            }
         }
     }
     (None, None)
@@ -315,8 +478,192 @@ pub struct PatchResult {
     pub appliques: usize,
     pub octets: usize,
     pub checkpoint: bool,
+    pub mode_match: String,
+    pub diff_applique: String,
     pub syntaxe_ok: Option<bool>,
     pub syntaxe_erreur: Option<String>,
+}
+
+/// Découpe un texte en lignes avec leurs intervalles d'octets exacts (incluant fin de ligne).
+fn line_spans(text: &str) -> Vec<(usize, usize, &str)> {
+    let mut spans = Vec::new();
+    let mut start = 0usize;
+    let bytes = text.as_bytes();
+    while start < bytes.len() {
+        let mut end = start;
+        while end < bytes.len() && bytes[end] != b'\n' {
+            end += 1;
+        }
+        let content_end = if end > start && bytes[end - 1] == b'\r' {
+            end - 1
+        } else {
+            end
+        };
+        let next_start = if end < bytes.len() && bytes[end] == b'\n' {
+            end + 1
+        } else {
+            end
+        };
+        spans.push((start, next_start, &text[start..content_end]));
+        start = next_start;
+    }
+    spans
+}
+
+fn levenshtein_similarity(a: &str, b: &str) -> f64 {
+    if a == b {
+        return 1.0;
+    }
+    let ca: Vec<char> = a.chars().collect();
+    let cb: Vec<char> = b.chars().collect();
+    let max_len = ca.len().max(cb.len());
+    if max_len == 0 {
+        return 1.0;
+    }
+    if ca.len() > 2400 || cb.len() > 2400 {
+        // Fallback rapide par trigrammes/lignes pour très gros blocs
+        let la: Vec<&str> = a.lines().collect();
+        let lb: Vec<&str> = b.lines().collect();
+        let denom = la.len().max(lb.len()).max(1) as f64;
+        let same = la.iter().zip(lb.iter()).filter(|(x, y)| x.trim() == y.trim()).count() as f64;
+        return same / denom;
+    }
+    let mut prev: Vec<usize> = (0..=cb.len()).collect();
+    let mut curr = vec![0usize; cb.len() + 1];
+    for (i, ch_a) in ca.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, ch_b) in cb.iter().enumerate() {
+            let cost = if ch_a == ch_b { 0 } else { 1 };
+            curr[j + 1] = (prev[j + 1] + 1)
+                .min(curr[j] + 1)
+                .min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    1.0 - (prev[cb.len()] as f64 / max_len as f64)
+}
+
+fn format_unified_hunk(line_no: usize, old_s: &str, new_s: &str) -> String {
+    let old_lines: Vec<&str> = old_s.lines().collect();
+    let new_lines: Vec<&str> = new_s.lines().collect();
+    let mut out = format!(
+        "@@ -{},{} +{},{} @@\n",
+        line_no,
+        old_lines.len(),
+        line_no,
+        new_lines.len()
+    );
+    for l in old_lines.iter().take(24) {
+        out.push('-');
+        out.push_str(l);
+        out.push('\n');
+    }
+    for l in new_lines.iter().take(24) {
+        out.push('+');
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+/// Patch en 3 niveaux :
+/// 1. Exact (`exact`)
+/// 2. Normalisé fins de ligne + espaces de fin de ligne (`normalise`)
+/// 3. Flou par fenêtre de lignes >= 92 % non ambigu (`flou`)
+fn find_patch_span(text: &str, needle: &str) -> Result<(usize, usize, &'static str, usize), String> {
+    // Niveau 1 : exact
+    if let Some(idx) = text.find(needle) {
+        let line_no = text[..idx].bytes().filter(|&b| b == b'\n').count() + 1;
+        return Ok((idx, idx + needle.len(), "exact", line_no));
+    }
+
+    let spans = line_spans(text);
+    let needle_lf = needle.replace("\r\n", "\n");
+    let needle_lines: Vec<&str> = needle_lf.lines().collect();
+    if needle_lines.is_empty() || spans.len() < needle_lines.len() {
+        return Err("Extrait introuvable dans le fichier cible".into());
+    }
+    let n = needle_lines.len();
+    let needle_rtrim: Vec<&str> = needle_lines.iter().map(|l| l.trim_end()).collect();
+
+    // Niveau 2 : match normalisé (CRLF <-> LF + espaces de fin de ligne ignorés)
+    for start in 0..=(spans.len() - n) {
+        let mut all_eq = true;
+        for k in 0..n {
+            if spans[start + k].2.trim_end() != needle_rtrim[k] {
+                all_eq = false;
+                break;
+            }
+        }
+        if all_eq {
+            let byte_start = spans[start].0;
+            let last = spans[start + n - 1];
+            // Exclure le \r?\n final si le needle ne se terminait pas par \n
+            let byte_end = if needle.ends_with('\n') {
+                last.1
+            } else {
+                let mut e = last.1;
+                if e > byte_start && text.as_bytes()[e - 1] == b'\n' {
+                    e -= 1;
+                }
+                if e > byte_start && text.as_bytes()[e - 1] == b'\r' {
+                    e -= 1;
+                }
+                e
+            };
+            return Ok((byte_start, byte_end, "normalise", start + 1));
+        }
+    }
+
+    // Niveau 3 : match flou (indentation & micro-variations, seuil >= 0.92 non ambigu)
+    let needle_norm = needle_lines
+        .iter()
+        .map(|l| l.trim())
+        .collect::<Vec<&str>>()
+        .join("\n");
+    if needle_norm.len() < 8 {
+        return Err("Extrait introuvable dans le fichier cible (bloc trop court pour match flou)".into());
+    }
+    let mut best_score = 0.0f64;
+    let mut second_score = 0.0f64;
+    let mut best_start = 0usize;
+    for start in 0..=(spans.len() - n) {
+        let window_norm = spans[start..(start + n)]
+            .iter()
+            .map(|s| s.2.trim())
+            .collect::<Vec<&str>>()
+            .join("\n");
+        let score = levenshtein_similarity(&needle_norm, &window_norm);
+        if score > best_score {
+            second_score = best_score;
+            best_score = score;
+            best_start = start;
+        } else if score > second_score {
+            second_score = score;
+        }
+    }
+    if best_score >= 0.92 && (best_score - second_score >= 0.03 || second_score < 0.88) {
+        let byte_start = spans[best_start].0;
+        let last = spans[best_start + n - 1];
+        let byte_end = if needle.ends_with('\n') {
+            last.1
+        } else {
+            let mut e = last.1;
+            if e > byte_start && text.as_bytes()[e - 1] == b'\n' {
+                e -= 1;
+            }
+            if e > byte_start && text.as_bytes()[e - 1] == b'\r' {
+                e -= 1;
+            }
+            e
+        };
+        return Ok((byte_start, byte_end, "flou", best_start + 1));
+    }
+
+    Err(format!(
+        "Extrait introuvable dans le fichier cible (meilleure similarité : {:.0} %)",
+        best_score * 100.0
+    ))
 }
 
 #[tauri::command]
@@ -332,6 +679,7 @@ pub fn athena_patch(
         return Err("Patch dans un dossier système interdit".into());
     }
     let mut text = fs::read_to_string(&abs).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let uses_crlf = text.contains("\r\n");
     let mut ops = blocs.unwrap_or_default();
     if ops.is_empty() {
         if let (Some(a), Some(n)) = (ancien, nouveau) {
@@ -343,25 +691,41 @@ pub fn athena_patch(
     }
     save_checkpoint(&abs);
     let mut applied = 0usize;
+    let mut modes: Vec<&'static str> = Vec::new();
+    let mut diffs: Vec<String> = Vec::new();
     for b in ops {
         if b.old.is_empty() {
             continue;
         }
-        if let Some(idx) = text.find(&b.old) {
-            text.replace_range(idx..(idx + b.old.len()), &b.new);
-            applied += 1;
+        let (start, end, mode, line_no) = find_patch_span(&text, &b.old)?;
+        let old_actual = text[start..end].to_string();
+        let replacement = if uses_crlf && !b.new.contains("\r\n") && b.new.contains('\n') {
+            b.new.replace('\n', "\r\n")
         } else {
-            return Err("Extrait introuvable dans le fichier cible".into());
-        }
+            b.new.clone()
+        };
+        diffs.push(format_unified_hunk(line_no, &old_actual, &replacement));
+        text.replace_range(start..end, &replacement);
+        modes.push(mode);
+        applied += 1;
     }
     fs::write(&abs, &text).map_err(|e| format!("Écriture impossible : {e}"))?;
     let (syntaxe_ok, syntaxe_erreur) = post_edit_syntax_check(&abs, &text);
+    let mode_final = if modes.iter().any(|m| *m == "flou") {
+        "flou"
+    } else if modes.iter().any(|m| *m == "normalise") {
+        "normalise"
+    } else {
+        "exact"
+    };
     Ok(PatchResult {
         ok: true,
         chemin: abs.to_string_lossy().into_owned(),
         appliques: applied,
         octets: text.len(),
         checkpoint: true,
+        mode_match: mode_final.into(),
+        diff_applique: diffs.join("\n"),
         syntaxe_ok,
         syntaxe_erreur,
     })
@@ -696,10 +1060,62 @@ mod tests {
 
         let pt = athena_patch("hello.txt".into(), None, Some("line2".into()), Some("LINE_TWO".into()), Some(dir.clone())).unwrap();
         assert_eq!(pt.appliques, 1);
+        assert_eq!(pt.mode_match, "exact");
+        assert!(pt.diff_applique.contains("-line2") && pt.diff_applique.contains("+LINE_TWO"));
 
         let rd2 = athena_read("hello.txt".into(), None, None, Some(dir)).unwrap();
         assert!(rd2.contenu.contains("LINE_TWO"));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn patch_normalise_crlf_and_fuzzy_block() {
+        let tmp = std::env::temp_dir().join(format!("athena_fuzzy_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let dir = tmp.to_string_lossy().into_owned();
+
+        // Fichier CRLF avec espaces de fin de ligne
+        let src = "function calculer(a, b) {   \r\n  const total = a + b;\r\n  return total;\r\n}\r\n";
+        athena_write("calc.js".into(), src.into(), Some(dir.clone())).unwrap();
+
+        // Niveau 2 : match normalisé (LF au lieu de CRLF + pas d'espaces de fin)
+        let p2 = athena_patch(
+            "calc.js".into(),
+            None,
+            Some("function calculer(a, b) {\n  const total = a + b;\n  return total;\n}".into()),
+            Some("function calculer(a, b) {\n  const total = Number(a) + Number(b);\n  return total;\n}".into()),
+            Some(dir.clone()),
+        )
+        .unwrap();
+        assert_eq!(p2.mode_match, "normalise");
+        assert_eq!(p2.syntaxe_ok, Some(true));
+
+        // Niveau 3 : match flou (indentation différente + micro-variation)
+        let p3 = athena_patch(
+            "calc.js".into(),
+            None,
+            Some("function calculer(a, b) {\n    const total = Number(a) + Number(b);\n    return total;\n}".into()),
+            Some("function calculer(a, b) {\n  return Number(a) + Number(b);\n}".into()),
+            Some(dir.clone()),
+        )
+        .unwrap();
+        assert_eq!(p3.mode_match, "flou");
+        assert!(p3.diff_applique.contains("@@ -1,"));
+
+        // Revert checkpoint restaure la version précédente
+        let rev = athena_checkpoint_revert("calc.js".into(), Some(dir.clone())).unwrap();
+        assert_eq!(rev.action, "restaure");
+        let after_rev = athena_read("calc.js".into(), None, None, Some(dir)).unwrap();
+        assert!(after_rev.contenu.contains("const total = Number(a)"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn css_and_json_syntax_check() {
+        assert!(check_css_braces(".a { color: red; /* { */ }").is_ok());
+        assert!(check_css_braces(".a { color: red;").is_err());
+        assert!(check_css_braces(".a }").is_err());
     }
 }

@@ -198,8 +198,8 @@
         return jsonResp(await invoke('athena_patch', {
           chemin: String(b.chemin || b.path || ''),
           blocs: Array.isArray(b.blocs) ? b.blocs : null,
-          ancien: b.ancien || b.old || null,
-          nouveau: b.nouveau || b.new || null,
+          ancien: b.ancien != null ? b.ancien : (b.old != null ? b.old : (b.recherche != null ? b.recherche : null)),
+          nouveau: b.nouveau != null ? b.nouveau : (b.new != null ? b.new : (b.remplacement != null ? b.remplacement : null)),
           dossier: b.dossier || b.cwd || null,
         }));
       }

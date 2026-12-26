@@ -1,3 +1,4 @@
+// @ts-check
 /* ============================================================================
  * Athéna — Contrôleur Redimensionnement Sidebar Droite & Navigateur
  * (docs/browser-panel.js)
@@ -41,8 +42,9 @@
       creerVoileDrag();
       /* Masque temporairement la WebView2 enfant pendant le glisser pour éviter
          que le HWND frère n'intercepte WM_MOUSEMOVE quand on élargit/rétrécit. */
-      if (window.AthenaTauri && typeof window.AthenaTauri.setBrowserDragging === 'function') {
-        window.AthenaTauri.setBrowserDragging(true);
+      var wTauri = /** @type {any} */ (window).AthenaTauri;
+      if (wTauri && typeof wTauri.setBrowserDragging === 'function') {
+        wTauri.setBrowserDragging(true);
       }
       try { bord.setPointerCapture(e.pointerId); } catch (_) {}
       e.preventDefault();
@@ -63,8 +65,9 @@
       if (w >= 260) {
         try { localStorage.setItem('athena_largeur_hud', String(w)); } catch (_) {}
       }
-      if (window.AthenaTauri && typeof window.AthenaTauri.setBrowserDragging === 'function') {
-        window.AthenaTauri.setBrowserDragging(false);
+      var wTauri2 = /** @type {any} */ (window).AthenaTauri;
+      if (wTauri2 && typeof wTauri2.setBrowserDragging === 'function') {
+        wTauri2.setBrowserDragging(false);
       }
     }
 

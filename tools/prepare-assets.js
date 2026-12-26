@@ -21,6 +21,8 @@ function copy(source, destination) {
 run("sync-design.js");
 run("gen-pages-index.js");
 copy("docs/chat-demo.js", "public/chat-demo.js");
+copy("docs/store.js", "public/store.js");
+copy("docs/athena-api.js", "public/athena-api.js");
 copy("docs/file-viewer.js", "public/file-viewer.js");
 copy("docs/browser-panel.js", "public/browser-panel.js");
 copy("docs/harness-pruner.js", "public/harness-pruner.js");

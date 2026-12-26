@@ -3085,8 +3085,98 @@ const serveur = http.createServer(async (req, res) => {
         return;
       }
       const parts = avant.split(recherche);
-      const nbMatches = parts.length - 1;
-      if (nbMatches === 0) {
+      let nbMatches = parts.length - 1;
+      let modeMatch = 'exact';
+      let apres = null;
+      let extraitReel = recherche;
+
+      if (nbMatches === 1 || (nbMatches > 1 && tous)) {
+        apres = tous
+          ? parts.join(remplacement)
+          : (avant.slice(0, avant.indexOf(recherche)) + remplacement + avant.slice(avant.indexOf(recherche) + recherche.length));
+      } else if (nbMatches === 0 && !tous) {
+        /* Patch 3 niveaux (parité Rust fs_tools.rs) :
+           Niveau 2 : fins de ligne CRLF/LF + espaces de fin de ligne normalisés
+           Niveau 3 : match flou par bloc de lignes (similarité >= 92 % non ambigu) */
+        const usesCrlf = avant.includes('\r\n');
+        const spans = [];
+        let pos = 0;
+        while (pos < avant.length) {
+          let nl = avant.indexOf('\n', pos);
+          if (nl < 0) nl = avant.length;
+          const contentEnd = (nl > pos && avant[nl - 1] === '\r') ? nl - 1 : nl;
+          const nextPos = nl < avant.length ? nl + 1 : nl;
+          spans.push({ start: pos, end: nextPos, text: avant.slice(pos, contentEnd) });
+          pos = nextPos;
+        }
+        const nLines = recherche.replace(/\r\n/g, '\n').split('\n');
+        if (nLines.length > 0 && nLines[nLines.length - 1] === '' && recherche.endsWith('\n')) nLines.pop();
+        const nLen = nLines.length;
+        let matchSpan = null;
+        if (nLen > 0 && spans.length >= nLen) {
+          // Niveau 2 : normalisé
+          for (let s = 0; s <= spans.length - nLen; s++) {
+            let eq = true;
+            for (let k = 0; k < nLen; k++) {
+              if (spans[s + k].text.trimEnd() !== nLines[k].trimEnd()) { eq = false; break; }
+            }
+            if (eq) { matchSpan = { s, mode: 'normalise' }; break; }
+          }
+          // Niveau 3 : flou (similarité Levenshtein >= 0.92 non ambigu)
+          if (!matchSpan) {
+            const needleNorm = nLines.map((l) => l.trim()).join('\n');
+            if (needleNorm.length >= 8) {
+              const sim = (a, b) => {
+                if (a === b) return 1;
+                const maxL = Math.max(a.length, b.length);
+                if (!maxL) return 1;
+                if (a.length > 2000 || b.length > 2000) return 0;
+                let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+                let curr = new Array(b.length + 1).fill(0);
+                for (let i = 0; i < a.length; i++) {
+                  curr[0] = i + 1;
+                  for (let j = 0; j < b.length; j++) {
+                    const cost = a[i] === b[j] ? 0 : 1;
+                    curr[j + 1] = Math.min(prev[j + 1] + 1, curr[j] + 1, prev[j] + cost);
+                  }
+                  const tmp = prev; prev = curr; curr = tmp;
+                }
+                return 1 - (prev[b.length] / maxL);
+              };
+              let best = 0, second = 0, bestS = 0;
+              for (let s = 0; s <= spans.length - nLen; s++) {
+                const winNorm = spans.slice(s, s + nLen).map((x) => x.text.trim()).join('\n');
+                const sc = sim(needleNorm, winNorm);
+                if (sc > best) { second = best; best = sc; bestS = s; }
+                else if (sc > second) { second = sc; }
+              }
+              if (best >= 0.92 && (best - second >= 0.03 || second < 0.88)) {
+                matchSpan = { s: bestS, mode: 'flou' };
+              }
+            }
+          }
+        }
+        if (matchSpan) {
+          const byteStart = spans[matchSpan.s].start;
+          let byteEnd = spans[matchSpan.s + nLen - 1].end;
+          if (!recherche.endsWith('\n')) {
+            if (byteEnd > byteStart && avant[byteEnd - 1] === '\n') byteEnd--;
+            if (byteEnd > byteStart && avant[byteEnd - 1] === '\r') byteEnd--;
+          }
+          extraitReel = avant.slice(byteStart, byteEnd);
+          const repl = (usesCrlf && !remplacement.includes('\r\n') && remplacement.includes('\n'))
+            ? remplacement.replace(/\n/g, '\r\n') : remplacement;
+          apres = avant.slice(0, byteStart) + repl + avant.slice(byteEnd);
+          modeMatch = matchSpan.mode;
+          nbMatches = 1;
+        }
+      }
+
+      if (nbMatches === 0 || apres === null) {
+        if (nbMatches > 1 && !tous) {
+          json(res, 409, { erreur: `motif ambigu (${nbMatches} occurrences) — précisez davantage ou passez tous:true`, chemin: abs, occurrences: nbMatches }, origin, req);
+          return;
+        }
         /* Error-as-Guidance : renvoie les 5 lignes les plus proches du motif
            pour permettre au modèle de corriger son patch au tour suivant. */
         const cibleLigne = (recherche.split(/\r?\n/).find((l) => l.trim().length > 0) || recherche).trim().toLowerCase();
@@ -3117,11 +3207,6 @@ const serveur = http.createServer(async (req, res) => {
         }, origin, req);
         return;
       }
-      if (nbMatches > 1 && !tous) {
-        json(res, 409, { erreur: `motif ambigu (${nbMatches} occurrences) — précisez davantage ou passez tous:true`, chemin: abs, occurrences: nbMatches }, origin, req);
-        return;
-      }
-      const apres = tous ? parts.join(remplacement) : (avant.slice(0, avant.indexOf(recherche)) + remplacement + avant.slice(avant.indexOf(recherche) + recherche.length));
       const octetsApres = Buffer.byteLength(apres, 'utf8');
       if (octetsApres > MAX_WRITE) {
         json(res, 413, { erreur: 'résultat trop volumineux (limite 2 Mo)' }, origin, req);
@@ -3130,7 +3215,7 @@ const serveur = http.createServer(async (req, res) => {
       const diffLignes = [
         `--- a/${path.basename(abs)}`,
         `+++ b/${path.basename(abs)}`,
-        ...recherche.split(/\r?\n/).slice(0, 60).map((l) => `- ${l}`),
+        ...extraitReel.split(/\r?\n/).slice(0, 60).map((l) => `- ${l}`),
         ...remplacement.split(/\r?\n/).slice(0, 60).map((l) => `+ ${l}`),
       ].join('\n');
       const fpPatch = empreinteAction(['patch', absReel, crypto.createHash('sha256').update(apres, 'utf8').digest('hex')]);
@@ -3145,7 +3230,9 @@ const serveur = http.createServer(async (req, res) => {
             chemin: abs,
             occurrences: tous ? nbMatches : 1,
             octets: octetsApres,
+            mode_match: modeMatch,
             diff: diffLignes,
+            diff_applique: diffLignes,
           }, origin, req);
           return;
         }
@@ -3157,10 +3244,10 @@ const serveur = http.createServer(async (req, res) => {
         json(res, 500, { erreur: 'écriture patch impossible' }, origin, req);
         return;
       }
-      const entreep = { ts: Date.now(), patch: abs.slice(0, 300), occurrences: tous ? nbMatches : 1, octets: octetsApres };
+      const entreep = { ts: Date.now(), patch: abs.slice(0, 300), occurrences: tous ? nbMatches : 1, octets: octetsApres, mode_match: modeMatch };
       journaliser(entreep);
-      console.log(`[local-agent] PATCH (${entreep.occurrences}x, ${octetsApres}o) :: ${entreep.patch}`);
-      json(res, 200, { ok: true, chemin: abs, remplacements: entreep.occurrences, octets: octetsApres, diff: diffLignes }, origin, req);
+      console.log(`[local-agent] PATCH (${entreep.occurrences}x, ${modeMatch}, ${octetsApres}o) :: ${entreep.patch}`);
+      json(res, 200, { ok: true, chemin: abs, remplacements: entreep.occurrences, octets: octetsApres, mode_match: modeMatch, diff: diffLignes, diff_applique: diffLignes }, origin, req);
       return;
     }
 

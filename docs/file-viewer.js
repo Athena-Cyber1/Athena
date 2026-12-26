@@ -1,3 +1,4 @@
+// @ts-check
 /* ============================================================================
  * Athéna — Visionneuse Universelle Tous Formats (docs/file-viewer.js)
  * Gère 100 % des types de fichiers : PDF (Blob URL natif + texte extrait),
@@ -127,46 +128,96 @@
     var matchRows = [];
     var matchIdx = -1;
 
+    var renderToken = 0;
+
     function rendreCodeLignes(texteSource, langForce) {
+      renderToken += 1;
+      var myToken = renderToken;
       var pre = document.createElement('pre');
       pre.className = 'rside-code-pre';
       var codeEl = document.createElement('code');
       var lignesBrutes = String(texteSource || '').replace(/\r\n?/g, '\n').split('\n');
       var lg = langForce || lang;
-      var colore = (!estDiff && typeof deps.colorerCodeBloc === 'function') ? deps.colorerCodeBloc(lg, texteSource) : null;
-      var lignesHtml = colore && typeof deps.decouperHtmlHljsParLigne === 'function' ? deps.decouperHtmlHljsParLigne(colore) : null;
+      var grandFichier = lignesBrutes.length > 450;
+      var colore = (!estDiff && !grandFichier && typeof deps.colorerCodeBloc === 'function')
+        ? deps.colorerCodeBloc(lg, texteSource) : null;
+      var lignesHtml = colore && typeof deps.decouperHtmlHljsParLigne === 'function'
+        ? deps.decouperHtmlHljsParLigne(colore) : null;
       codeEl.className = colore ? ('hljs language-' + lg) : 'hljs';
-      var frag = document.createDocumentFragment();
-      for (var idx = 0; idx < lignesBrutes.length; idx++) {
-        var raw = lignesBrutes[idx];
-        var row = document.createElement('span');
-        row.className = 'rside-code-row';
-        row.dataset.line = String(idx + 1);
-        if (estDiff) {
-          if (/^\+(?!\+\+)/.test(raw)) row.classList.add('diff-add');
-          else if (/^-(?!--)/.test(raw)) row.classList.add('diff-del');
-          else if (/^@@/.test(raw) || /^diff --git/.test(raw)) row.classList.add('diff-hunk');
+
+      /* Délégation d'événements unique sur <pre> (1 listener au lieu de N closures) */
+      pre.addEventListener('click', function (ev) {
+        var target = /** @type {HTMLElement|null} */ (ev.target);
+        var lnEl = target && target.closest ? target.closest('.rside-code-ln') : null;
+        if (!lnEl) return;
+        var rowEl = lnEl.closest('.rside-code-row');
+        if (!rowEl || !body) return;
+        var prev = body.querySelector('.rside-code-row.is-selected');
+        if (prev && prev !== rowEl) prev.classList.remove('is-selected');
+        rowEl.classList.toggle('is-selected');
+      });
+
+      function construireRange(debutIdx, finIdx, htmlArr) {
+        var frag = document.createDocumentFragment();
+        for (var idx = debutIdx; idx < finIdx; idx++) {
+          var raw = lignesBrutes[idx];
+          var row = document.createElement('span');
+          row.className = 'rside-code-row';
+          row.dataset.line = String(idx + 1);
+          if (estDiff) {
+            if (/^\+(?!\+\+)/.test(raw)) row.classList.add('diff-add');
+            else if (/^-(?!--)/.test(raw)) row.classList.add('diff-del');
+            else if (/^@@/.test(raw) || /^diff --git/.test(raw)) row.classList.add('diff-hunk');
+          }
+          var ln = document.createElement('span');
+          ln.className = 'rside-code-ln';
+          ln.textContent = String(idx + 1);
+          var txt = document.createElement('span');
+          txt.className = 'rside-code-txt';
+          if (htmlArr && htmlArr[idx] != null) txt.innerHTML = htmlArr[idx] || ' ';
+          else txt.textContent = raw || ' ';
+          row.append(ln, txt);
+          frag.appendChild(row);
         }
-        var ln = document.createElement('span');
-        ln.className = 'rside-code-ln';
-        ln.textContent = String(idx + 1);
-        (function (rEl) {
-          ln.addEventListener('click', function () {
-            var prev = body.querySelector('.rside-code-row.is-selected');
-            if (prev && prev !== rEl) prev.classList.remove('is-selected');
-            rEl.classList.toggle('is-selected');
-          });
-        })(row);
-        var txt = document.createElement('span');
-        txt.className = 'rside-code-txt';
-        if (lignesHtml && lignesHtml[idx] != null) txt.innerHTML = lignesHtml[idx] || ' ';
-        else txt.textContent = raw || ' ';
-        row.append(ln, txt);
-        frag.appendChild(row);
+        return frag;
       }
-      codeEl.appendChild(frag);
+
+      var premierLot = grandFichier ? Math.min(350, lignesBrutes.length) : lignesBrutes.length;
+      codeEl.appendChild(construireRange(0, premierLot, lignesHtml));
       pre.appendChild(codeEl);
-      body.appendChild(pre);
+      if (body) body.appendChild(pre);
+
+      /* Rendu incrémental sans bloquer le thread principal pour les gros fichiers */
+      if (grandFichier && premierLot < lignesBrutes.length) {
+        var scheduleIdle = typeof requestIdleCallback === 'function'
+          ? requestIdleCallback
+          : function (cb) { return setTimeout(cb, 16); };
+        var cursor = premierLot;
+        var step = 400;
+        var ajouterSuite = function () {
+          if (myToken !== renderToken || !pre.isConnected) return;
+          var next = Math.min(cursor + step, lignesBrutes.length);
+          codeEl.appendChild(construireRange(cursor, next, null));
+          cursor = next;
+          if (cursor < lignesBrutes.length) {
+            scheduleIdle(ajouterSuite);
+          } else if (!estDiff && typeof deps.colorerCodeBloc === 'function'
+              && typeof deps.decouperHtmlHljsParLigne === 'function' && texteSource.length < 180000) {
+            scheduleIdle(function () {
+              if (myToken !== renderToken || !pre.isConnected) return;
+              var colDif = deps.colorerCodeBloc(lg, texteSource);
+              var htmlDif = colDif ? deps.decouperHtmlHljsParLigne(colDif) : null;
+              if (!htmlDif) return;
+              codeEl.className = 'hljs language-' + lg;
+              var txts = codeEl.querySelectorAll('.rside-code-txt');
+              for (var k = 0; k < txts.length && k < htmlDif.length; k++) {
+                txts[k].innerHTML = htmlDif[k] || ' ';
+              }
+            });
+          }
+        };
+        scheduleIdle(ajouterSuite);
+      }
     }
 
     function rendreVue() {
@@ -392,10 +443,10 @@
           rendreVue();
         }
         findBar.hidden = !findBar.hidden;
-        if (!findBar.hidden) { findIn.focus(); findIn.select(); executerRecherche(findIn.value); }
+        if (!findBar.hidden) { findIn.focus(); /** @type {HTMLInputElement} */ (findIn).select(); executerRecherche(/** @type {HTMLInputElement} */ (findIn).value); }
         else executerRecherche('');
       };
-      findIn.oninput = function () { executerRecherche(findIn.value); };
+      findIn.oninput = function () { executerRecherche(/** @type {HTMLInputElement} */ (findIn).value); };
       findIn.onkeydown = function (ev) {
         if (ev.key === 'Enter') { ev.preventDefault(); allerOccurrence(ev.shiftKey ? -1 : 1); }
         else if (ev.key === 'Escape') { findBar.hidden = true; executerRecherche(''); }
@@ -410,7 +461,7 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.AthenaFileViewer = {
+    /** @type {any} */ (window).AthenaFileViewer = {
       renderUniversalFile: renderUniversalFile,
       dataUrlToBlobUrl: dataUrlToBlobUrl,
       revokeActiveBlob: revokeActiveBlob,
