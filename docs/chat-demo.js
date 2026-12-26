@@ -854,6 +854,9 @@ function appliquerDossierConversation(choisi) {
     try { sauverPreferences(); } catch (_) {}
   }
   try { window.dispatchEvent(new CustomEvent('athena:folder-changed', { detail: c.dossier })); } catch (_) {}
+  if (c.dossier && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.rafraichirRepoMap === 'function') {
+    window.AthenaHarness.rafraichirRepoMap(c.dossier, true);
+  }
   if (typeof rafraichirArbreFichiersSiOuvert === 'function') rafraichirArbreFichiersSiOuvert();
   notifier(c.dossier ? ('Dossier actif : ' + c.dossier) : 'Dossier réinitialisé');
 }
@@ -2634,7 +2637,7 @@ const LANGAGES_BLOC = {
    Les passer au coloriseur les massacrerait (le plan deviendrait illisible
    parce que ses mots seraient colories comme des mots-cles). Ils sortent
    donc en amont, avec les etiquettes inconnues. */
-const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-write', 'athena-patch', 'athena-run',
+const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-write', 'athena-edit', 'athena-patch', 'athena-run',
   'athena-browser', 'athena-read', 'athena-grep', 'athena-list', 'athena-plan', ''];
 
 /* Un attribut `class` de hljs peut contenir plusieurs jetons
@@ -4388,30 +4391,44 @@ function autoExecBlocs(bulleEl, opts) {
         stEl.className = 'outil-statut err';
       }
     };
-    /* Lectures pures en parallèle (Promise.all) → jusqu'à 4× plus rapide ! */
-    const lectures = aLancer.filter((it) => it.pre.classList.contains('read-bloc'));
-    const autres = aLancer.filter((it) => !it.pre.classList.contains('read-bloc'));
-    if (lectures.length && !chaineInterrompue) {
-      const resLects = await Promise.all(lectures.map(async (it) => {
-        const d = await lancerLectureLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
-        if (d) marquerStatut(it.pre, d);
-        return d;
+    const executerItem = async (it) => {
+      if (chaineInterrompue) return null;
+      let d = null;
+      if (it.pre.classList.contains('read-bloc')) {
+        d = await lancerLectureLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
+      } else if (it.pre.classList.contains('nav-bloc')) {
+        d = await lancerActionNavigateur(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
+      } else if (it.pre.classList.contains('run-bloc')) {
+        d = await lancerExecutionFichier(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true, sandboxOnly: secOnly });
+      } else {
+        d = await lancerCommandeLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
+      }
+      if (d) marquerStatut(it.pre, d);
+      return d;
+    };
+    if (typeof window !== 'undefined' && window.AthenaAgentLoop && typeof window.AthenaAgentLoop.executeToolBatches === 'function') {
+      const tagged = aLancer.map((it) => Object.assign({}, it, {
+        kind: it.pre.classList.contains('read-bloc')
+          ? (it.pre.dataset.lecture || 'athena-read')
+          : it.pre.classList.contains('nav-bloc')
+            ? 'athena-browser'
+            : it.pre.classList.contains('run-bloc')
+              ? 'athena-run'
+              : 'athena-exec',
       }));
-      for (const d of resLects) if (d) resultats.push(d);
-    }
-    for (const it of autres) {
-      if (chaineInterrompue) break;
-      const estNav = it.pre.classList.contains('nav-bloc');
-      const estRun = it.pre.classList.contains('run-bloc');
-      /* eslint-disable-next-line no-await-in-loop — séquentiel pour commandes avec effets */
-      const d = estNav
-        ? await lancerActionNavigateur(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true })
-        : estRun
-          ? await lancerExecutionFichier(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true, sandboxOnly: secOnly })
-          : await lancerCommandeLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
-      if (d) {
-        marquerStatut(it.pre, d);
-        resultats.push(d);
+      const batchRes = await window.AthenaAgentLoop.executeToolBatches(tagged, executerItem);
+      for (const d of batchRes) if (d) resultats.push(d);
+    } else {
+      const lectures = aLancer.filter((it) => it.pre.classList.contains('read-bloc'));
+      const autres = aLancer.filter((it) => !it.pre.classList.contains('read-bloc'));
+      if (lectures.length && !chaineInterrompue) {
+        const resLects = await Promise.all(lectures.map(executerItem));
+        for (const d of resLects) if (d) resultats.push(d);
+      }
+      for (const it of autres) {
+        if (chaineInterrompue) break;
+        const d = await executerItem(it);
+        if (d) resultats.push(d);
       }
     }
     return resultats;
@@ -4599,16 +4616,32 @@ function relancerSiPromesse(convo, bulleEl) {
     /* v20261224 : la relance anti-promesse était appelée après CHAQUE réponse
        (y compris en mode manuel) et pouvait déclencher une 2e génération
        complète sur simple détection de formule. Opt-in explicite uniquement. */
-    if (!preferences || preferences.relanceAuto !== true) return;
-    /* v20261007 : unicité de la relance — deux relances ne peuvent pas
-       cohabiter (elles se déclenchaient chacune depuis un tour différent et
-       s'écrivaient dans le même historique). Le drapeau est levé au moment du
-       lancement et retombe dans le finally de la génération qu'il a créée. */
     if (relanceEnCours) return;
-    if (!convo || convo._relanceFaite || convo._budgetEpuise) return;
-    if (!Number(convo._toursExec)) return;          // aucune tâche en cours
+    if (!convo || convo._budgetEpuise) return;
     const b = bulleEl || null;
-    if (b && b.querySelector(SELECTEUR_BLOCS_OUTIL)) return; // il a agit : rien à relancer
+    if (b && b.querySelector(SELECTEUR_BLOCS_OUTIL)) return;
+    /* Self-Verify Gate : si le modèle a modifié du code sans lancer aucune vérification
+       et s'arrête sans outil, on injecte au plus 1 relance ciblée avant de conclure. */
+    if (preferences && preferences.executionAuto !== false
+        && Number(convo._toursExec) > 0
+        && typeof window !== 'undefined' && window.AthenaAgentLoop && window.AthenaHarness
+        && typeof window.AthenaAgentLoop.evaluateSelfVerifyGate === 'function'
+        && typeof window.AthenaHarness.lireMemoireTravail === 'function') {
+      const wmGate = window.AthenaHarness.lireMemoireTravail(convo.id);
+      const gate = window.AthenaAgentLoop.evaluateSelfVerifyGate(convo.id, wmGate, false);
+      if (gate && gate.trigger && gate.message) {
+        convo.messages.push({ role: 'user', _exec: true, content: gate.message });
+        convo.maj = Date.now();
+        try { sauverConversations(); } catch (_) {}
+        const partageeGate = b && b.closest ? (b.closest('.bubble') || null) : null;
+        relanceEnCours = true;
+        genererReponse(convo, partageeGate ? { suiteDe: partageeGate } : undefined).catch(() => {});
+        return;
+      }
+    }
+    if (!preferences || preferences.relanceAuto !== true) return;
+    if (convo._relanceFaite) return;
+    if (!Number(convo._toursExec)) return;          // aucune tâche en cours
     const reponse = b ? texteRepre(b) : '';
     /* v1.2 (anti-bouclecognitive) : le cas le plus destructeur n'est pas la
        promesse, c'est la RÉTRO-ANALYSE. Run réel mesuré : le modèle a
@@ -4669,6 +4702,9 @@ function reinitialiserChaine(convo) {
   convo._msgExec = null;
   convo._budgetEpuise = false;
   convo._relanceFaite = false;
+  if (typeof window !== 'undefined' && window.AthenaAgentLoop && typeof window.AthenaAgentLoop.resetSelfVerify === 'function') {
+    window.AthenaAgentLoop.resetSelfVerify(convo.id);
+  }
 }
 
 function enchainerApresExec(convo, resultats, bulleSuite) {
@@ -5222,7 +5258,7 @@ function markdownVersFragment(texte) {
       const bas = langage.toLowerCase();
       /* §8.7-2 : outils de lecture dédiés + plan. Les arguments (comme
          athena-file) vivent sur la ligne d'ouverture : fichier="..." etc. */
-      ['athena-exec', 'athena-file', 'athena-write', 'athena-patch', 'athena-run', 'athena-browser', 'athena-read',
+      ['athena-exec', 'athena-file', 'athena-write', 'athena-edit', 'athena-patch', 'athena-run', 'athena-browser', 'athena-read',
         'athena-grep', 'athena-list', 'athena-plan'].forEach((spec) => {
         if (bas.indexOf(spec) === 0 && langage.length > spec.length) {
           resteLigne = langage.slice(spec.length) + resteLigne;
@@ -5234,7 +5270,7 @@ function markdownVersFragment(texte) {
       if (fc >= 0) { apresBloc = resteLigne.slice(fc + fenceLen); resteLigne = resteLigne.slice(0, fc); }
       const basBloc = langage.toLowerCase();
       const estFichier = basBloc === 'athena-file' || basBloc === 'athena-write';
-      const estPatch = basBloc === 'athena-patch';
+      const estPatch = basBloc === 'athena-patch' || basBloc === 'athena-edit';
       const estRun = basBloc === 'athena-run';
       const estLecture = basBloc === 'athena-read' || basBloc === 'athena-grep' || basBloc === 'athena-list';
       const estPlan = basBloc === 'athena-plan';
@@ -5957,7 +5993,7 @@ zone.className = 'diffusion';
           const h = b.h;
           let verbe = '', cible = '', icone = '';
           if (/^athena-file\b/i.test(h)) { verbe = 'Écrit'; cible = extraireCible(h, /^athena-file\s*/i); icone = 'fileCode'; }
-          else if (/^athena-patch\b/i.test(h)) { verbe = 'Modifie'; cible = extraireCible(h, /^athena-patch\s*/i); icone = 'pencil'; }
+          else if (/^athena-(?:patch|edit)\b/i.test(h)) { verbe = 'Modifie'; cible = extraireCible(h, /^athena-(?:patch|edit)\s*/i); icone = 'pencil'; }
           else if (/^athena-run\b/i.test(h)) { verbe = 'Exécute'; cible = extraireCible(h, /^athena-run\s*/i); icone = 'play'; }
           else if (/^athena-read\b/i.test(h)) { verbe = 'Lit'; cible = extraireCible(h, /^athena-read\s*/i); icone = 'file'; }
           else if (/^athena-list\b/i.test(h)) { verbe = 'Liste'; cible = extraireCible(h, /^athena-list\s*/i) || '.'; icone = 'folder'; }
@@ -9873,63 +9909,12 @@ function hnavMajOutilsWeb() {
 }
 
 function hnavRendreMarkdownLecteur(md, baseUrl) {
-  const cont = document.createElement('div');
-  cont.className = 'hnav-reader-body';
-  const lignes = String(md || '').replace(/\r\n?/g, '\n').split('\n');
-  let dansCode = false;
-  let bufCode = [];
-  const resoudreLien = (href) => {
-    try { return new URL(href, baseUrl || undefined).href; } catch (_) { return href; }
-  };
-  const peuplerInline = (el, txt) => {
-    const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g;
-    let last = 0;
-    let m;
-    while ((m = re.exec(txt)) !== null) {
-      if (m.index > last) el.appendChild(document.createTextNode(txt.slice(last, m.index)));
-      const a = document.createElement('a');
-      const cible = resoudreLien(m[2]);
-      a.textContent = m[1];
-      a.href = cible;
-      a.title = cible;
-      a.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        hnavNaviguerWeb(cible, { push: true });
-      });
-      el.appendChild(a);
-      last = m.index + m[0].length;
-    }
-    if (last < txt.length) el.appendChild(document.createTextNode(txt.slice(last)));
-  };
-  for (const raw of lignes) {
-    if (/^```/.test(raw.trim())) {
-      if (dansCode) {
-        const pre = document.createElement('pre');
-        pre.textContent = bufCode.join('\n');
-        cont.appendChild(pre);
-        bufCode = [];
-        dansCode = false;
-      } else {
-        dansCode = true;
-      }
-      continue;
-    }
-    if (dansCode) { bufCode.push(raw); continue; }
-    const t = raw.trim();
-    if (!t) continue;
-    if (/^!\[/.test(t)) continue;
-    const mh = /^(#{1,3})\s+(.+)$/.exec(t);
-    if (mh) {
-      const h = document.createElement('h' + mh[1].length);
-      peuplerInline(h, mh[2]);
-      cont.appendChild(h);
-    } else {
-      const p = document.createElement('p');
-      peuplerInline(p, t);
-      cont.appendChild(p);
-    }
+  if (window.AthenaBrowserStream) {
+    return window.AthenaBrowserStream.rendreMarkdownLecteur(md, baseUrl, (cible) => hnavNaviguerWeb(cible, { push: true }));
   }
-  return cont;
+  const p = document.createElement('pre');
+  p.textContent = String(md || '');
+  return p;
 }
 
 function hnavRendreAccueilWeb(panneau) {
@@ -10914,16 +10899,7 @@ function hudNavDemarrerRafraichissement() {
    ratio, donc l'échelle est uniforme ; on calcule chaque axe de son côté
    pour rester exact même si un jour le CSS change de `object-fit`. */
 function hnavVersPage(panneau, ev) {
-  const img = panneau.querySelector(':scope > img.hnav-img');
-  if (!img || !img.naturalWidth || !img.complete) return null;
-  const r = img.getBoundingClientRect();
-  if (!r.width || !r.height) return null;
-  const kx = r.width / img.naturalWidth;
-  const ky = r.height / img.naturalHeight;
-  const x = Math.round((ev.clientX - r.left) / kx);
-  const y = Math.round((ev.clientY - r.top) / ky);
-  if (x < 0 || y < 0 || x > img.naturalWidth || y > img.naturalHeight) return null;
-  return { x: x, y: y };
+  return window.AthenaBrowserStream ? window.AthenaBrowserStream.versCoordonneesPage(panneau, ev) : null;
 }
 
 /* File d'attente : un clic puis une frappe arrivent DANS l'ordre, exactement
@@ -11097,17 +11073,7 @@ function hnavCumulerRoue(g) {
 /* Une seule frappe → le nom de touche attendu par Playwright. Les simples
    modificateurs (Shift tout seul) ne produisent rien : on les ignore. */
 function hnavNomTouche(e) {
-  const k = e.key;
-  if (!k || k === 'Dead' || k === 'Unidentified') return null;
-  if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta' || k === 'CapsLock'
-    || k === 'AltGraph' || k === 'OS') return null;
-  let s = '';
-  if (e.ctrlKey) s += 'Control+';
-  if (e.altKey) s += 'Alt+';
-  if (e.metaKey) s += 'Meta+';
-  if (e.shiftKey && k.length > 1) s += 'Shift+';
-  s += k;
-  return s.length <= 40 ? s : null;
+  return window.AthenaBrowserStream ? window.AthenaBrowserStream.nomTouchePlaywright(e) : null;
 }
 
 /* ---- v1.7 : FRAPPE EN LOT ----------------------------------------------

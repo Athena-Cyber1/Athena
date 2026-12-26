@@ -533,7 +533,12 @@
       var d = await r.json();
       if (d && d.ok && typeof d.carte === 'string') {
         repoMapCache = { cwd: dir, carte: d.carte, ts: Date.now() };
-        if (typeof window !== 'undefined') /** @type {any} */ (window).__athenaRepoMap = d.carte;
+        if (typeof window !== 'undefined') {
+          /** @type {any} */ (window).__athenaRepoMap = d.carte;
+          if (/** @type {any} */ (window).AthenaStore && typeof /** @type {any} */ (window).AthenaStore.set === 'function') {
+            /** @type {any} */ (window).AthenaStore.set('repoMap', d.carte);
+          }
+        }
         return d.carte;
       }
     } catch (_) {}

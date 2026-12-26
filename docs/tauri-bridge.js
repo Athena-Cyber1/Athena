@@ -107,10 +107,62 @@
         }, h));
       }
       if (path === '/api/exec' && m === 'POST') {
+        var cmdTxt = String(b.commande || b.cmd || '');
+        if (b.flux === true && getTauriEvent() && typeof ReadableStream !== 'undefined') {
+          var sid = 'sh_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+          var enc = new TextEncoder();
+          var stream = new ReadableStream({
+            start: function (controller) {
+              var unlisten = null;
+              var closed = false;
+              var pushLine = function (obj) {
+                if (closed) return;
+                try { controller.enqueue(enc.encode(JSON.stringify(obj) + '\n')); } catch (_) {}
+              };
+              var finish = function () {
+                if (closed) return;
+                closed = true;
+                if (typeof unlisten === 'function') { try { unlisten(); } catch (_) {} }
+                try { controller.close(); } catch (_) {}
+              };
+              listen('athena:shell-chunk', function (p) {
+                if (!p || p.id !== sid) return;
+                pushLine({ type: 'sortie', canal: p.canal === 'stderr' ? 'stderr' : 'stdout', texte: String(p.texte || '') });
+              }).then(function (u) {
+                unlisten = u;
+                return invoke('athena_exec', {
+                  commande: cmdTxt,
+                  cwd: b.cwd || null,
+                  timeoutMs: b.timeout_ms || null,
+                  streamId: sid,
+                });
+              }).then(function (res) {
+                pushLine(Object.assign({ type: 'fin', commande: cmdTxt }, res));
+                finish();
+              }).catch(function (err) {
+                pushLine({
+                  type: 'fin',
+                  commande: cmdTxt,
+                  ok: false,
+                  code: 1,
+                  stdout: '',
+                  stderr: String(err && err.message || err),
+                  duree_ms: 0,
+                });
+                finish();
+              });
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' },
+          });
+        }
         var rExec = await invoke('athena_exec', {
-          commande: String(b.commande || b.cmd || ''),
+          commande: cmdTxt,
           cwd: b.cwd || null,
           timeoutMs: b.timeout_ms || null,
+          streamId: null,
         });
         return jsonResp(rExec);
       }

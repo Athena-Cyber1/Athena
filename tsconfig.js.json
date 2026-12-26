@@ -20,6 +20,11 @@
     "docs/browser-panel.js",
     "docs/modals-ui.js",
     "docs/chat-export.js",
-    "docs/skills-mcp-ui.js"
+    "docs/skills-mcp-ui.js",
+    "docs/sse-parser.js",
+    "docs/provider-adapters.js",
+    "docs/system-prompt-builder.js",
+    "docs/agent-loop.js",
+    "docs/browser-stream.js"
   ]
 }

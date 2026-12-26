@@ -1382,6 +1382,23 @@
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'edit_file',
+        description: 'Édition chirurgicale d\'un fichier existant (moteur flou 3 niveaux + diff unifié + diagnostic syntaxe/compilateur immédiat). Préfère edit_file à write_file dès que tu modifies un fichier existant.',
+        parameters: {
+          type: 'object',
+          properties: {
+            path: { type: 'string', description: 'Chemin RELATIF du fichier à modifier' },
+            target: { type: 'string', description: 'Bloc exact existant à remplacer' },
+            replacement: { type: 'string', description: 'Nouveau contenu de remplacement' },
+            all: { type: 'boolean', description: 'Remplacer toutes les occurrences (défaut false)' },
+          },
+          required: ['path', 'target', 'replacement'],
+        },
+      },
+    },
   ];
   /* catalogue() recrée les entries À CHAQUE tour : le drapeau d'auto-guérison
      doit vivre ICI (module), sinon le provider rejette tools à chaque tour.
@@ -1483,12 +1500,15 @@
           var fW = cloturePour(contW);
           morceaux.push(fW + 'athena-file chemin="' + cE + '"\n' + contW + '\n' + fW);
         }
-      } else if (nom === 'patch_file') {
-        var cP = String(obj.chemin || '').replace(/"/g, '');
-        if (cP && typeof obj.recherche === 'string' && typeof obj.remplacement === 'string') {
-          var corpsP = '<<<OLD\n' + obj.recherche + '\n===\n' + obj.remplacement + '\n>>>NEW';
+      } else if (nom === 'patch_file' || nom === 'edit_file') {
+        var cP = String(obj.chemin || obj.path || '').replace(/"/g, '');
+        var oldP = obj.recherche !== undefined ? obj.recherche : obj.target;
+        var newP = obj.remplacement !== undefined ? obj.remplacement : obj.replacement;
+        var allP = Boolean(obj.tous || obj.all);
+        if (cP && typeof oldP === 'string' && typeof newP === 'string') {
+          var corpsP = '<<<OLD\n' + oldP + '\n===\n' + newP + '\n>>>NEW';
           var fP = cloturePour(corpsP);
-          morceaux.push(fP + 'athena-patch chemin="' + cP + '"' + (obj.tous ? ' tous=true' : '')
+          morceaux.push(fP + 'athena-patch chemin="' + cP + '"' + (allP ? ' tous=true' : '')
             + '\n' + corpsP + '\n' + fP);
         }
       } else if (nom === 'run_file') {
@@ -2092,7 +2112,10 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
          une fois et 12 fois. La clé est stable PAR MODÈLE (le cache doit
          survivre d'un tour à l'autre) et ignorée silencieusement par les
          providers qui ne la connaissent pas. */
-      if (pk === 'openrouter') {
+      if (typeof window !== 'undefined' && window.AthenaProviderAdapters
+          && typeof window.AthenaProviderAdapters.applyPromptCaching === 'function') {
+        window.AthenaProviderAdapters.applyPromptCaching(c, entry, pk, et && et._promptParts ? et._promptParts : null);
+      } else if (pk === 'openrouter') {
         c.prompt_cache_key = 'athena:' + String(entry.model || entry.id || 'inconnu');
       }
       /* v banc 20261006 (§3 observabilité) : usage réel (prompt/completion +
@@ -2124,6 +2147,10 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       /* §8.7-3 : outils natifs si et seulement si l'entrée est marquée `fc`
          et qu'aucun 400 ne l'a désarmée en session (_toolsIgnore). */
       ajouterOutilsNatives(entry, c);
+      if (typeof window !== 'undefined' && window.AthenaProviderAdapters
+          && typeof window.AthenaProviderAdapters.normalizePayload === 'function') {
+        window.AthenaProviderAdapters.normalizePayload(c, entry, pk);
+      }
       /* Protocole natif tool_calls / role:"tool" (avec repli automatique si !fc) */
       if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.normaliserMessagesNatifs === 'function') {
         var supporteFC = Boolean(c.tools && c.tools.length);
@@ -2309,6 +2336,9 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       var dernierJetonContenu = 0;
       var reponseAnnoncee = false;
       var finPenseeEmise = false;
+      var thinkSplitter = (typeof window !== 'undefined' && window.AthenaSseParser
+        && typeof window.AthenaSseParser.createThinkSplitter === 'function')
+        ? window.AthenaSseParser.createThinkSplitter() : null;
 
       function annoncerFinPensee() {
         if (finPenseeEmise || !pensee.length || !onDelta) return;
@@ -2368,53 +2398,78 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
           while ((idx = tampon.indexOf('\n')) >= 0) {
             var ligne = tampon.slice(0, idx);
             tampon = tampon.slice(idx + 1);
-            if (ligne.charAt(0) === '\r') ligne = ligne.slice(1);
-            if (ligne.indexOf('data:') !== 0) continue;
-            var donnees = ligne.slice(5).replace(/^ /, '');
-            if (donnees === '[DONE]') { fini = true; vuFin = true; break; }
-            var d = null;
-            try { d = JSON.parse(donnees); } catch (e) { continue; }
-            if (d && d.error) {
-              var eFlux = new Error(entry.provider + ' : ' + ((d.error && d.error.message) || 'erreur de flux'));
-              eFlux.status = (d.error && d.error.status) || 500;
-              throw eFlux;
-            }
-            var ch = d && d.choices && d.choices[0];
-            var delta = (ch && ch.delta) || {};
-            if (ch && ch.finish_reason) {
-              vuFin = true;
-              try { entry._fin = ch.finish_reason; } catch (e) {}
-            }
-            if (typeof delta.reasoning_content === 'string') pensee += delta.reasoning_content;
-            else if (typeof delta.reasoning === 'string') pensee += delta.reasoning;
-            /* v1.2 (audit) : OpenRouter envoie le raisonnement en TABLEAU
-               `reasoning_details: [{type:'reasoning.text', text|summary}]`
-               quand reasoning.exclude=false (exactement ce qu'on demande à
-               Bunny). Sans cette branche, le raisonnement arrivait mais
-               n'était JAMAIS lu : panneau vide, 0 étape, et l'utilisateur
-               croyait le modèle devenu muet. */
-            else if (Array.isArray(delta.reasoning_details)) {
-              for (var ird = 0; ird < delta.reasoning_details.length; ird++) {
-                var rd = delta.reasoning_details[ird] || {};
-                if (typeof rd.text === 'string' && rd.text) pensee += rd.text;
-                else if (typeof rd.summary === 'string' && rd.summary) pensee += rd.summary;
+            var evSse = (typeof window !== 'undefined' && window.AthenaSseParser
+              && typeof window.AthenaSseParser.parseSseLine === 'function')
+              ? window.AthenaSseParser.parseSseLine(ligne)
+              : null;
+            if (evSse) {
+              if (evSse.done) { fini = true; vuFin = true; break; }
+              if (evSse.error) {
+                var eFluxP = new Error(entry.provider + ' : ' + evSse.error.message);
+                eFluxP.status = evSse.error.status || 500;
+                throw eFluxP;
               }
-            }
-            if (typeof delta.content === 'string') {
-              if (delta.content.length > 0) annoncerFinPensee();
-              contenu += delta.content;
-            }
-            /* §8.7-3 : deltas tool_calls accumulés (nom/args souvent découpés
-               sur plusieurs chunks) → traduits en blocs en fin de flux. */
-            if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) annoncerFinPensee();
-            accumulerToolCalls(appelsNT, delta);
-            if (ch && ch.finish_reason) annoncerFinPensee();
-            if (d && d.model) {
-              try { entry._modeleReel = String(d.model); } catch (e) {}
-            }
-            /* trace (§3) : chunk d'usage SSE (souvent accolé à finish). */
-            if (d && d.usage) {
-              try { entry._usage = d.usage; } catch (e) {}
+              if (evSse.finishReason) {
+                vuFin = true;
+                try { entry._fin = evSse.finishReason; } catch (e) {}
+              }
+              if (evSse.reasoning) pensee += evSse.reasoning;
+              if (evSse.content) {
+                if (thinkSplitter) {
+                  var split = thinkSplitter.push(evSse.content);
+                  if (split.reasoning) pensee += split.reasoning;
+                  if (split.content) {
+                    annoncerFinPensee();
+                    contenu += split.content;
+                  }
+                } else {
+                  annoncerFinPensee();
+                  contenu += evSse.content;
+                }
+              }
+              if (evSse.toolCallsDelta && evSse.toolCallsDelta.length > 0) {
+                annoncerFinPensee();
+                accumulerToolCalls(appelsNT, { tool_calls: evSse.toolCallsDelta });
+              }
+              if (evSse.finishReason) annoncerFinPensee();
+              if (evSse.model) { try { entry._modeleReel = evSse.model; } catch (e) {} }
+              if (evSse.usage) { try { entry._usage = evSse.usage; } catch (e) {} }
+            } else {
+              if (ligne.charAt(0) === '\r') ligne = ligne.slice(1);
+              if (ligne.indexOf('data:') !== 0) continue;
+              var donnees = ligne.slice(5).replace(/^ /, '');
+              if (donnees === '[DONE]') { fini = true; vuFin = true; break; }
+              var d = null;
+              try { d = JSON.parse(donnees); } catch (e) { continue; }
+              if (d && d.error) {
+                var eFlux = new Error(entry.provider + ' : ' + ((d.error && d.error.message) || 'erreur de flux'));
+                eFlux.status = (d.error && d.error.status) || 500;
+                throw eFlux;
+              }
+              var ch = d && d.choices && d.choices[0];
+              var delta = (ch && ch.delta) || {};
+              if (ch && ch.finish_reason) {
+                vuFin = true;
+                try { entry._fin = ch.finish_reason; } catch (e) {}
+              }
+              if (typeof delta.reasoning_content === 'string') pensee += delta.reasoning_content;
+              else if (typeof delta.reasoning === 'string') pensee += delta.reasoning;
+              else if (Array.isArray(delta.reasoning_details)) {
+                for (var ird = 0; ird < delta.reasoning_details.length; ird++) {
+                  var rd = delta.reasoning_details[ird] || {};
+                  if (typeof rd.text === 'string' && rd.text) pensee += rd.text;
+                  else if (typeof rd.summary === 'string' && rd.summary) pensee += rd.summary;
+                }
+              }
+              if (typeof delta.content === 'string') {
+                if (delta.content.length > 0) annoncerFinPensee();
+                contenu += delta.content;
+              }
+              if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) annoncerFinPensee();
+              accumulerToolCalls(appelsNT, delta);
+              if (ch && ch.finish_reason) annoncerFinPensee();
+              if (d && d.model) { try { entry._modeleReel = String(d.model); } catch (e) {} }
+              if (d && d.usage) { try { entry._usage = d.usage; } catch (e) {} }
             }
             diffuser();
             jetons();
@@ -2433,6 +2488,11 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
          contenu AVANT tout contrôle de vide : une réponse = « du texte,
          des deux, ou un appel d'outil » (les blocs comptent comme réponse,
          ils sont exécutés par le harnais à l'arrivée). */
+      if (thinkSplitter) {
+        var remThink = thinkSplitter.flush();
+        if (remThink.reasoning) pensee += remThink.reasoning;
+        if (remThink.content) { annoncerFinPensee(); contenu += remThink.content; }
+      }
       var tcNatifs = formaterToolCallsNatifs(appelsNT);
       if (tcNatifs.length) {
         try { entry._toolCalls = tcNatifs; } catch (_) {}
@@ -2711,29 +2771,26 @@ function saturation(err) {
             /* rotation : modèle rate-limité passe en fin de file */
             prochaine = liste.slice(1).concat(liste.slice(0, 1));
           }
-          var attente = delaiBackoff(n, sat);
-          /* quota OpenRouter free/min : on attend le reset SEULEMENT s'il est
-             proche (≤ 8 s), sinon fail-fast → le provider suivant répond
-             tout de suite (v20260926f, lags). */
-          if (err.resetAt) {
-            var reste = err.resetAt - Date.now();
-            if (reste > 0 && reste < 8000) {
-              attente = Math.min(reste + 250, 8000);
-            } else if (reste >= 8000) {
-              /* Saturation de capacité : on patiente jusqu'au reset (plafonné
-                 à 30 s) au lieu d'abandonner — sinon la tâche s'arrête net. */
-              if (sat && n < delaisRetrySaturation.length) attente = Math.min(reste + 250, 30000);
-              else throw err;
-            }
-          } else if (err.retryAfter) {
-            /* §8.6-3 (opencode retry.ts) : Retry-After EST prioritaire sur le
-               backoff calculé — on attend exactement l'en-tête, plafonné à
-               30 s ; au-delà on cascade vers le provider suivant plutôt que
-               d'attendre (avant : honoré seulement si ra < 8). */
-            var ra = parseInt(err.retryAfter, 10);
-            if (!isNaN(ra) && ra > 0) {
-              if (ra <= 30) attente = Math.min(ra * 1000 + 250, 30000);
-              else throw err;
+          var attente = null;
+          if (typeof window !== 'undefined' && window.AthenaProviderAdapters
+              && typeof window.AthenaProviderAdapters.computeRetryDelay === 'function') {
+            attente = window.AthenaProviderAdapters.computeRetryDelay(err, n, sat, delaiBackoff);
+            if (attente === null) throw err;
+          } else {
+            attente = delaiBackoff(n, sat);
+            if (err.resetAt) {
+              var reste = err.resetAt - Date.now();
+              if (reste > 0 && reste < 8000) attente = Math.min(reste + 250, 8000);
+              else if (reste >= 8000) {
+                if (sat && n < delaisRetrySaturation.length) attente = Math.min(reste + 250, 30000);
+                else throw err;
+              }
+            } else if (err.retryAfter) {
+              var ra = parseInt(err.retryAfter, 10);
+              if (!isNaN(ra) && ra > 0) {
+                if (ra <= 30) attente = Math.min(ra * 1000 + 250, 30000);
+                else throw err;
+              }
             }
           }
           /* free-models-per-min : 1 seul cycle d'attente-reset puis on rend la
@@ -3027,27 +3084,40 @@ function saturation(err) {
           + '\n\n' + ATHENA_SYSTEM_FIN)
         : ATHENA_SYSTEM_OUTILS)
       : ATHENA_SYSTEM_SANS_OUTILS;
-    var consignes = avecPlan(baseSysteme, body.plan);
+    var staticSysteme = avecPlan(baseSysteme, body.plan);
     var dossierProjet = (body && typeof body.dossier === 'string' && body.dossier.trim())
       ? body.dossier.trim()
       : ((typeof window !== 'undefined' && typeof window.athenaDossierActif === 'function')
         ? String(window.athenaDossierActif() || '').trim()
         : '');
-    if (dossierProjet) {
-      consignes += '\n\nPROJET / DOSSIER LOCAL ACTIF : ' + dossierProjet
-        + '\nL\'utilisateur a sélectionné ce dossier comme projet actif. '
-        + 'Toutes tes commandes (`athena-exec`), lectures (`athena-read`, `athena-list`, `athena-grep`), '
-        + 'écritures (`athena-file`, `athena-patch`) et exécutions (`athena-run`) relatives opèrent DIRECTEMENT dans ce dossier.';
-      if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.rafraichirRepoMap === 'function') {
-        var repoMap = window.AthenaHarness.repoMapActuelle() || await window.AthenaHarness.rafraichirRepoMap(dossierProjet, false);
+    var repoMap = '';
+    if (dossierProjet && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.rafraichirRepoMap === 'function') {
+      repoMap = window.AthenaHarness.repoMapActuelle() || await window.AthenaHarness.rafraichirRepoMap(dossierProjet, false);
+    }
+    var projMemTxt = (typeof window !== 'undefined' && typeof window.__athenaProjectMemory === 'string')
+      ? window.__athenaProjectMemory.trim() : '';
+    var wmTxt = (convoIdChat && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.formaterMemoireTravail === 'function')
+      ? window.AthenaHarness.formaterMemoireTravail(convoIdChat) : '';
+    var consignes = staticSysteme;
+    if (typeof window !== 'undefined' && window.AthenaPromptBuilder && typeof window.AthenaPromptBuilder.buildSystemPrompt === 'function') {
+      var built = window.AthenaPromptBuilder.buildSystemPrompt({
+        staticBase: staticSysteme,
+        cwd: dossierProjet,
+        repoMap: repoMap,
+        projectMemory: projMemTxt,
+        workingMemory: wmTxt,
+      });
+      consignes = built.full;
+      et._promptParts = { staticPrefix: built.staticPrefix, volatileSuffix: built.volatileSuffix };
+    } else {
+      if (dossierProjet) {
+        consignes += '\n\nPROJET / DOSSIER LOCAL ACTIF : ' + dossierProjet
+          + '\nL\'utilisateur a sélectionné ce dossier comme projet actif. '
+          + 'Toutes tes commandes (`athena-exec`), lectures (`athena-read`, `athena-list`, `athena-grep`), '
+          + 'écritures (`athena-file`, `athena-edit`, `athena-patch`) et exécutions (`athena-run`) relatives opèrent DIRECTEMENT dans ce dossier.';
         if (repoMap) consignes += '\n\n' + repoMap;
       }
-    }
-    if (typeof window !== 'undefined' && typeof window.__athenaProjectMemory === 'string' && window.__athenaProjectMemory.trim()) {
-      consignes += '\n\nMÉMOIRE PROJET PERSISTANTE (ATHENA.md) :\n' + window.__athenaProjectMemory.trim().slice(0, 12000);
-    }
-    if (convoIdChat && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.formaterMemoireTravail === 'function') {
-      var wmTxt = window.AthenaHarness.formaterMemoireTravail(convoIdChat);
+      if (projMemTxt) consignes += '\n\nMÉMOIRE PROJET PERSISTANTE (ATHENA.md) :\n' + projMemTxt.slice(0, 12000);
       if (wmTxt) consignes += '\n\n' + wmTxt;
     }
     if (!aSystem) {
@@ -3089,7 +3159,16 @@ function saturation(err) {
         for (var ci = 1; ci < plan.chaine.length; ci++) {
           if (limiteModele(plan.chaine[ci]) < limiteModele(eRef)) eRef = plan.chaine[ci];
         }
-        var comp = await compresserSiPlein(msgL, eRef, signal);
+        var travailComp = msgL;
+        if (typeof window !== 'undefined' && window.AthenaAgentLoop
+            && typeof window.AthenaAgentLoop.shouldCompact === 'function'
+            && window.AthenaAgentLoop.shouldCompact(jetonsEstimes(travailComp), limiteModele(eRef), 0.75)) {
+          var wmObj = (convoIdChat && window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
+            ? window.AthenaHarness.lireMemoireTravail(convoIdChat) : null;
+          var semComp = window.AthenaAgentLoop.compactWithCheckpoint(travailComp, wmObj, 6);
+          if (semComp && semComp.compacted) travailComp = semComp.messages;
+        }
+        var comp = await compresserSiPlein(travailComp, eRef, signal);
         messages = comp.messages;
         noteCompression = comp.note;
         return false;

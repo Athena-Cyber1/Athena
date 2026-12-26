@@ -262,6 +262,140 @@ async function runEval(name, fn) {
     return `PDF blob + CSV 2 lignes + 900L rendu initial en ${renderMs} ms`;
   });
 
+  // 8. Unified Multi-Provider SSE Parser (OpenAI, Anthropic, <think> splitter)
+  await runEval('8. Unified SSE Parser (OpenAI + Anthropic + <think> tag splitter)', () => {
+    const sse = require(path.join(ROOT, 'docs', 'sse-parser.js'));
+    const evOA = sse.parseSseLine('data: {"choices":[{"delta":{"reasoning_content":"step1","content":"ok"}}]}');
+    assert.strictEqual(evOA.reasoning, 'step1');
+    assert.strictEqual(evOA.content, 'ok');
+    const evAn = sse.parseSseLine('data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"plan"}}');
+    assert.strictEqual(evAn.reasoning, 'plan');
+    const evDone = sse.parseSseLine('data: [DONE]');
+    assert.strictEqual(evDone.done, true);
+
+    const sp = sse.createThinkSplitter();
+    const a = sp.push('<thi');
+    const b = sp.push('nk>raisonnement secret</thi');
+    const c = sp.push('nk>Réponse finale');
+    const f = sp.flush();
+    assert.strictEqual((a.reasoning + b.reasoning + c.reasoning + f.reasoning), 'raisonnement secret');
+    assert.strictEqual((a.content + b.content + c.content + f.content), 'Réponse finale');
+    return 'OpenAI + Anthropic + <think> découpé en streaming OK';
+  });
+
+  // 9. Provider Adapters (Prompt Caching cache_control, parallel_tool_calls, Retry-After)
+  await runEval('9. Provider Adapters (Prompt Caching + parallel_tool_calls + Retry-After)', () => {
+    const adapters = require(path.join(ROOT, 'docs', 'provider-adapters.js'));
+    const payload = {
+      temperature: 0.7,
+      tools: [{ type: 'function', function: { name: 'edit_file' } }],
+      messages: [
+        { role: 'system', content: 'STATIC\n\nVOLATILE' },
+        { role: 'user', content: 'hello' },
+      ],
+    };
+    adapters.applyPromptCaching(payload, { model: 'anthropic/claude-sonnet-4' }, 'openrouter', {
+      staticPrefix: 'STATIC',
+      volatileSuffix: 'VOLATILE',
+    });
+    adapters.normalizePayload(payload, { model: 'anthropic/claude-sonnet-4' }, 'openrouter');
+    assert.strictEqual(payload.temperature, undefined, 'température non supprimée');
+    assert.strictEqual(payload.parallel_tool_calls, true, 'parallel_tool_calls absent');
+    assert.strictEqual(payload.prompt_cache_key, 'athena:anthropic/claude-sonnet-4');
+    assert.ok(Array.isArray(payload.messages[0].content), 'blocs cache_control absents');
+    assert.deepStrictEqual(payload.messages[0].content[0].cache_control, { type: 'ephemeral' });
+    assert.strictEqual(payload.messages[0].content[1].text, 'VOLATILE');
+
+    assert.strictEqual(adapters.parseRetryAfterMs('5'), 5000);
+    const delay = adapters.computeRetryDelay({ retryAfter: '4' }, 0, false, () => 1000);
+    assert.strictEqual(delay, 4250);
+    assert.strictEqual(adapters.computeRetryDelay({ retryAfter: '90' }, 0, false, () => 1000), null);
+    return 'cache_control ephemeral + prompt_cache_key + parallel_tool_calls + Retry-After OK';
+  });
+
+  // 10. System Prompt Builder (strict static prefix / volatile suffix split)
+  await runEval('10. System Prompt Builder (Static Prefix + Volatile RepoMap/Memory Suffix)', () => {
+    const pb = require(path.join(ROOT, 'docs', 'system-prompt-builder.js'));
+    const p1 = pb.buildSystemPrompt({
+      staticBase: 'RULES_STATIC',
+      cwd: 'C:\\proj',
+      repoMap: 'CARTE DU PROJET: app.js',
+      projectMemory: 'Always run tests',
+      workingMemory: '<memoire_travail>Objectif: fix</memoire_travail>',
+    });
+    const p2 = pb.buildSystemPrompt({
+      staticBase: 'RULES_STATIC',
+      cwd: 'C:\\proj',
+      repoMap: 'CARTE DU PROJET: app.js, utils.js',
+      workingMemory: '<memoire_travail>Objectif: fix2</memoire_travail>',
+    });
+    assert.strictEqual(p1.staticPrefix, p2.staticPrefix, 'le préfixe statique doit rester strictement identique');
+    assert.ok(p1.volatileSuffix.includes('CARTE DU PROJET') && p1.volatileSuffix.includes('ATHENA.md'));
+    assert.ok(p1.full.startsWith('RULES_STATIC'));
+    return 'préfixe statique invariant + suffixe volatil (cwd, RepoMap, ATHENA.md, WM) OK';
+  });
+
+  // 11. Agent Loop: Parallel Read-Only Tool Batching & Order Preservation
+  await runEval('11. Parallel Read-Only Tool Batching (Promise.allSettled + sequential mutations)', async () => {
+    const loop = require(path.join(ROOT, 'docs', 'agent-loop.js'));
+    const items = [
+      { id: 'r1', kind: 'athena-read' },
+      { id: 'r2', kind: 'athena-grep' },
+      { id: 'r3', kind: 'athena-list' },
+      { id: 'w1', kind: 'athena-exec' },
+      { id: 'r4', kind: 'athena-read' },
+    ];
+    const batches = loop.planToolBatches(items);
+    assert.strictEqual(batches.length, 3);
+    assert.strictEqual(batches[0].parallel, true);
+    assert.strictEqual(batches[0].items.length, 3);
+    assert.strictEqual(batches[1].parallel, false);
+    assert.strictEqual(batches[2].parallel, true);
+
+    let activeReads = 0;
+    let maxConcurrentReads = 0;
+    const res = await loop.executeToolBatches(items, async (it) => {
+      if (it.kind.startsWith('athena-r') || it.kind === 'athena-grep' || it.kind === 'athena-list') {
+        activeReads++;
+        if (activeReads > maxConcurrentReads) maxConcurrentReads = activeReads;
+        await new Promise((r) => setTimeout(r, 25));
+        activeReads--;
+      }
+      return it.id;
+    });
+    assert.deepStrictEqual(res, ['r1', 'r2', 'r3', 'w1', 'r4']);
+    assert.ok(maxConcurrentReads >= 3, 'les 3 lectures doivent tourner en parallèle (max=' + maxConcurrentReads + ')');
+    return `3 lectures parallèles (concurrence=${maxConcurrentReads}) + mutation séquentielle + ordre préservé`;
+  });
+
+  // 12. Agent Loop: Self-Verify Gate (max 1 nudge) & Semantic Compaction Checkpoint
+  await runEval('12. Self-Verify Gate & Progressive Semantic Compaction Checkpoint (75%)', () => {
+    const loop = require(path.join(ROOT, 'docs', 'agent-loop.js'));
+    loop.resetSelfVerify('c-gate');
+    const wmNoTest = { fichiers_modifies: ['src/app.js'], tests: { passes: [], echoues: [] } };
+    const g1 = loop.evaluateSelfVerifyGate('c-gate', wmNoTest, false);
+    assert.strictEqual(g1.trigger, true, '1re tentative sans test doit déclencher la Self-Verify Gate');
+    const g2 = loop.evaluateSelfVerifyGate('c-gate', wmNoTest, false);
+    assert.strictEqual(g2.trigger, false, 'jamais plus d\'une relance par cycle');
+    const g3 = loop.evaluateSelfVerifyGate('c-gate', { fichiers_modifies: ['src/app.js'], tests: { passes: ['node --test'], echoues: [] } }, true);
+    assert.strictEqual(g3.trigger, false, 'muet après test réussi');
+
+    assert.strictEqual(loop.shouldCompact(7600, 10000, 0.75), true);
+    assert.strictEqual(loop.shouldCompact(5000, 10000, 0.75), false);
+    const hist = [{ role: 'system', content: 'SYS' }];
+    for (let i = 0; i < 12; i++) hist.push({ role: i % 2 === 0 ? 'user' : 'assistant', content: 'msg-' + i });
+    const comp = loop.compactWithCheckpoint(hist, {
+      objectif: 'Corriger le parser',
+      fichiers_modifies: ['parser.js'],
+      tests: { passes: ['test:parser'], echoues: [] },
+    }, 6);
+    assert.strictEqual(comp.compacted, true);
+    assert.strictEqual(comp.messages[0].role, 'system');
+    assert.ok(comp.messages[1].content.includes('<checkpoint_contexte>') && comp.messages[1].content.includes('parser.js'));
+    assert.strictEqual(comp.messages.length, 8); // system + checkpoint + 6 recent
+    return `Self-Verify Gate (1 relance max) + Compaction (${hist.length} → ${comp.messages.length} msgs)`;
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);

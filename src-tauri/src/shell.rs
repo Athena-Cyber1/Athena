@@ -4,11 +4,13 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
 const MAX_OUT_BYTES: usize = 64 * 1024;
+const STREAM_FLUSH_MS: u64 = 50;
 
 #[derive(Default)]
 pub struct ShellState {
@@ -23,6 +25,13 @@ pub struct ExecResult {
     pub stderr: String,
     pub duree_ms: u128,
     pub tronque: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct ShellChunk {
+    pub id: String,
+    pub canal: &'static str,
+    pub texte: String,
 }
 
 fn is_dangerous_command(cmd: &str) -> bool {
@@ -48,11 +57,65 @@ fn truncate_utf8(s: &[u8], limit: usize) -> (String, bool) {
     (out, true)
 }
 
-pub async fn run_shell_command(
+async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: R,
+    canal: &'static str,
+    app: Option<AppHandle>,
+    stream_id: Option<String>,
+) -> Vec<u8> {
+    let mut full: Vec<u8> = Vec::new();
+    let mut pending: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 2048];
+    let mut last_flush = Instant::now();
+
+    loop {
+        match reader.read(&mut buf).await {
+            Ok(0) => break,
+            Ok(n) => {
+                let slice = &buf[..n];
+                if full.len() < MAX_OUT_BYTES + 2048 {
+                    let take = (MAX_OUT_BYTES + 2048).saturating_sub(full.len()).min(n);
+                    full.extend_from_slice(&slice[..take]);
+                }
+                if let (Some(ref a), Some(ref sid)) = (&app, &stream_id) {
+                    pending.extend_from_slice(slice);
+                    if pending.len() >= 1024 || last_flush.elapsed() >= Duration::from_millis(STREAM_FLUSH_MS) {
+                        let texte = String::from_utf8_lossy(&pending).into_owned();
+                        pending.clear();
+                        last_flush = Instant::now();
+                        let _ = a.emit("athena:shell-chunk", ShellChunk {
+                            id: sid.clone(),
+                            canal,
+                            texte,
+                        });
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+
+    if !pending.is_empty() {
+        if let (Some(ref a), Some(ref sid)) = (&app, &stream_id) {
+            let texte = String::from_utf8_lossy(&pending).into_owned();
+            let _ = a.emit("athena:shell-chunk", ShellChunk {
+                id: sid.clone(),
+                canal,
+                texte,
+            });
+        }
+    }
+
+    full
+}
+
+pub async fn run_shell_command_stream(
     commande: &str,
     cwd: Option<&str>,
     timeout_ms: u64,
     active_pids: Option<Arc<Mutex<HashSet<u32>>>>,
+    app: Option<AppHandle>,
+    stream_id: Option<String>,
 ) -> Result<ExecResult, String> {
     let cmd_str = commande.trim();
     if cmd_str.is_empty() {
@@ -96,24 +159,45 @@ pub async fn run_shell_command(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let child = cmd.spawn().map_err(|e| format!("Lancement shell impossible : {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("Lancement shell impossible : {e}"))?;
     let pid = child.id();
     if let (Some(p), Some(ref set)) = (pid, &active_pids) {
         set.lock().await.insert(p);
     }
 
+    let out_pipe = child.stdout.take();
+    let err_pipe = child.stderr.take();
+
+    let app_out = app.clone();
+    let sid_out = stream_id.clone();
+    let h_out = tokio::spawn(async move {
+        match out_pipe {
+            Some(p) => pump_pipe(p, "stdout", app_out, sid_out).await,
+            None => Vec::new(),
+        }
+    });
+
+    let h_err = tokio::spawn(async move {
+        match err_pipe {
+            Some(p) => pump_pipe(p, "stderr", app, stream_id).await,
+            None => Vec::new(),
+        }
+    });
+
     let dur = Duration::from_millis(timeout_ms.clamp(200, 180_000));
-    let waited = tokio::time::timeout(dur, child.wait_with_output()).await;
+    let waited = tokio::time::timeout(dur, child.wait()).await;
 
     if let (Some(p), Some(ref set)) = (pid, &active_pids) {
         set.lock().await.remove(&p);
     }
 
     match waited {
-        Ok(Ok(out)) => {
-            let (stdout, t1) = truncate_utf8(&out.stdout, MAX_OUT_BYTES);
-            let (stderr, t2) = truncate_utf8(&out.stderr, MAX_OUT_BYTES);
-            let code = out.status.code().unwrap_or(-1);
+        Ok(Ok(status)) => {
+            let out_bytes = h_out.await.unwrap_or_default();
+            let err_bytes = h_err.await.unwrap_or_default();
+            let (stdout, t1) = truncate_utf8(&out_bytes, MAX_OUT_BYTES);
+            let (stderr, t2) = truncate_utf8(&err_bytes, MAX_OUT_BYTES);
+            let code = status.code().unwrap_or(-1);
             Ok(ExecResult {
                 ok: code == 0,
                 code,
@@ -123,40 +207,64 @@ pub async fn run_shell_command(
                 tronque: t1 || t2,
             })
         }
-        Ok(Err(e)) => Err(format!("Erreur exécution : {e}")),
-        Err(_) => Ok(ExecResult {
-            ok: false,
-            code: 124,
-            stdout: String::new(),
-            stderr: format!("Temps limite dépassé ({} ms)", timeout_ms),
-            duree_ms: t0.elapsed().as_millis(),
-            tronque: false,
-        }),
+        Ok(Err(e)) => {
+            h_out.abort();
+            h_err.abort();
+            Err(format!("Erreur exécution : {e}"))
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            h_out.abort();
+            h_err.abort();
+            Ok(ExecResult {
+                ok: false,
+                code: 124,
+                stdout: String::new(),
+                stderr: format!("Temps limite dépassé ({} ms)", timeout_ms),
+                duree_ms: t0.elapsed().as_millis(),
+                tronque: false,
+            })
+        }
     }
+}
+
+pub async fn run_shell_command(
+    commande: &str,
+    cwd: Option<&str>,
+    timeout_ms: u64,
+    active_pids: Option<Arc<Mutex<HashSet<u32>>>>,
+) -> Result<ExecResult, String> {
+    run_shell_command_stream(commande, cwd, timeout_ms, active_pids, None, None).await
 }
 
 #[tauri::command]
 pub async fn athena_exec(
+    app: AppHandle,
     commande: String,
     cwd: Option<String>,
     timeout_ms: Option<u64>,
+    stream_id: Option<String>,
     state: State<'_, ShellState>,
 ) -> Result<ExecResult, String> {
-    run_shell_command(
+    run_shell_command_stream(
         &commande,
         cwd.as_deref(),
         timeout_ms.unwrap_or(60_000),
         Some(state.active_pids.clone()),
+        if stream_id.is_some() { Some(app) } else { None },
+        stream_id,
     )
     .await
 }
 
 #[tauri::command]
 pub async fn athena_run_file(
+    app: AppHandle,
     chemin: String,
     test: Option<bool>,
     cwd: Option<String>,
     timeout_ms: Option<u64>,
+    stream_id: Option<String>,
     state: State<'_, ShellState>,
 ) -> Result<ExecResult, String> {
     let abs = crate::fs_tools::resolve_path(cwd.as_deref(), &chemin);
@@ -180,11 +288,13 @@ pub async fn athena_run_file(
         _ => return Err(format!("Extension non exécutable : .{ext}")),
     };
     let parent = abs.parent().map(|p| p.to_string_lossy().into_owned());
-    run_shell_command(
+    run_shell_command_stream(
         &cmd,
         parent.as_deref(),
         timeout_ms.unwrap_or(60_000),
         Some(state.active_pids.clone()),
+        if stream_id.is_some() { Some(app) } else { None },
+        stream_id,
     )
     .await
 }
