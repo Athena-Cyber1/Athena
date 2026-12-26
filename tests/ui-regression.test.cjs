@@ -23,6 +23,9 @@ const dom = new JSDOM(html, { url: 'http://localhost:3000/', runScripts: 'danger
 const w = dom.window;
 w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'store.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'agent-working.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'modals-ui.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'chat-export.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'skills-mcp-ui.js'), 'utf8'));
 
 // 1. Single Finite State Machine transitions
 run('FSM: idle -> working -> reasoning -> streaming -> tools -> idle', () => {
@@ -37,13 +40,11 @@ run('FSM: idle -> working -> reasoning -> streaming -> tools -> idle', () => {
   assert.strictEqual(w.document.body.classList.contains('athena-reflexion-en-cours'), false);
   assert.strictEqual(W.isActive(), true);
 
-  // During reasoning, "working" MUST be hidden!
   S.setPhase('reasoning');
   assert.strictEqual(w.document.body.classList.contains('athena-reflexion-en-cours'), true);
   assert.strictEqual(W.isActive(), false);
   assert.strictEqual(w.document.getElementById('athena-agent-working'), null);
 
-  // Back to streaming/tools -> "working" resumes
   S.setPhase('streaming');
   assert.strictEqual(w.document.body.classList.contains('athena-reflexion-en-cours'), false);
   assert.strictEqual(W.isActive(), true);
@@ -51,7 +52,6 @@ run('FSM: idle -> working -> reasoning -> streaming -> tools -> idle', () => {
   S.setPhase('tools');
   assert.strictEqual(W.isActive(), true);
 
-  // Back to idle -> everything cleanly off
   S.setPhase('idle');
   assert.strictEqual(w.document.body.classList.contains('athena-gen-en-cours'), false);
   assert.strictEqual(W.isActive(), false);
@@ -89,17 +89,36 @@ run('Working DOM: 9 points vague, label "working", zéro timer, suit #msgs', () 
   newRow.remove();
 });
 
-// 4. HTML structure: #file-preview inside .composeur-carte
+// 4. Modular split: AthenaModals, AthenaExport, AthenaSkillsMcp exposed & functional
+run('Modules découpés: AthenaModals, AthenaExport, AthenaSkillsMcp opérationnels', () => {
+  assert.strictEqual(typeof w.AthenaModals.boiteModale, 'function');
+  assert.strictEqual(typeof w.AthenaModals.copierTexte, 'function');
+  assert.strictEqual(typeof w.AthenaModals.notifier, 'function');
+  assert.strictEqual(w.AthenaExport.slugFichier('Été 2026 / Test!'), 'ete-2026-test');
+  const md = w.AthenaExport.conversationVersMarkdown({
+    titre: 'Demo',
+    messages: [{ role: 'user', content: 'Salut' }, { role: 'assistant', content: 'Bonjour' }],
+  });
+  const parsed = w.AthenaExport.importerConversationsDepuisTexte(md);
+  assert.strictEqual(parsed.length, 1);
+  assert.strictEqual(parsed[0].messages.length, 2);
+  assert.strictEqual(typeof w.AthenaSkillsMcp.init, 'function');
+});
+
+// 5. HTML structure: #file-preview inside .composeur-carte
 run('HTML: #file-preview est dans .composeur-carte (Screen 2)', () => {
   const fp = w.document.getElementById('file-preview');
   assert.ok(fp && fp.closest('.composeur-carte'), '#file-preview hors .composeur-carte');
 });
 
-// 5. JS source invariants: athena-write supported, dead Entrainement tab removed, reasoning hidden by default
-run('JS invariants: athena-write supporté, onglet Entraînement mort retiré, réflexion hidden par défaut', () => {
-  const chatJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'), 'utf8');
+// 6. JS source invariants: zero NUL bytes, athena-write supported, dead code removed, animated drawer wired
+run('JS invariants: zéro octet NUL, athena-write, tiroir animé, code mort purgé', () => {
+  const chatBuf = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'));
+  assert.strictEqual(chatBuf.includes(0), false, 'octet NUL présent dans chat-demo.js');
+  const chatJs = chatBuf.toString('utf8');
   assert.ok(chatJs.includes("basBloc === 'athena-write'"), 'alias athena-write manquant');
-  assert.ok(!chatJs.includes("nom: 'Entraînement'"), 'onglet mort Entraînement encore présent');
+  assert.ok(!chatJs.includes('/api/entrainer'), 'code mort /api/entrainer encore présent');
+  assert.ok(chatJs.includes('outil-tiroir-inner'), 'tiroir animé .outil-tiroir-inner manquant');
   assert.ok(chatJs.includes('details.hidden = true;'), 'réflexion non masquée par défaut');
 });
 

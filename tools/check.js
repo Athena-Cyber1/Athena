@@ -94,7 +94,6 @@ const need = [...new Set(besoin)];
    (`document.createElement(...)` puis `.id = '…'`), au lieu d'une liste
    manuelle quiothekait déjà un faux positif (`hud-fichier`). */
 const dyn = new Set([
-  'entrainement-exemples','entrainement-progres','entrainement-sujets','entrainement-web','entrainement-info','entrainement-lancer',
   'import-fichiers','bandeau-stockage',
 ]);
 for (const m2 of js.matchAll(/\.id\s*=\s*["'`]([^"'`]+)["'`]/g)) dyn.add(m2[1]);

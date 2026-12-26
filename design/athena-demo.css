@@ -287,8 +287,6 @@ a:hover { text-decoration: underline; }
   padding: 4px 8px 8px;
 }
 
-
-
 .brand-nom {
   font-family: var(--police-serif);
   font-size: 1.2rem;
@@ -430,8 +428,7 @@ a:hover { text-decoration: underline; }
 }
 
 /* Lignes de conversation ultra-légères : plus de grosses boîtes grises */
-.convo-ligne,
-.convo-item {
+.convo-ligne {
   position: relative;
   display: flex;
   align-items: center;
@@ -448,15 +445,12 @@ a:hover { text-decoration: underline; }
   text-align: left;
   transition: background-color 120ms var(--ease), color 120ms var(--ease);
 }
-.convo-ligne:hover,
-.convo-item:hover {
+.convo-ligne:hover {
   background: var(--carte-doux);
   color: var(--texte);
 }
 .convo-ligne.active,
 .convo-ligne.actif,
-.convo-item.active,
-.convo-item.actif,
 .convo-ligne[aria-current="true"] {
   background: var(--carte);
   color: var(--texte);
@@ -474,20 +468,8 @@ a:hover { text-decoration: underline; }
   background: var(--marque);
 }
 
-.convo-titre {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Masquer les aperçus verbeux et horloges dans la liste latérale pour un rendu calme */
-.convo-extrait,
-.convo-apercu,
-.convo-date,
-.convo-heure,
-.convo-meta {
+.convo-extrait {
   display: none;
 }
 
@@ -728,11 +710,6 @@ html[data-theme="light"] .chat-shell.est-vide {
 
 /* Menu Outils unifié (Fichiers et Navigateur) */
 
-
-
-
-
-
 .menu-outils-pop {
   position: absolute;
   top: calc(100% + 8px);
@@ -747,12 +724,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-
-
-.menu-outils-item .ico {
-  color: var(--texte-doux);
 }
 
 .zone-fichiers { position: relative; }
@@ -771,10 +742,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   box-shadow: var(--ombre);
   z-index: var(--z-hud);
 }
-
-
-
-
 
 /* ---- 6. Écran d'accueil centré (Hero Empty State — esprit Claude) -------- */
 .hero-accueil {
@@ -799,8 +766,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   background: transparent;
 }
 
-
-
 .hero-titre {
   margin: 0;
   font-family: var(--police-serif);
@@ -809,10 +774,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   letter-spacing: -0.025em;
   color: var(--texte);
 }
-
-
-
-
 
 .hero-carte {
   display: flex;
@@ -832,8 +793,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   background: var(--carte-doux);
   transform: translateY(-1px);
 }
-
-
 
 /* ---- 7. Fil de discussion éditorial -------------------------------------- */
 .msgs {
@@ -888,8 +847,7 @@ html[data-theme="light"] .chat-shell.est-vide {
 }
 
 /* Actions discrètes sous chaque message (Copier, Régénérer) */
-.message-actions,
-.msg-actions {
+.message-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -897,7 +855,6 @@ html[data-theme="light"] .chat-shell.est-vide {
   opacity: 0.7;
   transition: opacity 140ms var(--ease);
 }
-body.athena-gen-en-cours #msgs > .row.bot:last-child .msg-actions,
 body.athena-gen-en-cours #msgs > .row.bot:last-child .message-actions {
   display: none !important;
 }
@@ -1293,41 +1250,48 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   font-family: var(--mono);
   font-size: 0.8rem;
 }
-/* Lignes d'outils plates 1-ligne (Shell, Lecture, Recherche, Exécution, Navigateur) */
-.md pre.outil-ligne {
+/* Lignes d'outils plates 1-ligne (Terminal/Shell, Lecture, Recherche, Liste, Exécution, Navigateur)
+   Sans fond lourd, avec tiroir animé fluide (CSS Grid 0fr <-> 1fr) */
+.md pre.outil-ligne,
+.md pre.outil-ligne.deplie,
+.md pre.outil-ligne.en-cours {
   display: block;
-  margin: 6px 0;
-  border-radius: var(--rayon-s);
-  border: 1px solid transparent;
-  background: transparent;
-  overflow: hidden;
-  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+  margin: 4px 0;
+  border-radius: 0;
+  border: none;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible;
 }
-.md pre.outil-ligne.deplie {
-  border-color: var(--bord);
-  background: var(--fond-code-bloc);
-  margin: 10px 0;
-}
-.md pre.outil-ligne > .code-tete {
-  padding: 3px 2px;
-  background: transparent;
+.md pre.outil-ligne > .code-tete,
+.md pre.outil-ligne.deplie > .code-tete,
+.md pre.outil-ligne.en-cours > .code-tete {
+  display: flex;
+  align-items: center;
+  padding: 5px 2px;
+  background: transparent !important;
+  border: none;
   border-bottom: none;
   cursor: pointer;
-  gap: 9px;
+  gap: 8px;
+  border-radius: 6px;
+  user-select: none;
+  transition: color 150ms var(--ease), opacity 150ms var(--ease);
 }
-.md pre.outil-ligne.deplie > .code-tete {
-  padding: 7px 11px;
-  border-bottom: 1px solid var(--bord);
-  background: color-mix(in srgb, var(--carte) 70%, transparent);
+.md pre.outil-ligne > .code-tete:hover .code-lang,
+.md pre.outil-ligne > .code-tete:hover .outil-ico,
+.md pre.outil-ligne > .code-tete:hover .outil-chev {
+  color: var(--texte);
 }
 .md pre.outil-ligne > .code-tete .code-lang {
   font-family: var(--police);
   font-size: 0.84rem;
-  font-weight: 450;
+  font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
   color: var(--texte-muet);
   flex: 0 0 auto;
+  transition: color 150ms var(--ease);
 }
 .md pre.outil-ligne .outil-ico {
   display: inline-flex;
@@ -1335,6 +1299,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   justify-content: center;
   color: var(--texte-muet);
   flex: 0 0 auto;
+  transition: color 150ms var(--ease);
 }
 .md pre.outil-ligne .outil-ico .ico { width: 14px; height: 14px; }
 .md pre.outil-ligne .outil-apercu {
@@ -1371,40 +1336,92 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   align-items: center;
   flex: 0 0 auto;
   color: var(--texte-muet);
-  transition: transform 140ms var(--ease), color 120ms var(--ease);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms var(--ease);
 }
 .md pre.outil-ligne .outil-chev .ico { width: 14px; height: 14px; }
-.md pre.outil-ligne.deplie .outil-chev { transform: rotate(90deg); color: var(--texte); }
-.md pre.outil-ligne:not(.deplie) > .code-tete .code-actions {
+.md pre.outil-ligne.deplie .outil-chev,
+.md pre.outil-ligne.en-cours .outil-chev {
+  transform: rotate(90deg);
+  color: var(--texte);
+}
+.md pre.outil-ligne > .code-tete .code-actions {
   opacity: 0;
   pointer-events: none;
-  width: 0;
-  overflow: hidden;
+  transition: opacity 160ms var(--ease);
 }
-.md pre.outil-ligne:not(.deplie):hover > .code-tete .code-actions {
+.md pre.outil-ligne:hover > .code-tete .code-actions,
+.md pre.outil-ligne.deplie > .code-tete .code-actions,
+.md pre.outil-ligne:focus-within > .code-tete .code-actions {
   opacity: 1;
   pointer-events: auto;
-  width: auto;
 }
-.md pre.outil-ligne:not(.deplie) > code,
-.md pre.outil-ligne:not(.deplie) > .exec-sortie {
+/* Tiroir fluide CSS Grid : animation douce à l'ouverture ET à la fermeture */
+.md pre.outil-ligne > .outil-tiroir {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.md pre.outil-ligne.deplie > .outil-tiroir,
+.md pre.outil-ligne.en-cours > .outil-tiroir {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+.md pre.outil-ligne > .outil-tiroir > .outil-tiroir-inner {
+  overflow: hidden;
+  min-height: 0;
+  margin-left: 7px;
+  padding-left: 14px;
+  border-left: 1px solid var(--bord);
+  transform: translateY(-4px);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.md pre.outil-ligne.deplie > .outil-tiroir > .outil-tiroir-inner,
+.md pre.outil-ligne.en-cours > .outil-tiroir > .outil-tiroir-inner {
+  transform: translateY(0);
+}
+/* Compatibilité si un bloc outil n'a pas encore de .outil-tiroir */
+.md pre.outil-ligne:not(.deplie):not(.en-cours) > code,
+.md pre.outil-ligne:not(.deplie):not(.en-cours) > .exec-sortie {
   display: none;
 }
-.md pre.outil-ligne > .exec-sortie {
+.md pre.outil-ligne code {
+  display: block;
+  padding: 6px 0 4px;
   margin: 0;
-  padding: 10px 12px;
-  border-top: 1px solid var(--bord);
-  max-height: 240px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--texte);
+  background: transparent !important;
+  overflow-x: auto;
+}
+.md pre.outil-ligne .exec-sortie {
+  margin: 0;
+  padding: 4px 0 8px;
+  border-top: none;
+  max-height: 260px;
   overflow: auto;
   font-family: var(--mono);
   font-size: 0.78rem;
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--texte-doux);
-  background: color-mix(in srgb, var(--fond) 60%, var(--fond-code-bloc));
+  background: transparent !important;
 }
-.md pre.outil-ligne > .exec-sortie.err { color: var(--danger-texte); }
+.md pre.outil-ligne .exec-sortie.err { color: var(--danger-texte); }
+@media (prefers-reduced-motion: reduce) {
+  .md pre.outil-ligne > .outil-tiroir,
+  .md pre.outil-ligne > .outil-tiroir > .outil-tiroir-inner,
+  .md pre.outil-ligne .outil-chev {
+    transition: none !important;
+  }
+}
 .exec-bloc,
 .read-bloc,
 .run-bloc,
@@ -1441,23 +1458,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   border-color: var(--marque);
   color: var(--marque);
 }
-.panneau-fichier {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 9px;
-  border-radius: var(--rayon-s);
-  background: transparent;
-  color: var(--texte);
-  font-size: 0.83rem;
-  text-align: left;
-}
-.panneau-fichier:hover { background: var(--carte-doux); }
-
-
-
 
 /* Cartes fichiers & patches regroupées (style screen : bordure fine + diff +N/-M) */
 .file-bloc {
@@ -1551,7 +1551,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 }
 .file-diff-plus { color: #3fb950; }
 .file-diff-moins { color: #f85149; }
-.file-taille,
 .file-statut {
   font-size: 0.74rem;
   color: var(--texte-muet);
@@ -1699,10 +1698,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte-muet);
 }
 
-
-
-.composeur-barre-gauche,
-.composeur-barre-droite,
 .composeur-modele {
   display: flex;
   align-items: center;
@@ -1771,8 +1766,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   opacity: 0.75;
 }
 
-
-
 /* Bouton Envoyer signature cuivre */
 .btn-envoyer {
   width: 34px;
@@ -1798,8 +1791,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   opacity: 0.4;
   cursor: not-allowed;
 }
-
-
 
 /* Popovers réglages & contexte : compacts, nets, au-dessus de tout */
 .hud-modeles {
@@ -1845,13 +1836,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   background: var(--carte-doux);
   color: var(--texte-doux);
 }
-.hud-section-titre.hud-section-statique {
-  cursor: default;
-}
-.hud-section-titre.hud-section-statique:hover {
-  background: transparent;
-  color: var(--texte-muet);
-}
+
 .hud-section-fleche {
   font-size: 0.76rem;
   transition: transform 140ms var(--ease);
@@ -1866,7 +1851,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   margin-bottom: 4px;
 }
 
-.hud-modele-item,
 .hud-item {
   display: flex;
   align-items: center;
@@ -1882,9 +1866,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   cursor: pointer;
   transition: background-color 120ms var(--ease);
 }
-.hud-modele-item:hover,
 .hud-item:hover { background: var(--carte-doux); }
-.hud-modele-item.actif,
 .hud-item.actif {
   background: var(--primaire-doux);
 }
@@ -1929,12 +1911,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   white-space: nowrap;
 }
 
-
-.hud-badge.actif {
-  background: color-mix(in srgb, var(--marque) 18%, transparent);
-  color: var(--marque);
-}
-
 .hud-actions {
   display: flex;
   align-items: center;
@@ -1962,17 +1938,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   color: var(--texte);
 }
 
-
-
-
-.hud-effort-pill.actif {
-  background: var(--primaire-doux);
-  border-color: color-mix(in srgb, var(--marque) 45%, transparent);
-  color: var(--marque);
-  font-weight: 600;
-}
-
-
 .hud-vide {
   margin: 0;
   padding: 8px;
@@ -1984,27 +1949,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 #hud-contexte {
   width: 268px;
   padding: 14px 16px;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-#hud-contexte .hud-contexte-note,
-#hud-contexte .hud-note {
-  margin: 11px 0 0;
-  padding: 9px 0 0;
-  border-top: 1px solid var(--bord);
-  font-size: 0.73rem;
-  line-height: 1.45;
-  color: var(--texte-muet);
 }
 
 /* ---- 9. Plan de travail, Modales, Paramètres & Drawers HUD --------------- */
@@ -2040,8 +1984,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   padding: 12px 14px;
 }
 
-
-
 .workspace-view {
   max-width: 820px;
   margin: 0 auto;
@@ -2049,8 +1991,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   padding: 18px 20px 32px;
 }
 
-.hud-parametres,
-.workspace-view.settings-view.hud-parametres {
+.hud-parametres {
   position: fixed;
   top: 6vh;
   left: 50%;
@@ -2081,8 +2022,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   cursor: pointer;
 }
 .hud-croix:hover { color: var(--texte); border-color: var(--bord-fort); }
-
-
 
 .settings-tab {
   padding: 8px 12px;
@@ -2144,7 +2083,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 }
 .navigateur-actions,
 .interpreteur-actions { display: flex; align-items: center; gap: 4px; }
-.btn-navigateur-fermer,
 .btn-interpreteur {
   height: 30px;
   padding: 0 9px;
@@ -2265,8 +2203,7 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 .diff-ajout { color: var(--ok); }
 .diff-supp { color: var(--danger-texte); }
 
-.toast,
-.toast-msg {
+.toast {
   position: fixed;
   left: 50%;
   bottom: 124px;
@@ -2684,7 +2621,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   letter-spacing: -0.01em;
 }
 
-.ctx-model-pill .ico { width: 12px; height: 12px; flex-shrink: 0; color: var(--texte-muet); }
 .ctx-metric-row {
   display: flex;
   align-items: baseline;
@@ -3011,34 +2947,8 @@ button:disabled {
   }
 }
 
-/* ---- shadcn AI Elements Terminal (.sh-terminal) -------------------------- */
-.md pre.outil-ligne.exec-bloc.deplie,
-.md pre.outil-ligne.run-bloc.deplie {
-  border-color: var(--bord-fort);
-  border-radius: 10px;
-  background: var(--fond-code-bloc);
-  box-shadow: var(--ombre-douce);
-}
-.md pre.outil-ligne.exec-bloc.deplie > .code-tete,
-.md pre.outil-ligne.run-bloc.deplie > .code-tete {
-  background: var(--carte);
-  border-bottom: 1px solid var(--bord);
-}
-.md pre.outil-ligne.exec-bloc.deplie > code,
-.md pre.outil-ligne.run-bloc.deplie > code {
-  display: block;
-  padding: 10px 14px;
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  color: var(--texte);
-  background: transparent;
-}
-.md pre.outil-ligne.exec-bloc.deplie > code::before {
-  content: "$ ";
-  color: var(--texte-muet);
-  user-select: none;
-}
-.md pre.outil-ligne > .exec-sortie.en-cours::after {
+/* ---- Terminal curseur clignotant pendant exécution ----------------------- */
+.md pre.outil-ligne .exec-sortie.en-cours::after {
   content: "";
   display: inline-block;
   width: 6px;
@@ -3092,25 +3002,6 @@ button:disabled {
   line-height: 1.55;
   tab-size: 2;
 }
-.md pre.ui-code .ui-code__wrap {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--texte-muet);
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-.md pre.ui-code .ui-code__wrap:hover,
-.md pre.ui-code.wrap .ui-code__wrap {
-  background: var(--carte-doux);
-  color: var(--texte);
-}
-.md pre.ui-code .ui-code__wrap .ico { width: 14px; height: 14px; }
 
 /* ---- shadcn Attachment (.file-chip & .fichier-joint-item) ---------------- */
 .fichier-joint {
@@ -3189,55 +3080,49 @@ button:disabled {
    - coss Composer 7 layout adaptatif (.composeur-carte[data-layout="inline"])
    ========================================================================== */
 
-/* ---- 1. shadcn AI Elements Terminal (.sh-term) --------------------------- */
-.md pre.sh-term {
+/* ---- 1. Terminal intégré dans le chat (sans fond, tiroir fluide) --------- */
+.md pre.sh-term,
+.md pre.sh-term.deplie,
+.md pre.sh-term.en-cours {
   display: block;
-  margin: 8px 0;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: transparent;
-  overflow: hidden;
-  transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+  margin: 6px 0;
+  border-radius: 0;
+  border: none;
+  background: transparent !important;
+  box-shadow: none !important;
 }
-/* ---- 1. Terminal intégré dans le chat (adaptatif Dark/Light) ------------ */
-.md pre.sh-term {
-  margin: 10px 0;
-  border-radius: 10px;
-  border: 1px solid var(--terminal-bord);
-  background: var(--terminal-bg);
-  overflow: hidden;
-  box-shadow: none;
-}
-.md pre.sh-term > .code-tete {
+.md pre.sh-term > .code-tete,
+.md pre.sh-term.deplie > .code-tete,
+.md pre.sh-term.en-cours > .code-tete {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 14px;
-  background: var(--terminal-bg);
-  border-bottom: 1px solid var(--terminal-bord);
-  cursor: pointer;
-}
-.md pre.sh-term:not(.deplie):not(.en-cours) > .code-tete {
+  padding: 5px 2px;
+  background: transparent !important;
   border-bottom: none;
+  cursor: pointer;
 }
 .md pre.sh-term .sh-term__verb {
   font-family: var(--police);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--terminal-texte);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--texte-muet);
   flex: 0 0 auto;
+}
+.md pre.sh-term > .code-tete:hover .sh-term__verb {
+  color: var(--texte);
 }
 .md pre.sh-term .sh-term__badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: 6px;
   font-family: var(--mono);
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
-  background: var(--carte-doux);
-  color: var(--texte-doux);
+  background: transparent;
+  color: var(--texte-muet);
   flex: 0 0 auto;
 }
 .md pre.sh-term .sh-term__badge:empty { display: none; }
@@ -3245,83 +3130,58 @@ button:disabled {
 .md pre.sh-term.en-cours .outil-ico .ico {
   animation: athenaSpin 900ms linear infinite;
 }
-@keyframes athenaSpin {
-  to { transform: rotate(360deg); }
-}
 .md pre.sh-term .sh-term__badge .ico { width: 12px; height: 12px; }
-.md pre.sh-term:not(.deplie):not(.en-cours) > code,
-.md pre.sh-term:not(.deplie):not(.en-cours) > .exec-sortie {
-  display: none;
-}
-.md pre.sh-term.deplie > code,
-.md pre.sh-term.en-cours > code {
+.md pre.sh-term code {
   display: block;
-  padding: 12px 16px 8px;
+  padding: 6px 0 4px;
   margin: 0;
   font-family: var(--mono);
-  font-size: 0.82rem;
-  line-height: 1.6;
-  color: var(--terminal-texte);
-  background: var(--terminal-bg);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--texte);
+  background: transparent !important;
   overflow-x: auto;
 }
-.md pre.sh-term.deplie > code::before,
-.md pre.sh-term.en-cours > code::before {
-  content: "PS> ";
+.md pre.sh-term code::before {
+  content: "$ ";
   color: var(--texte-muet);
   user-select: none;
 }
-.md pre.sh-term > .exec-sortie {
+.md pre.sh-term .exec-sortie {
   margin: 0;
-  padding: 6px 16px 14px;
+  padding: 4px 0 8px;
   border-top: none;
   max-height: 300px;
   overflow: auto;
   font-family: var(--mono);
-  font-size: 0.8rem;
-  line-height: 1.6;
+  font-size: 0.78rem;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--terminal-texte-doux);
-  background: var(--terminal-bg);
+  color: var(--texte-doux);
+  background: transparent !important;
 }
-.md pre.sh-term > .exec-sortie.err,
-.md pre.outil-ligne > .exec-sortie.err { color: #a1a1aa; }
+.md pre.sh-term .exec-sortie.err,
+.md pre.outil-ligne .exec-sortie.err { color: var(--texte-muet); }
 .md pre.sh-term > .code-tete .code-actions {
-  opacity: 1 !important;
-  pointer-events: auto !important;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease);
+}
+.md pre.sh-term:hover > .code-tete .code-actions,
+.md pre.sh-term.deplie > .code-tete .code-actions,
+.md pre.sh-term:focus-within > .code-tete .code-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
 /* Modèles autonomes : pas de boutons manuels Exécuter/Lire, pas de carte Actions terminées, pas d'étapes Appel... */
 .md pre .code-exec,
-.md pre .code-read,
 .ui-progress--live,
 .activite-etapes {
   display: none !important;
 }
 
 /* ---- 2. MagicUI File Tree (.mui-tree) ------------------------------------ */
-
-
-
-
-.mui-tree__file.actif {
-  background: var(--carte-survol);
-  color: var(--texte);
-  font-weight: 500;
-}
-.mui-tree__folder-btn .ico,
-.mui-tree__file .ico {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  color: var(--texte-muet);
-}
-.mui-tree__file:hover .ico,
-.mui-tree__file.actif .ico { color: var(--texte); }
-
-
-
-
 
 /* ---- 3. shadcn AI Elements Model Selector (2 menus + recherche) ---------- */
 
@@ -3346,17 +3206,11 @@ button:disabled {
 }
 .sh-ms-search::placeholder { color: var(--texte-muet); }
 
-.sh-ms-check .ico { width: 14px; height: 14px; }
-
 .hud-section-titre { white-space: nowrap; }
 .hud-modeles { padding-bottom: 10px; }
 .ctx-title { white-space: nowrap; }
 
 .side-item.conversation-item { text-align: left; }
-
-
-.sh-ms-radio.actif { color: var(--texte); font-weight: 500; background: var(--carte-doux); }
-.sh-ms-radio .ico { width: 14px; height: 14px; }
 
 /* ---- 4. Composeur structuré en 2 zones (haut : écriture, bas : outils) --- */
 .composeur-carte {
@@ -3383,14 +3237,7 @@ button:disabled {
   padding: 0;
   line-height: 1.55;
 }
-.composeur-carte .composeur-barre {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 10px 9px 12px;
-  border-top: none;
-}
+
 .composeur-carte .btn-envoyer {
   width: 28px;
   height: 28px;
@@ -3402,19 +3249,6 @@ button:disabled {
 .composeur-carte .btn-envoyer .ico {
   width: 14px;
   height: 14px;
-}
-.composeur-carte .composeur-barre-gauche {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-.composeur-carte .composeur-barre-droite {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
 }
 
 /* ---- 5. Sidebar droite Obsidian Minimal (Main Menu, Fichiers, Code, Terminal, Navigateur) --- */
@@ -3856,8 +3690,6 @@ button:disabled {
 .meta-pill-btn .ico { width: 14px; height: 14px; }
 .meta-pill-btn .meta-chev { width: 12px; height: 12px; opacity: 0.7; }
 
-.meta-agent-badge .ico { width: 14px; height: 14px; }
-
 .hud-dossiers {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -3913,14 +3745,7 @@ button:disabled {
 .hud-dossier-sep { height: 1px; background: var(--bord); margin: 4px 6px; }
 
 /* Slider segmenté Effort (Faster -> Smarter, adaptatif par modèle) */
-#hud-efforts.sh-ms-effort-menu {
-  width: 284px;
-  min-width: 284px;
-  max-width: min(300px, 90vw);
-  overflow: hidden;
-  padding: 4px;
-  box-sizing: border-box;
-}
+
 .eff-slider-wrap {
   width: 100%;
   min-width: 0;
@@ -3993,15 +3818,6 @@ button:disabled {
 
 /* Bouton dossier actif de la conversation (header) */
 
-.btn-dossier-convo:hover,
-.btn-dossier-convo.actif {
-  background: var(--carte-doux);
-  color: var(--texte);
-  border-color: var(--bord-fort);
-}
-.btn-dossier-convo .ico { width: 14px; height: 14px; flex-shrink: 0; }
-
-
 /* Animations fluides globales + Figma Radio Model Selector + Slider Effort glissable */
 @keyframes athenaPopIn {
   from { opacity: 0; transform: translateY(8px) scale(0.97); }
@@ -4027,7 +3843,6 @@ button,
 .meta-ctx-pill,
 .hud-item,
 .hud-dossier-item,
-.rside-item,
 .bascule {
   transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
               color 160ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -4611,9 +4426,7 @@ button:active:not(:disabled),
   padding-right: 18px;
   transition: background-color 90ms ease;
 }
-.rside-code-body.is-wrap .rside-code-row {
-  min-width: 0;
-}
+
 .rside-code-row:hover {
   background: color-mix(in srgb, var(--carte-doux) 75%, transparent);
 }
@@ -4623,9 +4436,7 @@ button:active:not(:disabled),
 .rside-code-row.is-match {
   background: color-mix(in srgb, #3b82f6 16%, transparent);
 }
-.rside-code-row.is-match-cur {
-  background: color-mix(in srgb, #3b82f6 28%, transparent);
-}
+
 .rside-code-row.diff-add {
   background: color-mix(in srgb, var(--ok) 12%, transparent);
 }
@@ -4661,13 +4472,6 @@ button:active:not(:disabled),
   white-space: pre;
   tab-size: 2;
 }
-.rside-code-body.is-wrap .rside-code-txt {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-
-
 
 .rside-code-body.is-md-preview {
   background: var(--fond);
@@ -5224,11 +5028,7 @@ button:active:not(:disabled),
   color: var(--texte-doux);
 }
 .bui-body .cles-message:empty { display: none; }
-.bui-body .shortcuts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+
 .bui-body .shortcut-row {
   display: flex;
   align-items: center;
@@ -5355,17 +5155,31 @@ button:active:not(:disabled),
 }
 .bui-key-del:hover { background: var(--danger-fond); color: var(--danger-texte); }
 .bui-key-del .ico { width: 14px; height: 14px; }
-/* shadcn Reasoning — carte épurée persistante (live + historique) */
+/* shadcn Reasoning — carte épurée persistante + animation fluide ouverture/fermeture */
 .activite-live.sh-reasoning {
   margin: 0 0 10px;
+  interpolate-size: allow-keywords;
+}
+.activite-live.sh-reasoning::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    block-size 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    content-visibility 240ms allow-discrete;
+}
+.activite-live.sh-reasoning[open]::details-content {
+  block-size: auto;
+  opacity: 1;
 }
 .activite-live.sh-reasoning > .activite-tete {
   padding: 4px 8px 4px 2px;
   border-radius: 7px;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: color 140ms ease;
 }
 .activite-live.sh-reasoning > .activite-tete:hover {
-  background: var(--carte-doux);
+  background: transparent;
   color: var(--texte);
 }
 .activite-live.sh-reasoning > .activite-corps {
@@ -5425,15 +5239,6 @@ button:active:not(:disabled),
 }
 
 /* ==================== GIT NATIF, MÉMOIRE ATHENA.MD, PTY & ORCHESTRATEUR ==================== */
-
-
-.hud-git {
-  min-width: 260px;
-  max-width: min(360px, calc(100vw - 24px));
-}
-
-
-
 
 .hud-git-st {
   flex: 0 0 22px;
@@ -5501,13 +5306,7 @@ button:active:not(:disabled),
   flex: 0 0 7px;
   background: var(--texte-muet);
 }
-.rside-orch-row.status-running .rside-orch-dot {
-  background: var(--texte);
-  animation: orchPulse 1.2s ease-in-out infinite;
-}
-.rside-orch-row.status-done .rside-orch-dot {
-  background: var(--texte-doux);
-}
+
 @keyframes orchPulse {
   0%, 100% { opacity: 0.35; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.15); }
@@ -5668,9 +5467,7 @@ body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions {
 
 /* 4. BoardUI Button (https://www.boardui.com/components/button) */
 .ui-button,
-.btn-nouvelle,
-.setting-btn,
-.bui-btn {
+.btn-nouvelle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5697,15 +5494,13 @@ body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions {
   width: 32px;
   padding: 0;
 }
-.ui-button[data-variant="secondary"],
-.setting-btn {
+.ui-button[data-variant="secondary"] {
   background: var(--carte);
   color: var(--texte);
   border: 1px solid var(--bord-fort);
   box-shadow: var(--bui-shadow-xs);
 }
-.ui-button[data-variant="secondary"]:hover:not(:disabled),
-.setting-btn:hover:not(:disabled) {
+.ui-button[data-variant="secondary"]:hover:not(:disabled) {
   background: var(--survol);
   border-color: var(--bord-fort);
 }
@@ -5995,8 +5790,7 @@ select.setting-champ:focus-visible,
   border-right: 1px solid var(--bord) !important;
   padding: 20px 12px !important;
 }
-.bui-settings-modal .bui-nav-group,
-.bui-settings-modal .bui-nav-group-title {
+.bui-settings-modal .bui-nav-group {
   font-size: 0.74rem !important;
   font-weight: 500 !important;
   color: var(--texte-muet) !important;
@@ -6055,9 +5849,7 @@ select.setting-champ:focus-visible,
   flex-direction: column;
   gap: 10px;
 }
-.bui-settings-modal .setting-row,
-.bui-settings-modal .pref-item,
-.bui-settings-modal .bui-card-row {
+.bui-settings-modal .setting-row {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
@@ -6183,12 +5975,21 @@ select.setting-champ:focus-visible,
   display: none !important;
 }
 
-/* Masquer visuellement les UI internes athena-plan et athena-write/athena-file/patch */
+/* Masquer visuellement l'UI interne athena-plan (les cartes .file-bloc restent visibles) */
 #hud-plan,
 .hud-plan,
-.md pre.plan-bloc,
-.md .file-bloc,
-.file-bloc,
-.patch-bloc {
+.md pre.plan-bloc {
   display: none !important;
+}
+
+/* Animations fluides d'apparition pour les popovers et modales */
+@keyframes athenaPopIn {
+  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+#hud-dossiers:not([hidden]),
+#hud-modeles:not([hidden]),
+#hud-contexte:not([hidden]),
+.bui-settings-modal:not([hidden]) {
+  animation: athenaPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

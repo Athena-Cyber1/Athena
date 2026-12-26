@@ -55,7 +55,7 @@ const $ = (id) => document.getElementById(id);
 const MODE_QA = new URLSearchParams(location.search).has('qa');
 function publierHooks(nom, obj) { if (MODE_QA) window[nom] = obj; }
 const msgsEl = $('msgs'), saisieEl = $('saisie'), btnEl = $('btn');
-const titreConversationEl = $('titre-conversation'), partagerEl = null;
+const titreConversationEl = $('titre-conversation');
 /* v20261001 : liste des fichiers de la conversation (bouton à gauche de
    « Partager ») + HUD interpréteur HTML à droite (la page se rétracte). */
 const listeFichiersEl = $('liste-fichiers'), panneauFichiersEl = $('panneau-fichiers');
@@ -332,7 +332,6 @@ function appelAgent(chemin, options, ms) {
 }
 /* v20261007 (di) — MINUTERIES DE FOND : UN SEUL POINT D'ARRÊT.
    Audit : 5 setInterval pour 3 clearInterval. Vérification une par une :
-   - `minuteurEntrainement` est apparié (clearInterval + remise à null) ;
    - le minuteur de L4727 s'arrête tout seul quand son nœud quitte le DOM
      (`if (!det.isConnected) clearInterval(...)`) ;
    - les deux derniers (sonder 25 s, majBadgeContexte 5 s) étaient créés une
@@ -1408,7 +1407,6 @@ function ouvrirConversation(id) {
      conversation affichée — toute création/changement de conversation les
      ferme (sinon le HUD persiste avec le code de l'ancienne discussion). */
   fermerInterpreteur();
-  fermerHudFichier();
   setTimeout(() => rafraichirArbreFichiersSiOuvert(), 0);
   /* v20261006 (sessions) : les puces de pièces jointes NON ENVOYÉES ne
      suivent pas l'utilisateur d'une conversation à l'autre — fichiersJoints
@@ -1548,287 +1546,53 @@ function nouvelleDiscussion() {
   ouvrirConversation(c.id);
 }
 
-/* ---------- Copie de messages ---------- */
+/* ---------- Copie, Modale sobre & Toast (délégués à docs/modals-ui.js) ---------- */
 function copierTexteRepli(texte, fini) {
-  /* v20260922j (bug 14) : un execCommand qui lançait laissait la textarea
-     dans le DOM (fuite) et sautait fini() (aucun retour visuel) — le bloc
-     try/finally garantit le nettoyage et le retour dans TOUS les cas. */
+  if (window.AthenaModals) return window.AthenaModals.copierTexteRepli(texte, fini);
   const z = document.createElement('textarea');
-  z.value = texte;
+  z.value = String(texte ?? '');
   z.setAttribute('readonly', '');
   z.style.position = 'fixed';
   z.style.opacity = '0';
   document.body.appendChild(z);
-  try {
-    z.select();
-    document.execCommand('copy');
-    fini();
-  } catch { /* copie impossible */ }
+  try { z.select(); document.execCommand('copy'); if (fini) fini(); } catch {}
   finally { z.remove(); }
 }
 function copierTexte(texte, bouton) {
-  const spanOrig = bouton && bouton.querySelector ? bouton.querySelector('span') : null;
-  const labelOrig = spanOrig ? spanOrig.textContent : '';
-  const fini = () => {
-    if (labelOrig) {
-      const spOk = document.createElement('span');
-      spOk.textContent = 'Copié';
-      bouton.replaceChildren(icoSvg('check'), spOk);
-    } else {
-      bouton.replaceChildren(icoSvg('check'));
-    }
-    bouton.classList.add('copie-ok');
-    setTimeout(() => {
-      if (labelOrig) {
-        const sp = document.createElement('span');
-        sp.textContent = labelOrig;
-        bouton.replaceChildren(icoSvg('copy'), sp);
-      } else {
-        bouton.replaceChildren(icoSvg('copy'));
-      }
-      bouton.classList.remove('copie-ok');
-    }, 1200);
-  };
+  if (window.AthenaModals) return window.AthenaModals.copierTexte(texte, bouton, icoSvg);
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(texte).then(fini).catch(() => copierTexteRepli(texte, fini));
-  } else copierTexteRepli(texte, fini);
+    navigator.clipboard.writeText(String(texte ?? '')).catch(() => copierTexteRepli(texte));
+  } else copierTexteRepli(texte);
 }
-
-/* ---------- v9.4 — Modale sobre (remplace confirm/prompt/alert natifs) ----------
-   Les boîtes natives ne sont pas stylées, bloquent le thread de rendu et
-   cassent l'identité sobre de l'atelier. Composant minimal à promesse :
-   attente non bloquante, Escape = annuler, Entrée = confirmer, focus géré. */
-function boiteModale({ titre, message, champ = null, labelOk = 'Confirmer', labelAnnuler = 'Annuler', danger = false, info = false }) {
-  return new Promise((resoudre) => {
-    /* v20260926d (kimi) : pile des modales — Escape ne ferme que la DERNIÈRE
-       (avant, deux modales empilées se fermaient d'un coup : stopPropagation
-       ne bloque pas les autres listeners document). */
-    if (!window.__modalesAthena) window.__modalesAthena = [];
-    const precedentFocus = document.activeElement;
-    const voile = document.createElement('div');
-    voile.className = 'voile-modale';
-    voile.setAttribute('role', 'dialog');
-    voile.setAttribute('aria-modal', 'true');
-    voile.setAttribute('aria-label', titre);
-    const boite = document.createElement('div');
-    boite.className = 'modale';
-    const h = document.createElement('h3');
-    h.textContent = titre;
-    const p = document.createElement('div');
-    p.className = 'modale-message';
-    p.textContent = message;
-    boite.append(h, p);
-    let input = null;
-    if (champ !== null) {
-      input = document.createElement('input');
-      input.className = 'modale-champ';
-      input.value = champ;
-      input.maxLength = 60;
-      input.setAttribute('aria-label', titre);
-      boite.appendChild(input);
-    }
-    const actions = document.createElement('div');
-    actions.className = 'modale-actions';
-    const fermer = (ok) => {
-      document.removeEventListener('keydown', surTouche);
-      const pile = window.__modalesAthena || [];
-      const idx = pile.indexOf(voile);
-      if (idx >= 0) pile.splice(idx, 1);
-      voile.remove();
-      /* v20260926d : le focus revient à l'élément déclencheur. */
-      try {
-        if (precedentFocus && precedentFocus.isConnected && typeof precedentFocus.focus === 'function') precedentFocus.focus();
-      } catch { /* focus optionnel */ }
-      resoudre(ok ? (champ !== null ? (input.value.trim() || null) : true) : null);
-    };
-    if (!info) {
-      const annuler = document.createElement('button');
-      annuler.type = 'button';
-      annuler.textContent = labelAnnuler;
-      annuler.addEventListener('click', () => fermer(false));
-      actions.appendChild(annuler);
-    }
-    const ok = document.createElement('button');
-    ok.type = 'button';
-    ok.textContent = labelOk;
-    ok.className = danger ? 'modale-danger' : 'modale-principal';
-    ok.addEventListener('click', () => fermer(true));
-    actions.appendChild(ok);
-    boite.appendChild(actions);
-    voile.appendChild(boite);
-    voile.addEventListener('mousedown', (e) => { if (e.target === voile) fermer(false); });
-    const piegerTab = (e) => {
-      const focusables = [...voile.querySelectorAll('button, input, [tabindex]')].filter((el) => !el.disabled);
-      if (!focusables.length) return;
-      const premier = focusables[0];
-      const dernier = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === premier) { e.preventDefault(); dernier.focus(); }
-      else if (!e.shiftKey && document.activeElement === dernier) { e.preventDefault(); premier.focus(); }
-    };
-    const surTouche = (e) => {
-      /* v20260926d : seule la modale du dessus réagit (pile) + piège Tab. */
-      const pile = window.__modalesAthena || [];
-      if (pile.length && pile[pile.length - 1] !== voile) return;
-      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); fermer(false); return; }
-      if (e.key === 'Tab') piegerTab(e);
-    };
-    document.addEventListener('keydown', surTouche);
-    window.__modalesAthena.push(voile);
-    document.body.appendChild(voile);
-    /* NB : le focus va au champ (ou au bouton) ; Escape/Entrée sont traités
-       LOCALEMENT (puis stopPropagation) car stopPropagation empêcherait
-       sinon l'événement d'atteindre le listener document — Échap semblerait
-       inopérant (bug attrapé par la QA navigateur v9.4). */
-    const surToucheChamp = (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); fermer(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); fermer(false); }
-      /* v20260926d : le piège Tab vit aussi ici — ce handler stoppe la
-         propagation, la version document ne verrait jamais Tab sinon. */
-      else if (e.key === 'Tab') piegerTab(e);
-      e.stopPropagation(); // pas de raccourci global du chat derrière la modale
-    };
-    if (input) {
-      input.addEventListener('keydown', surToucheChamp);
-      input.focus();
-      input.select();
-    } else {
-      ok.addEventListener('keydown', surToucheChamp);
-      ok.focus();
-    }
-  });
+function boiteModale(opts) {
+  if (window.AthenaModals) return window.AthenaModals.boiteModale(opts);
+  return Promise.resolve(opts && opts.info ? true : null);
 }
-
-/* ---------- v banc 20261006 — Journal debug (§3 observabilité) ----------
-   window.__athenaDebug : traces par appel (émet le shim, {type:'trace'})
-   + journal des erreurs de cascade ({debug} sur l'événement erreur).
-   dernierTracer : trace du dernier appel, consommee par le journal de
-   debogage (v20261007 (ey) : plus d'affichage « via <modele> »). */
 window.__athenaDebug = { traces: [], journal: [] };
 let dernierTracer = null;
-
-/* ---------- v20260922j — Toast sobre (notification non bloquante) ----------
-   Une réponse terminée PENDANT que l'utilisateur est ailleurs (autre
-   conversation, Paramètres) ne doit ni être injectée dans la mauvaise vue
-   ni disparaître sans un mot : toast discret avec action « Ouvrir »,
-   auto-dismiss 6 s, un seul à la fois (bug 3). */
-let toastActif = null;
 function notifier(message, action) {
-  if (toastActif) toastActif.remove();
-  if (!action) return; /* Aucun commentaire de pied de page (toasts informatifs supprimés définitivement). */
-  /* v20260926d (kimi) : appel précoce (avant le rendu du shell) = crash. */
-  const shellEl = document.querySelector('.chat-shell');
-  if (!shellEl) return;
-  const t = document.createElement('div');
-  t.className = 'toast-notice';
-  t.setAttribute('role', 'status');
-  const span = document.createElement('span');
-  span.className = 'toast-message';
-  span.textContent = message;
-  t.appendChild(span);
-  if (action) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'toast-action';
-    b.textContent = action.label || 'Ouvrir';
-    b.addEventListener('click', () => {
-      t.remove();
-      if (toastActif === t) toastActif = null;
-      action.action();
-    });
-    t.appendChild(b);
-  }
-  shellEl.appendChild(t);
-  toastActif = t;
-  setTimeout(() => {
-    if (!t.isConnected) return;
-    t.classList.add('part');
-    setTimeout(() => {
-      t.remove();
-      if (toastActif === t) toastActif = null;
-    }, 260);
-  }, 6000);
+  if (window.AthenaModals) return window.AthenaModals.notifier(message, action);
 }
 
-/* ---------- Export Markdown (une conversation ou toutes) ---------- */
+/* ---------- Export & Import Markdown (délégués à docs/chat-export.js) ---------- */
 function slugFichier(titre) {
-  const base = (titre || '')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-  return base || 'conversation';
+  if (window.AthenaExport) return window.AthenaExport.slugFichier(titre);
+  return String(titre || 'conversation').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) || 'conversation';
 }
 function horodatageFichier() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+  if (window.AthenaExport) return window.AthenaExport.horodatageFichier();
+  return String(Date.now());
 }
 function dateLisible(ms) {
-  try { return new Date(ms || Date.now()).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }); }
-  catch { return ''; }
-}
-function extrasMessageMarkdown(m) {
-  const notes = [];
-  if (m.outil && m.outil.nom) {
-    /* mêmes libellés que les badges de l'interface (bulle()) */
-    const noms = { curl: 'requête curl', recherche_web: 'recherche web', lecture_page: 'lecture de page' };
-    const hote = (m.outil.sources && m.outil.sources[0]) ? m.outil.sources[0].replace(/^https?:\/\//, '').split('/')[0] : '';
-    notes.push('Outil : ' + (noms[m.outil.nom] || m.outil.nom) + (hote ? ' — ' + hote : ''));
-  }
-  if (m.verification && m.verification.statut && m.verification.statut !== 'ok') {
-    notes.push('Vérification : ' + (m.verification.detail || m.verification.statut));
-  }
-  if (m.rag && m.rag.utilise) notes.push('Réponse appuyée sur la base de connaissances locale');
-  return notes;
+  if (window.AthenaExport) return window.AthenaExport.dateLisible(ms);
+  try { return new Date(ms || Date.now()).toLocaleString('fr-FR'); } catch { return ''; }
 }
 function conversationVersMarkdown(c) {
-  const lignes = [];
-  lignes.push('# ' + (c.titre || 'Conversation'));
-  lignes.push('');
-  const dateMaj = dateLisible(c.maj);
-  const n = (c.messages || []).length;
-  lignes.push('*Exportée le ' + dateLisible(Date.now()) + ' · ' + n + ' message' + (n > 1 ? 's' : '') + (dateMaj ? ' · dernière activité le ' + dateMaj : '') + '*');
-  lignes.push('');
-  lignes.push('---');
-  lignes.push('');
-  (c.messages || []).forEach((m) => {
-    lignes.push('## ' + (m.role === 'user' ? 'Vous' : 'Assistant'));
-    lignes.push('');
-    lignes.push(m.content || '');
-    lignes.push('');
-    const notes = extrasMessageMarkdown(m);
-    notes.forEach((note) => lignes.push('> ' + note));
-    if (notes.length) lignes.push('');
-    if (Array.isArray(m.raisonnement) && m.raisonnement.length) {
-      /* v20260926g : export AGRÉGÉ (texte continu + phases), jamais la
-         frise de tranches. */
-      const agg = agregerRaisonnement(m.raisonnement);
-      lignes.push('<details><summary>Raisonnement</summary>');
-      lignes.push('');
-      if (agg.transitions.length) {
-        agg.transitions.forEach((t) => lignes.push('- ' + t));
-        lignes.push('');
-      }
-      if (agg.texte) {
-        lignes.push(agg.texte);
-        lignes.push('');
-      }
-      lignes.push('</details>');
-      lignes.push('');
-    }
-    lignes.push('---');
-    lignes.push('');
-  });
-  return lignes.join('\n');
+  if (window.AthenaExport) return window.AthenaExport.conversationVersMarkdown(c, agregerRaisonnement);
+  return '# ' + (c.titre || 'Conversation') + '\n\n' + (c.messages || []).map((m) => m.content || '').join('\n\n');
 }
 function telechargerMarkdown(nomFichier, contenu) {
-  const blob = new Blob([contenu], { type: 'text/markdown;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nomFichier;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  if (window.AthenaExport) return window.AthenaExport.telechargerMarkdown(nomFichier, contenu);
 }
 function exporterConversation(id) {
   const c = conversations.find((x) => x.id === id) || conversationOuverte();
@@ -1837,84 +1601,14 @@ function exporterConversation(id) {
 }
 function exporterToutesConversations() {
   const tri = [...conversations].sort((a, b) => (a.maj || 0) - (b.maj || 0));
-  /* v20260922m (F17) : le produit s'appelle Athéna — plus de marque
-     « Atelier IA » héritée dans l'entête et le nom de fichier. */
   const entete = '# Athéna — export des conversations\n\n*' + tri.length + ' conversation' + (tri.length > 1 ? 's' : '') + ' exportée' + (tri.length > 1 ? 's' : '') + ' le ' + dateLisible(Date.now()) + '*\n\n---\n';
   const parties = tri.map((c) => conversationVersMarkdown(c));
   telechargerMarkdown('athena-conversations-' + horodatageFichier() + '.md', entete + '\n' + parties.join('\n\n\n'));
 }
-/* Accès réservé aux tests/QA (console) — non utilisé par l'interface. */
 publierHooks('__atelierExport', { conversationVersMarkdown, exporterConversation, exporterToutesConversations });
-
-/* ---------- Import de conversations exportées (v8.7, section isolée) ----------
-   Contrepartie de l'export Markdown : ré-importe vos fichiers .md (un par
-   conversation, ou l'export groupé) dans l'application. Le contenu des
-   messages est restauré tel quel ; le raisonnement replié est reconstitué ;
-   les notes d'affichage (outils, vérification, base locale) ne sont pas
-   réimportées — elles décrivaient la réponse d'origine, pas la vôtre. */
 function importerConversationsDepuisTexte(texte) {
-  const lignes = String(texte || '').split(/\r?\n/);
-  /* Découpe en blocs : chaque titre h1 ouvre un bloc jusqu'au h1 suivant. */
-  const blocs = [];
-  let bloc = null;
-  for (const ligne of lignes) {
-    const h1 = /^# (.+)$/.exec(ligne);
-    if (h1) { bloc = { titre: h1[1].trim(), lignes: [] }; blocs.push(bloc); }
-    else if (bloc) bloc.lignes.push(ligne);
-  }
-  const crees = [];
-  for (const b of blocs) {
-    /* v20260922m (F17) : entête accepté sous les DEUX marques (rétrocompat
-       avec les exports « Atelier IA » déjà produits avant le renommage). */
-    if (b.titre === 'Athéna — export des conversations' || b.titre === 'Atelier IA — export des conversations') continue;
-    const messages = [];
-    let role = null;
-    let contenu = [];
-    let raisonnement = null;
-    let dansDetails = false;
-    const pousser = () => {
-      if (!role) return;
-      while (contenu.length && (/^(---|\s*)$/.test(contenu[contenu.length - 1]))) contenu.pop();
-      const msg = { role, content: contenu.join('\n').trim() };
-      if (raisonnement && raisonnement.length) msg.raisonnement = raisonnement;
-      messages.push(msg);
-    };
-    for (const ligne of b.lignes) {
-      const h2 = /^## (Vous|Assistant)\s*$/.exec(ligne.trim());
-      if (h2 && !dansDetails) { pousser(); role = h2[1] === 'Vous' ? 'user' : 'assistant'; contenu = []; raisonnement = null; continue; }
-      const t = ligne.trim();
-      if (/^<details/i.test(t)) { dansDetails = true; continue; }
-      if (/^<\/details>/i.test(t)) { dansDetails = false; continue; }
-      if (dansDetails) {
-        const puce = /^- (.+)$/.exec(t);
-        if (puce) {
-          if (!raisonnement) raisonnement = [];
-          raisonnement.push({ etape: 'import', message: puce[1] });
-        } else if (!/^<summary/i.test(t)) {
-          /* v20260926g : le format d'export agrégé met le texte en
-             paragraphes (plus en puces) — on le récupère tel quel.
-             v20260926g-revue : les lignes vides séparent les paragraphes
-             (sans elles tout fusionne en un bloc). */
-          if (!raisonnement) raisonnement = [];
-          if (!t) {
-            const prec0 = raisonnement[raisonnement.length - 1];
-            if (prec0 && prec0.etape === 'texte' && !prec0.message.endsWith('\n\n')) prec0.message += '\n\n';
-          } else {
-            const prec = raisonnement[raisonnement.length - 1];
-            if (prec && prec.etape === 'texte') prec.message += (prec.message.endsWith('\n\n') ? '' : '\n') + t;
-            else raisonnement.push({ etape: 'texte', message: t });
-          }
-        }
-        continue;
-      }
-      if (role && t.startsWith('>')) continue; /* notes d'affichage de l'export */
-      contenu.push(ligne);
-    }
-    pousser();
-    if (!messages.some((m) => m.role === 'user' && m.content)) continue; /* bloc sans échange : ignoré */
-    crees.push({ titre: b.titre || 'Conversation importée', messages });
-  }
-  return crees;
+  if (window.AthenaExport) return window.AthenaExport.importerConversationsDepuisTexte(texte);
+  return [];
 }
 async function importerFichiersMarkdown(fichiers) {
   const liste = Array.from(fichiers || []).filter((f) => /\.(md|markdown|txt)$/i.test(f.name) || f.type === 'text/markdown');
@@ -2485,8 +2179,7 @@ function afficherParametres(ongletActif = 'Apparence') {
   groupesParametres.forEach((g) => g.items.forEach((it) => metaParNom.set(it.nom, it)));
 
   function afficherOnglet(nom) {
-    arreterSondeEntrainement();
-    contenu.replaceChildren();
+      contenu.replaceChildren();
     tabs.querySelectorAll('button.bui-nav-item').forEach((bouton) => bouton.classList.toggle('active', bouton.dataset.tab === nom));
     const meta = metaParNom.get(nom);
     headH.textContent = nom;
@@ -2649,79 +2342,6 @@ function afficherParametres(ongletActif = 'Apparence') {
         ouvrirConversation(c.id);
       }));
       contenu.append(rowExp, rowAll, rowImp, rowClr);
-    } else if (nom === 'Entraînement') {
-      description.textContent = 'Vos échanges et vos corrections servent à ré-entraîner l’IA. Tout reste sur cet appareil.';
-      const info = document.createElement('p');
-      info.id = 'entrainement-info';
-      info.textContent = 'Chargement…';
-      const progres = document.createElement('p');
-      progres.id = 'entrainement-progres';
-      progres.style.marginTop = '6px';
-      const lancer = document.createElement('button');
-      lancer.type = 'button';
-      lancer.id = 'entrainement-lancer';
-      lancer.className = 'settings-tab';
-      lancer.style.marginTop = '14px';
-      lancer.textContent = 'Entraîner avec mes conversations';
-      lancer.addEventListener('click', lancerEntrainement);
-      const etiquetteWeb = document.createElement('p');
-      etiquetteWeb.style.marginTop = '16px';
-      etiquetteWeb.style.maxWidth = '420px';
-      etiquetteWeb.textContent = 'Entraînement depuis le web : donnez des sujets, l’IA cherche des informations et s’entraîne dessus.';
-      const sujetsWeb = document.createElement('input');
-      sujetsWeb.id = 'entrainement-sujets';
-      sujetsWeb.type = 'text';
-      sujetsWeb.placeholder = 'Sujets séparés par « ; » (ex. : LoRA ; Qwen2.5)';
-      const boutonWeb = document.createElement('button');
-      boutonWeb.type = 'button';
-      boutonWeb.id = 'entrainement-web';
-      boutonWeb.className = 'settings-tab';
-      boutonWeb.style.marginTop = '8px';
-      boutonWeb.textContent = 'Chercher sur le web et entraîner';
-      boutonWeb.addEventListener('click', lancerEntrainementWeb);
-      const voir = document.createElement('button');
-      voir.type = 'button';
-      voir.id = 'entrainement-voir';
-      voir.className = 'settings-tab';
-      voir.style.marginTop = '14px';
-      voir.textContent = 'Voir / corriger les exemples capturés';
-      voir.addEventListener('click', () => {
-        const cible = document.getElementById('entrainement-exemples');
-        cible.hidden = !cible.hidden;
-        voir.textContent = cible.hidden ? 'Voir / corriger les exemples capturés' : 'Masquer les exemples';
-        rafraichirEntrainement();
-      });
-      const exemplesBox = document.createElement('div');
-      exemplesBox.id = 'entrainement-exemples';
-      exemplesBox.hidden = true;
-      const vider = document.createElement('button');
-      vider.type = 'button';
-      vider.className = 'settings-tab';
-      vider.style.marginTop = '12px';
-      vider.textContent = 'Vider les conversations enregistrées';
-      vider.addEventListener('click', async () => {
-        /* v9.4 : modale de confirmation au lieu de window.confirm */
-        if (await boiteModale({ titre: 'Effacer les conversations enregistrées ?', message: 'Toutes les conversations enregistrées pour l’entraînement seront supprimées.', labelOk: 'Effacer', labelAnnuler: 'Annuler', danger: true })) {
-          /* v20260922j (bug 9) : vérif r.ok — l'échec n'est plus silencieux */
-          /* v20260922k : le serveur exige désormais une confirmation
-             explicite ({confirm:true}) — plus aucun wipe accidentel. */
-          fetch('/api/entrainer', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ confirm: true }),
-            signal: delaiFetch(10000),
-          })
-            .then((r) => { if (!r.ok) throw new Error('échec ' + r.status); return r.json(); })
-            .then(() => rafraichirEntrainement())
-            .catch(() => {
-              const p = document.getElementById('entrainement-progres');
-              if (p) p.textContent = 'Échec de la suppression — réessayez dans un instant.';
-            });
-        }
-      });
-      contenu.append(info, progres, lancer, etiquetteWeb, sujetsWeb, boutonWeb, voir, exemplesBox, vider);
-      rafraichirEntrainement();
-      if (!minuteurEntrainement) minuteurEntrainement = setInterval(rafraichirEntrainement, 3000);
     } else {
       description.textContent = 'Raccourcis disponibles dans la zone de message.';
       const liste = document.createElement('div');
@@ -2765,8 +2385,7 @@ function afficherParametres(ongletActif = 'Apparence') {
   rendreNavParams('');
 
   const fermer = () => {
-    arreterSondeEntrainement();
-    voile.remove();
+      voile.remove();
     document.removeEventListener('keydown', surTouche);
   };
   const surTouche = (e) => { if (e.key === 'Escape') { e.stopPropagation(); fermer(); } };
@@ -2814,222 +2433,6 @@ appliquerPreferences();
    bouton Envoyer sans listener, sonde morte — « l'UI bug ». L'appel est
    déplacé en FIN de module (toutes les déclarations y sont évaluées) ; un
    blindage par message est en place dans ouvrirConversation(). */
-
-/* ---------- Sonde de l'onglet Entraînement ---------- */
-let minuteurEntrainement = null;
-function arreterSondeEntrainement() {
-  if (minuteurEntrainement) { clearInterval(minuteurEntrainement); minuteurEntrainement = null; }
-}
-/* v20260922j (bug 9) : l'index ex.i est POSITIONNEL dans le JSONL et la liste
-   se rafraîchit toutes les 3 s — un exemple capturé entre le rendu et le clic
-   décale les indices (mauvaise ligne éditée/supprimée). On re-fetch la liste
-   et on retrouve la ligne par signature STABLE (fichier + ts + question),
-   puis on PATCH avec l'indice frais. Toute réponse HTTP non-ok lève une
-   erreur visible (avant : « ✓ Enregistré » même sur échec). */
-async function patcherExemple(ex, corps) {
-  const r0 = await fetch('/api/entrainer', { cache: 'no-store', signal: delaiFetch(10000) });
-  if (!r0.ok) throw new Error('liste indisponible (' + r0.status + ')');
-  const d0 = await r0.json();
-  const frais = (d0.exemples || []).find((x) => x.fichier === ex.fichier
-    && String(x.ts ?? '') === String(ex.ts ?? '')
-    && (x.question || '') === (ex.question || ''));
-  if (!frais) throw new Error('exemple introuvable (liste décalée)');
-  const r = await fetch('/api/entrainer', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...corps, i: frais.i, fichier: frais.fichier }),
-    signal: delaiFetch(10000),
-  });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.erreur || 'échec (' + r.status + ')');
-  return d;
-}
-function rendreExemples(exemples) {
-  const cible = document.getElementById('entrainement-exemples');
-  if (!cible || cible.hidden) return;
-  cible.replaceChildren();
-  // l'API renvoie déjà les plus récents d'abord : ne pas inverser
-  (exemples || []).forEach((ex) => {
-    const carte = document.createElement('div');
-    carte.className = 'ex-carte' + (ex.a_valider ? ' ex-avalider' : '');
-    const q = document.createElement('input');
-    q.className = 'ex-question';
-    q.type = 'text';
-    q.value = ex.question;
-    q.setAttribute('aria-label', 'Question de l’exemple');
-    const etiquettes = document.createElement('div');
-    etiquettes.style.marginTop = '3px';
-    if (ex.a_valider) {
-      const tag = document.createElement('span');
-      tag.className = 'ex-tag';
-      tag.textContent = 'correction à valider';
-      etiquettes.appendChild(tag);
-    } else if (ex.editee) {
-      const tag = document.createElement('span');
-      tag.className = 'ex-tag';
-      tag.style.background = '#e7f2e8';
-      tag.style.color = '#2e7d32';
-      tag.textContent = 'corrigée';
-      etiquettes.appendChild(tag);
-    }
-    if (ex.fichier === 'web') {
-      const tag = document.createElement('span');
-      tag.className = 'ex-tag';
-      tag.style.background = '#e8edf8';
-      tag.style.color = '#3b5aa0';
-      tag.textContent = 'web · ' + ((ex.url || '').replace(/^https?:\/\//, '').split('/')[0] || 'source');
-      tag.title = ex.url || '';
-      etiquettes.appendChild(tag);
-    }
-    if (ex.fichier === 'preuves') {
-      const tag = document.createElement('span');
-      tag.className = 'ex-tag';
-      tag.style.background = '#f3ecdd';
-      tag.style.color = '#8a6d2f';
-      tag.textContent = 'preuve web · ' + ((ex.url || '').replace(/^https?:\/\//, '').split('/')[0] || (ex.outil || 'source'));
-      tag.title = (ex.url || '') + ' — valider l\'ajoute à la base de connaissances (RAG)';
-      etiquettes.appendChild(tag);
-    }
-    if (etiquettes.children.length) {
-      /* v20260922j (bug 8) : q n'est appendé qu'UNE fois (ci-dessous) —
-         l'ancien carte.append(q, …) + carte.append(q, ta, actions)
-         DÉPLACAIT q après les étiquettes (ordre inversé). */
-      carte.appendChild(q);
-      carte.appendChild(etiquettes);
-    } else {
-      carte.appendChild(q);
-    }
-    const ta = document.createElement('textarea');
-    ta.className = 'ex-reponse';
-    ta.rows = 2;
-    ta.value = ex.a_valider && !ex.editee ? (ex.proposition || ex.correction || '') : ex.reponse;
-    ta.placeholder = 'Réponse à apprendre…';
-    const actions = document.createElement('div');
-    actions.className = 'ex-actions';
-    const enregistrer = document.createElement('button');
-    enregistrer.type = 'button';
-    enregistrer.textContent = ex.a_valider ? 'Valider' : 'Enregistrer';
-    enregistrer.addEventListener('click', () => {
-      enregistrer.disabled = true;
-      patcherExemple(ex, {
-        reponse: ta.value,
-        question: q.value.trim() !== ex.question ? q.value.trim() : undefined,
-      })
-        .then(() => { enregistrer.textContent = 'Enregistré'; rafraichirEntrainement(); })
-        .catch((e) => {
-          /* v20260922j (bug 9) : échec visible — plus de « ✓ Enregistré »
-             mensonger ; le bouton redevient actif avec la raison. */
-          enregistrer.disabled = false;
-          enregistrer.textContent = 'Réessayer';
-          enregistrer.title = (e && e.message) || 'Échec — cliquez pour réessayer';
-          setTimeout(() => {
-            enregistrer.textContent = ex.a_valider ? 'Valider' : 'Enregistrer';
-            enregistrer.removeAttribute('title');
-          }, 3000);
-        });
-    });
-    const suppr = document.createElement('button');
-    suppr.type = 'button';
-    suppr.textContent = 'Supprimer';
-    suppr.addEventListener('click', () => {
-      suppr.disabled = true;
-      patcherExemple(ex, { action: 'supprimer' })
-        .then(() => rafraichirEntrainement())
-        .catch(() => {
-          suppr.disabled = false;
-          suppr.textContent = 'Échec';
-          suppr.title = 'Échec de la suppression';
-          setTimeout(() => { suppr.textContent = 'Supprimer'; suppr.removeAttribute('title'); }, 3000);
-        });
-    });
-    actions.append(enregistrer, suppr);
-    carte.append(ta, actions);
-    cible.appendChild(carte);
-  });
-  if ((exemples || []).length === 0) {
-    const vide = document.createElement('p');
-    vide.style.marginTop = '8px';
-    vide.textContent = 'Aucun exemple capturé pour le moment.';
-    cible.appendChild(vide);
-  }
-}
-
-function lancerEntrainementWeb() {
-  const sujetsEl = document.getElementById('entrainement-sujets');
-  const progres = document.getElementById('entrainement-progres');
-  const boutonWeb = document.getElementById('entrainement-web');
-  const sujets = sujetsEl.value.trim();
-  if (!sujets) {
-    progres.textContent = 'Indiquez au moins un sujet à chercher (ex. : « LoRA ; Qwen2.5 »).';
-    return;
-  }
-  boutonWeb.disabled = true;
-  fetch('/api/entrainer', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sujets }),
-    signal: delaiFetch(15000),
-  })
-    .then((r) => r.json())
-    .then((d) => {
-      /* v20260922j (bug 9) : les refus (400/409) affichent leur raison */
-      if (d && d.erreur && progres) progres.textContent = d.erreur;
-      rafraichirEntrainement();
-    })
-    .catch(() => { boutonWeb.disabled = false; });
-}
-
-function rafraichirEntrainement() {
-  const info = document.getElementById('entrainement-info');
-  const progres = document.getElementById('entrainement-progres');
-  const lancer = document.getElementById('entrainement-lancer');
-  const boutonWeb = document.getElementById('entrainement-web');
-  if (!info || !progres || !lancer || !boutonWeb) { arreterSondeEntrainement(); return; }
-  fetch('/api/entrainer', { signal: delaiFetch(10000) })
-    .then((r) => r.json())
-    .then((d) => {
-      const p = d.progression || {};
-      info.textContent = d.conversations + ' conversation' + (d.conversations === 1 ? '' : 's')
-        + ' · ' + (d.base_connaissances ?? 0) + ' fait' + ((d.base_connaissances ?? 0) === 1 ? '' : 's')
-        + ' dans la base (RAG)'
-        + ' · ' + (d.preuves || 0) + ' preuve' + ((d.preuves || 0) === 1 ? '' : 's') + ' web à valider.';
-      if (d.en_cours) {
-        lancer.disabled = true;
-        boutonWeb.disabled = true;
-        const collecte = p.etape === 'collecte_web';
-        lancer.textContent = collecte ? 'Recherche web en cours…' : 'Entraînement en cours…';
-        let detail = '';
-        if (collecte) detail = ' — sujet ' + ((p.sujets_faits || 0) + 1) + '/' + (p.sujets_total || '?') + ' : ' + (p.sujet_actuel || '…');
-        else if (typeof p.pas === 'number' && p.total_pas) detail = ' — pas ' + p.pas + '/' + p.total_pas;
-        progres.textContent = (collecte ? 'Collecte web en cours' : 'Le chat se met en pause pendant l’entraînement puis redémarre tout seul') + detail + '.';
-      } else {
-        lancer.disabled = false;
-        boutonWeb.disabled = false;
-        lancer.textContent = 'Entraîner avec mes conversations';
-        if (p.erreur) progres.textContent = 'Dernier essai interrompu : ' + p.erreur;
-        else if (p.termine && p.evalue) progres.textContent = 'Dernier entraînement terminé — éval ' + p.evalue + '.';
-        else if (p.termine) progres.textContent = 'Dernier entraînement terminé.';
-        else if (p.etape === 'en_pause') progres.textContent = 'Entraînement en pause (limite de temps) : relancez, il reprendra au checkpoint.';
-        else if (p.etape === 'collecte_web_terminee') progres.textContent = 'Collecte web terminée — relancez un entraînement pour l’exploiter.';
-        else progres.textContent = '';
-      }
-      rendreExemples(d.exemples);
-    })
-    .catch(() => { info.textContent = 'Service indisponible pour le moment.'; });
-}
-function lancerEntrainement() {
-  fetch('/api/entrainer', { method: 'POST', signal: delaiFetch(15000) })
-    .then((r) => r.json())
-    .then((d) => {
-      /* v20260922j (bug 9) : les refus (400/409) affichent leur raison */
-      if (d && d.erreur) {
-        const p = document.getElementById('entrainement-progres');
-        if (p) p.textContent = d.erreur;
-      }
-      rafraichirEntrainement();
-    })
-    .catch(() => {});
-}
 
 /* ---------- v9.4 — RENDU MARKDOWN des bulles assistant (audit P1) ----------
    Les réponses du modèle contiennent des blocs de code, listes et titres
@@ -3126,7 +2529,7 @@ function markdownInline(texte) {
   let marque = s;
   marque = marque.replace(/(`+)([^`]+?)\1/g, (_m, _b, contenu) => {
     codes.push('<code>' + contenu + '</code>');
-    return ' CODE' + (codes.length - 1) + ' ';
+    return '\x00CODE' + (codes.length - 1) + '\x00';
   });
 
   let t = substituerEmojisStatut(marque);
@@ -3168,7 +2571,7 @@ function markdownInline(texte) {
   /* Les segments de code sont restaurés APRÈS toute mise en forme : ils
      n'ont jamais été coupés, donc un `**` qui les englobe les a traversés
      sans être fooled par leurs étoiles. */
-  t = t.replace(/ CODE(\d+) /g, (_m, i) => codes[Number(i)]);
+  t = t.replace(/\x00CODE(\d+)\x00/g, (_m, i) => codes[Number(i)]);
 
   return t;
 }
@@ -3448,9 +2851,29 @@ function creerBlocCode(langage, code) {
     tete.insertBefore(icoOutil, etiquette);
     tete.insertBefore(apercu, actionsBloc);
     tete.append(statutSpan, chev);
+    tete.setAttribute('role', 'button');
+    tete.tabIndex = 0;
+    tete.setAttribute('aria-expanded', pre.classList.contains('deplie') ? 'true' : 'false');
+    const tiroir = document.createElement('div');
+    tiroir.className = 'outil-tiroir';
+    const tiroirInner = document.createElement('div');
+    tiroirInner.className = 'outil-tiroir-inner';
+    tiroirInner.appendChild(codeEl);
+    tiroir.appendChild(tiroirInner);
+    pre.appendChild(tiroir);
+    const basculerOutil = () => {
+      const ouvert = pre.classList.toggle('deplie');
+      tete.setAttribute('aria-expanded', ouvert ? 'true' : 'false');
+    };
     tete.addEventListener('click', (ev) => {
       if (ev.target && ev.target.closest && ev.target.closest('button')) return;
-      pre.classList.toggle('deplie');
+      basculerOutil();
+    });
+    tete.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        basculerOutil();
+      }
     });
   } else if (langBas !== 'athena-plan') {
     /* Code Block (shadcn + AffectUI) : tray + carte interne + gouttière numéros de lignes sticky + copy blur-morph */
@@ -3735,246 +3158,8 @@ function creerBlocPatch(params, contenu) {
   }
   return carte;
 }
-/* v20260926k (HUD fichier) : l'aperçu ne s'affiche QU'AU CLIC — dans un
-   panneau latéral droit UNIFORME (une seule instance réutilisée), largeur
-   réglable à la souris et persistée. */
-const CLE_LARGEUR_HUD = 'athena_hud_fichier_largeur';
-const LARGUEUR_HUD_DEFAUT = 480;
-function largeurHudFichier() {
-  try {
-    const n = parseInt(localStorage.getItem(CLE_LARGEUR_HUD) || '', 10);
-    if (Number.isFinite(n)) return Math.min(960, Math.max(300, n));
-  } catch {}
-  return LARGUEUR_HUD_DEFAUT;
-}
-/* La page se rétracte à la largeur réelle du HUD fichier (comme pour
-   l'interprèteur) - l'aperçu recouvre plus rien : il pousse l'UI. */
-function appliquerLargeurHudFichier(px) {
-  document.documentElement.style.setProperty('--hudf-largeur', Math.round(px) + 'px');
-  evaluerAdaptationHud();
-}
-function hudFichierRacine() {
-  let hud = document.getElementById('hud-fichier');
-  if (hud) return hud;
-  hud = document.createElement('aside');
-  hud.id = 'hud-fichier';
-  hud.className = 'hud-fichier';
-  hud.hidden = true;
-  hud.setAttribute('aria-label', 'Aperçu du fichier');
-  const poignee = document.createElement('div');
-  poignee.className = 'hudf-poignee';
-  poignee.title = 'Glisser pour régler la largeur (double-clic = réinitialiser)';
-  const tete = document.createElement('div');
-  tete.className = 'hudf-tete';
-  const icone = document.createElement('span');
-  icone.className = 'hudf-icone';
-  icone.appendChild(icoSvg('file'));
-  const nom = document.createElement('span');
-  nom.className = 'hudf-nom';
-  const taille = document.createElement('span');
-  taille.className = 'hudf-taille';
-  const fermer = document.createElement('button');
-  fermer.type = 'button';
-  fermer.className = 'hudf-fermer';
-  fermer.title = 'Fermer l’aperçu';
-  fermer.setAttribute('aria-label', 'Fermer l’aperçu du fichier');
-  fermer.appendChild(icoSvg('x'));
-  fermer.addEventListener('click', () => fermerHudFichier());
-  tete.append(icone, nom, taille, fermer);
-  const corps = document.createElement('pre');
-  corps.className = 'hudf-corps file-apercu';
-  corps.tabIndex = 0;
-  const actions = document.createElement('div');
-  actions.className = 'hudf-actions';
-  const btnEdit = document.createElement('button');
-  btnEdit.type = 'button';
-  btnEdit.className = 'hudf-editer';
-  btnEdit.textContent = 'Modifier';
-  btnEdit.title = 'Modifier le fichier dans l’aperçu';
-  const btnDl = document.createElement('button');
-  btnDl.type = 'button';
-  btnDl.className = 'file-telecharger';
-  btnDl.textContent = 'Télécharger';
-  const statut = document.createElement('span');
-  statut.className = 'file-statut';
-  statut.textContent = 'prêt';
-  actions.append(btnEdit, btnDl, statut);
-  hud.append(poignee, tete, corps, actions);
-  document.body.appendChild(hud);
-  /* Redimensionnement au pointeur (souris + tactile), persisté. */
-  let enCours = false;
-  const deplacer = (e) => {
-    if (!enCours) return;
-    const w = Math.min(960, Math.max(300, window.innerWidth - e.clientX));
-    hud.style.width = w + 'px';
-    appliquerLargeurHudFichier(hud.getBoundingClientRect().width || w);
-  };
-  const finir = () => {
-    if (!enCours) return;
-    enCours = false;
-    try { localStorage.setItem(CLE_LARGEUR_HUD, String(parseInt(hud.style.width, 10) || LARGUEUR_HUD_DEFAUT)); } catch {}
-    try { poignee.releasePointerCapture && poignee.releasePointerCapture(1); } catch {}
-  };
-  poignee.addEventListener('pointerdown', (e) => {
-    enCours = true;
-    try { poignee.setPointerCapture(e.pointerId); } catch {}
-    e.preventDefault();
-  });
-  poignee.addEventListener('pointermove', deplacer);
-  poignee.addEventListener('pointerup', finir);
-  poignee.addEventListener('pointercancel', finir);
-  poignee.addEventListener('dblclick', () => {
-    hud.style.width = LARGUEUR_HUD_DEFAUT + 'px';
-    appliquerLargeurHudFichier(LARGUEUR_HUD_DEFAUT);
-    try { localStorage.removeItem(CLE_LARGEUR_HUD); } catch {}
-  });
-  if (!window.__hudFichierEchap) {
-    window.__hudFichierEchap = true;
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      const pile = window.__modalesAthena || [];
-      if (pile.length) return; /* les modales d'abord */
-      const hud = document.getElementById('hud-fichier');
-      /* v20260926m : en pleine édition, Échap annule l'édition (pas le HUD). */
-      if (hud && !hud.hidden && hud._enEdition && typeof hud._annulerEdition === 'function') {
-        hud._annulerEdition();
-        e.stopPropagation();
-        return;
-      }
-      fermerHudFichier();
-    });
-  }
-  return hud;
-}
-/* v20260926m : répercute un contenu édité dans le message d'origine (bloc
-   ```athena-file correspondant) pour que la persistance suive. */
-function mettreAJourFichierConversation(chemin, nouveau) {
-  const convo = (typeof conversationOuverte === 'function') ? conversationOuverte() : null;
-  if (!convo || !Array.isArray(convo.messages)) return false;
-  let touche = false;
-  for (const m of convo.messages) {
-    if (!m || m.role !== 'assistant' || typeof m.content !== 'string') continue;
-    const lignes = m.content.split('\n');
-    const sortie = [];
-    let i = 0;
-    let change = false;
-    while (i < lignes.length) {
-      const ouv = /^\s*(`{3,})\s*athena-file\s*(.*)$/.exec(lignes[i]);
-      if (ouv && analyserCheminFichier(ouv[2] || '') === String(chemin || '')) {
-        const cloreRe = new RegExp('^\\s*`{' + ouv[1].length + ',}\\s*$');
-        sortie.push(lignes[i]);
-        i++;
-        while (i < lignes.length && !cloreRe.test(lignes[i])) i++;
-        sortie.push(String(nouveau == null ? '' : nouveau).replace(/\n$/, ''));
-        if (i < lignes.length) { sortie.push(lignes[i]); i++; }
-        else sortie.push(ouv[1]);
-        change = true;
-      } else { sortie.push(lignes[i]); i++; }
-    }
-    if (change) { m.content = sortie.join('\n'); touche = true; }
-  }
-  return touche;
-}
-function ouvrirHudFichier(chemin, contenu, carte) {
-  const hud = hudFichierRacine();
-  /* Re-clic sur le même fichier = refermer (bascule). */
-  if (!hud.hidden && hud.dataset.chemin === String(chemin || '')) {
-    fermerHudFichier();
-    return;
-  }
-  hud.dataset.chemin = String(chemin || '');
-  hud._carte = carte || null;
-  const texte = contenu == null ? '' : String(contenu);
-  hud._texte = texte;
-  hud._enEdition = false;
-  hud._annulerEdition = () => { afficherHudLecture(); };
-  hud.querySelector('.hudf-nom').textContent = nomBaseFichier(chemin);
-  hud.querySelector('.hudf-nom').title = String(chemin || '');
-  try {
-    hud.querySelector('.hudf-taille').textContent = tailleFichier(new Blob([texte]).size);
-  } catch { hud.querySelector('.hudf-taille').textContent = texte.length + ' car.'; }
-  const corps = hud.querySelector('.hudf-corps');
-  afficherHudLecture();
-  corps.scrollTop = 0;
-  const statut = hud.querySelector('.file-statut');
-  if (statut) { statut.textContent = 'prêt'; statut.title = ''; }
-  const btnDl = hud.querySelector('.file-telecharger');
-  btnDl.onclick = () => telechargerFichier(chemin, hud._texte, btnDl);
-  const btnEdit = hud.querySelector('.hudf-editer');
-  btnEdit.textContent = 'Modifier';
-  btnEdit.onclick = () => basculerEditionHud();
-  if (!hud.style.width) hud.style.width = largeurHudFichier() + 'px';
-  /* Exclusion stricte avec l'interprèteur : les deux HUD sont à droite, ils
-     ne doivent jamais coexister (superposition du rendu et du code). */
-  fermerInterpreteur();
-  hud.hidden = false;
-  if (pageDemoEl) pageDemoEl.classList.add('hudf-ouvert');
-  appliquerLargeurHudFichier(hud.getBoundingClientRect().width || largeurHudFichier());
-  document.querySelectorAll('.file-bloc.ouvert').forEach((c) => c.classList.remove('ouvert'));
-  if (carte) carte.classList.add('ouvert');
-}
-/* v20260926m : édition DIRECTE dans le HUD — lecture colorée <-> zone de
-   texte. Valider met à jour la carte, la conversation persistée, le
-   téléchargement, et relance l'auto-save éventuel. */
-function afficherHudLecture() {
-  const hud = document.getElementById('hud-fichier');
-  if (!hud) return;
-  hud._enEdition = false;
-  const corps = hud.querySelector('.hudf-corps');
-  corps.replaceChildren(surlignerCode(hud._texte, hud.dataset.chemin));
-  const btnEdit = hud.querySelector('.hudf-editer');
-  if (btnEdit) btnEdit.textContent = 'Modifier';
-}
-function basculerEditionHud() {
-  const hud = document.getElementById('hud-fichier');
-  if (!hud || hud.hidden) return;
-  if (hud._enEdition) {
-    /* Valider. */
-    const ta = hud.querySelector('.hudf-edition');
-    const nouveau = ta ? ta.value : hud._texte;
-    hud._texte = String(nouveau);
-    hud._enEdition = false;
-    afficherHudLecture();
-    try {
-      hud.querySelector('.hudf-taille').textContent = tailleFichier(new Blob([hud._texte]).size);
-    } catch {}
-    if (hud._carte) hud._carte._contenuComplet = hud._texte;
-    if (mettreAJourFichierConversation(hud.dataset.chemin, hud._texte)) {
-      try {
-        sauverConversations();
-        rendreConversations();
-      } catch {}
-    }
-    const statut = hud.querySelector('.file-statut');
-    if (statut) statut.textContent = 'modifié';
-    if (preferences.executionAuto === true && hud._carte) {
-      delete hud._carte.dataset.fileAuto;
-      enregistrerFichierLocal(hud.dataset.chemin || '', hud._texte, null, hud._carte, { auto: true });
-    }
-    try { notifier('Fichier mis à jour.'); } catch {}
-    return;
-  }
-  /* Passer en édition. */
-  const corps = hud.querySelector('.hudf-corps');
-  const ta = document.createElement('textarea');
-  ta.className = 'hudf-edition';
-  ta.value = hud._texte;
-  ta.setAttribute('aria-label', 'Modifier le contenu du fichier');
-  ta.spellcheck = false;
-  corps.replaceChildren(ta);
-  hud._enEdition = true;
-  const btnEdit = hud.querySelector('.hudf-editer');
-  if (btnEdit) btnEdit.textContent = 'Valider';
-  ta.focus();
-}
-function fermerHudFichier() {
-  const hud = document.getElementById('hud-fichier');
-  if (hud) hud.hidden = true;
-  if (pageDemoEl) pageDemoEl.classList.remove('hudf-ouvert');
-  document.querySelectorAll('.file-bloc.ouvert').forEach((c) => c.classList.remove('ouvert'));
-  evaluerAdaptationHud();
-}
 function telechargerFichier(chemin, texte, bouton) {
+  if (window.AthenaModals) return window.AthenaModals.telechargerFichier(chemin, texte, bouton, nomBaseFichier);
   try {
     const url = URL.createObjectURL(new Blob([String(texte)], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');
@@ -3984,9 +3169,20 @@ function telechargerFichier(chemin, texte, bouton) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-  } catch (e) {
-    if (bouton) bouton.textContent = 'Échec';
+  } catch { if (bouton) bouton.textContent = 'Échec'; }
+}
+
+/** Retourne ou crée .exec-sortie à l'intérieur du tiroir animé d'un bloc outil. */
+function obtenirZoneSortieOutil(pre, extraClass) {
+  if (!pre) return null;
+  let zone = pre.querySelector('.exec-sortie');
+  if (!zone) {
+    zone = document.createElement('div');
+    zone.className = extraClass ? ('exec-sortie ' + extraClass) : 'exec-sortie';
+    const conteneur = pre.querySelector('.outil-tiroir-inner') || pre;
+    conteneur.appendChild(zone);
   }
+  return zone;
 }
 
 /* v20261007 (es) — CARTE D'ACTION UNIFIÉE.
@@ -4126,12 +3322,7 @@ function creerTerminalExec(codeEl, commande) {
   const preTerm = codeEl && codeEl.closest ? codeEl.closest('pre.sh-term') : null;
   if (preTerm) {
     preTerm.classList.add('en-cours', 'deplie');
-    let sortie = preTerm.querySelector('.exec-sortie');
-    if (!sortie) {
-      sortie = document.createElement('div');
-      sortie.className = 'exec-sortie';
-      preTerm.appendChild(sortie);
-    }
+    const sortie = obtenirZoneSortieOutil(preTerm);
     sortie.textContent = '';
     sortie.className = 'exec-sortie en-cours';
     let total = 0;
@@ -4290,12 +3481,7 @@ async function lireFluxExec(corpsFlux, terminal) {
 function conclureExec(codeEl, brut, d, auto, convoId) {
   const preTerm = codeEl && codeEl.closest ? codeEl.closest('pre') : null;
   if (preTerm && preTerm.classList && preTerm.classList.contains('sh-term')) {
-    let zone = preTerm.querySelector('.exec-sortie');
-    if (!zone) {
-      zone = document.createElement('div');
-      zone.className = 'exec-sortie';
-      preTerm.appendChild(zone);
-    }
+    const zone = obtenirZoneSortieOutil(preTerm);
     const ok = d && d.ok !== false && (d.code == null || d.code === 0);
     const txt = [d && d.stdout, d && d.stderr].filter(Boolean).join('\n')
       || (ok ? '(sortie vide — code 0)' : '(échec)');
@@ -4358,13 +3544,7 @@ async function lancerActionNavigateur(ligne, bouton, codeEl, opts) {
     if (pre) pre.dataset.execAuto = '1';
   }
   const convoId = idConversation;
-  const zone = () => codeEl.closest('pre')?.querySelector('.exec-sortie')
-    || (() => {
-      const d = document.createElement('div');
-      d.className = 'exec-sortie';
-      codeEl.closest('pre')?.appendChild(d);
-      return d;
-    })();
+  const zone = () => obtenirZoneSortieOutil(codeEl.closest('pre')) || document.createElement('div');
   /* Jamais de throw : l'erreur doit ARRIVER au modèle (sinon la boucle
      s'arrête pile dessus et il ne peut pas corriger son action). */
   const clore = (d) => {
@@ -4536,13 +3716,7 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
   }
   bouton.disabled = true;
   bouton.textContent = '…';
-  const zone = () => codeEl.closest('pre')?.querySelector('.exec-sortie')
-    || (() => {
-      const d = document.createElement('div');
-      d.className = 'exec-sortie';
-      codeEl.closest('pre')?.appendChild(d);
-      return d;
-    })();
+  const zone = () => obtenirZoneSortieOutil(codeEl.closest('pre')) || document.createElement('div');
   /* v1.2 (audit) : echec() ne doit JAMAIS lever — sinon l'erreur d'affichage
      masque l'erreur réelle (et le finally levait un ReferenceError TDZ qui
      tuait la promesse en silence).
@@ -4804,12 +3978,7 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
   const commande = typeBloc + ' ' + brut.slice(0, 200);
   const convoId = idConversation;
   if (bouton) { bouton.disabled = true; bouton.textContent = '…'; }
-  const zone = (pre && pre.querySelector('.exec-sortie')) || (() => {
-    const dZ = document.createElement('div');
-    dZ.className = 'exec-sortie';
-    if (pre) pre.appendChild(dZ);
-    return dZ;
-  })();
+  const zone = obtenirZoneSortieOutil(pre) || document.createElement('div');
   const trActifL = typeof window !== 'undefined' ? window.__athenaTrackerActif : null;
   const trIdL = 'read:' + type + ':' + Date.now();
   const cibleL = (lireParamsBloc(brut).fichier || lireParamsBloc(brut).chemin || lireParamsBloc(brut).motif || '').slice(0, 60);
@@ -5089,12 +4258,7 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
     statutEl.replaceChildren(icoSvg('loader'));
     statutEl.className = estShTerm ? 'outil-statut sh-term__badge en-cours' : 'outil-statut en-cours';
   }
-  const zone = pre ? (pre.querySelector('.exec-sortie') || (() => {
-    const dZ = document.createElement('div');
-    dZ.className = 'exec-sortie en-cours';
-    pre.appendChild(dZ);
-    return dZ;
-  })()) : null;
+  const zone = obtenirZoneSortieOutil(pre, 'en-cours');
   if (zone) zone.classList.add('en-cours');
   const trActif = typeof window !== 'undefined' ? window.__athenaTrackerActif : null;
   const trId = 'run:' + chemin + ':' + Date.now();
@@ -9475,267 +8639,32 @@ function integrerPont(html) {
   if (doctype) { const i = doctype.index + doctype[0].length; return code.slice(0, i) + PONT_INTERPRETEUR + code.slice(i); }
   return PONT_INTERPRETEUR + code;
 }
-/* v20261001 : liens du fichier HTML vers LES AUTRES fichiers de la
-   conversation. Les cibles (CSS/JS/SVG/images) sont encodées en data: URL
-   pour tourner dans l'iframe sandboxée (pas de same-origin → fiable), et
-   leurs propres url()/imports sont réécrits en récursion bornée. */
-const MIME_LIE = {
-  css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
-  json: 'application/json', svg: 'image/svg+xml', png: 'image/png',
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
-  ico: 'image/x-icon', html: 'text/html', htm: 'text/html',
-  txt: 'text/plain', md: 'text/plain', xml: 'application/xml',
-  wasm: 'application/wasm'
-};
-const BINAIRES_LIE = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'wasm'];
-function normaliserChemin(p) {
-  const sortie = [];
-  for (const part of String(p || '').replace(/\\/g, '/').split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') { sortie.pop(); continue; }
-    sortie.push(part);
-  }
-  return sortie.join('/');
-}
-function indexFichiersHud(cheminCourant) {
-  const index = new Map();
-  for (const f of fichiersDeLaConversation()) {
-    if (f.contenu == null) continue;
-    const n = normaliserChemin(f.chemin || f.nom);
-    if (n && !index.has(n)) index.set(n, f.contenu);
-  }
-  return { index, dossier: normaliserChemin(cheminCourant).split('/').slice(0, -1).join('/') };
-}
-function resoudreLienHud(ref, ctx) {
-  const r = String(ref || '').trim();
-  if (!r || /^(https?:|data:|blob:|mailto:|javascript:|about:|vbscript:|tel:|#)/i.test(r)) return null;
-  const i = r.search(/[?#]/);
-  const suffixe = i >= 0 && r.indexOf('#', i) >= 0 ? r.slice(r.indexOf('#', i)) : '';
-  const chemin = i >= 0 ? r.slice(0, i) : r;
-  if (!chemin) return null;
-  const candidats = [];
-  if (chemin.charAt(0) === '/') candidats.push(normaliserChemin(chemin.slice(1)));
-  else {
-    candidats.push(normaliserChemin(ctx.dossier ? ctx.dossier + '/' + chemin : chemin));
-    candidats.push(normaliserChemin(chemin));
-  }
-  for (const c of candidats) if (c && ctx.index.has(c)) return { contenu: ctx.index.get(c), chemin: c, suffixe };
-  return null;
-}
-function dataUrlPour(chemin, contenu) {
-  const ext = (chemin.split('.').pop() || '').toLowerCase();
-  const mime = MIME_LIE[ext] || 'application/octet-stream';
-  const texte = String(contenu);
-  if (BINAIRES_LIE.indexOf(ext) >= 0) {
-    const brut = texte.replace(/\s+/g, '');
-    if (brut.length > 64 && /^[A-Za-z0-9+/]+=*$/.test(brut)) return 'data:' + mime + ';base64,' + brut;
-  }
-  return 'data:' + mime + ';charset=utf-8,' + encodeURIComponent(texte);
-}
-function reecrireCssLien(css, ctx, niveau) {
-  if (niveau > 3) return String(css);
-  let out = String(css);
-  out = out.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, q, ref) => {
-    const l = resoudreLienHud(ref, ctx);
-    return l ? 'url("' + dataUrlPour(l.chemin, l.contenu) + l.suffixe + '")' : m;
-  });
-  out = out.replace(/@import\s+(['"])([^'"]+)\1/gi, (m, q, ref) => {
-    const l = resoudreLienHud(ref, ctx);
-    if (!l) return m;
-    const c = /\.css$/i.test(l.chemin) ? reecrireCssLien(l.contenu, ctx, niveau + 1) : l.contenu;
-    return '@import url("' + dataUrlPour(l.chemin, c) + l.suffixe + '")';
-  });
-  return out;
-}
-function reecrireSpecsJs(js, ctx, niveau) {
-  if (niveau > 2) return String(js);
-  const resoudre = (ref) => {
-    const l = resoudreLienHud(ref, ctx);
-    if (!l) return null;
-    const c = /\.m?js$/i.test(l.chemin) ? reecrireSpecsJs(l.contenu, ctx, niveau + 1) : l.contenu;
-    return dataUrlPour(l.chemin, c) + l.suffixe;
-  };
-  let out = String(js);
-  out = out.replace(/(\bfrom\s+|\bimport\s+|\bimport\(\s*)(["'])([^"']+)\2/g, (m, tete, q, ref) => {
-    const d = resoudre(ref);
-    return d ? tete + q + d + q : m;
-  });
-  out = out.replace(/\bexport\s+([\w*$\s{},]*?)\bfrom\s+(["'])([^"']+)\2/g, (m, mid, q, ref) => {
-    const d = resoudre(ref);
-    return d ? 'export ' + mid + 'from ' + q + d + q : m;
-  });
-  return out;
-}
-function integrerLiensHud(code, cheminCourant) {
-  const brut = String(code == null ? '' : code);
-  const ctx = indexFichiersHud(cheminCourant || 'index.html');
-  if (!ctx.index.size) return brut;
-  if (/\.svg$/i.test(cheminCourant || '') && /^\s*<svg[\s>]/i.test(brut)) return brut;
-  let doc;
-  try { doc = new DOMParser().parseFromString(brut, 'text/html'); } catch (e) { return brut; }
-  if (!doc || !doc.documentElement) return brut;
-  const cible = (el, attr) => {
-    const l = resoudreLienHud(el.getAttribute(attr), ctx);
-    if (!l) return;
-    let c = l.contenu;
-    const estCss = /\.css$/i.test(l.chemin);
-    const estJs = /\.m?js$/i.test(l.chemin);
-    if (estCss) c = reecrireCssLien(c, ctx, 0);
-    if (estJs) {
-      const estModule = (el.tagName === 'SCRIPT' && (el.getAttribute('type') || '').toLowerCase() === 'module') || /\.mjs$/i.test(l.chemin);
-      if (estModule) c = reecrireSpecsJs(c, ctx, 0);
-    }
-    el.setAttribute(attr, dataUrlPour(l.chemin, c) + l.suffixe);
-  };
-  const srcset = (el) => {
-    const v = el.getAttribute('srcset');
-    if (!v) return;
-    const out = v.split(',').map((parte) => {
-      const t = parte.trim();
-      if (!t) return '';
-      const es = t.search(/\s/);
-      const l = resoudreLienHud(es < 0 ? t : t.slice(0, es), ctx);
-      return l ? dataUrlPour(l.chemin, l.contenu) + (es < 0 ? '' : t.slice(es)) : t;
-    }).filter(Boolean).join(', ');
-    el.setAttribute('srcset', out);
-  };
-  doc.querySelectorAll('link[href], script[src], img[src], source[src], video[src], audio[src], track[src], embed[src], object[data], use[href], image[href], input[type="image"][src]')
-    .forEach((el) => cible(el, el.hasAttribute('src') ? 'src' : el.hasAttribute('href') ? 'href' : 'data'));
-  doc.querySelectorAll('img[srcset], source[srcset]').forEach(srcset);
-  doc.querySelectorAll('style').forEach((el) => { el.textContent = reecrireCssLien(el.textContent, ctx, 0); });
-  doc.querySelectorAll('script:not([src])').forEach((el) => {
-    if ((el.getAttribute('type') || '').toLowerCase() === 'module') el.textContent = reecrireSpecsJs(el.textContent, ctx, 0);
-  });
-  doc.querySelectorAll('[style*="url"]').forEach((el) => { el.setAttribute('style', reecrireCssLien(el.getAttribute('style') || '', ctx, 0)); });
-  const doctype = doc.doctype ? '<!DOCTYPE ' + doc.doctype.name + '>' : '';
-  return doctype + doc.documentElement.outerHTML;
-}
-function executerInterpreteur() {
-  if (!interpreteurEl || interpreteurEl.hidden) return;
-  const code = interpreteurCodeEl ? interpreteurCodeEl.value : '';
-  if (interpreteurCadreEl) {
-    interpreteurCadreEl.removeAttribute('data-rendu');
-    interpreteurCadreEl.removeAttribute('data-journal');
-    interpreteurCadreEl.removeAttribute('data-erreur');
-  }
-  try {
-    const nom = interpreteurNomEl && interpreteurNomEl.textContent ? interpreteurNomEl.textContent : 'index.html';
-    if (interpreteurCadreEl) interpreteurCadreEl.srcdoc = integrerPont(integrerLiensHud(code, nom));
-  } catch (e) {
-    if (interpreteurCadreEl) interpreteurCadreEl.dataset.erreur = (e && e.message) || String(e);
-  }
-}
-/* Vue double par défaut : code à gauche, rendu à droite, largeurs réglables
-   par la poignée #interpreteur-split (mémorisée dans localStorage).
-   Le bouton « Code » masque/affiche le volet code. */
-function basculerCodeInterpreteur(afficher) {
-  if (interpreteurCorpsEl) interpreteurCorpsEl.classList.toggle('sans-code', !afficher);
-  if (interpreteurToggleEl) interpreteurToggleEl.setAttribute('aria-pressed', afficher ? 'true' : 'false');
-  ajusterSplitALaLargeur();
-}
-function appliquerLargeurCode(px) {
-  if (!interpreteurCorpsEl || !(px > 0)) return;
-  interpreteurCorpsEl.style.setProperty('--interp-largeur', Math.round(px) + 'px');
-}
-function largeurCodeEnregistree() {
-  try {
-    const v = Number(localStorage.getItem('athena_largeur_code'));
-    return isFinite(v) && v > 0 ? v : 0;
-  } catch (e) { return 0; }
-}
-function ajusterSplitALaLargeur() {
-  if (!interpreteurCorpsEl) return;
-  const dispo = Math.round(interpreteurCorpsEl.getBoundingClientRect().width);
-  if (!(dispo > 0)) return;
-  /* Sous 560 px (code 220 + poignée 8 + rendu 320 minimum) le double volet
-     déborde : on empile (classe .etroit) au lieu de rogner le rendu. */
-  const etroit = dispo < 560;
-  interpreteurCorpsEl.classList.toggle('etroit', etroit);
-  if (etroit) return;
-  const actuelle = parseInt(interpreteurCorpsEl.style.getPropertyValue('--interp-largeur'), 10) || 0;
-  const max = Math.max(220, dispo - 330);
-  if (actuelle > max) appliquerLargeurCode(max);
-}
-/* Largeur du HUD = largeur réservée à la page (.page-demo.hud-ouvert en
-   padding-right) : une seule variable --hud-largeur pilote les deux. */
 function largeurHudEnregistree() {
   try {
-    const v = Number(localStorage.getItem('athena_largeur_hud'));
-    return isFinite(v) && v > 0 ? v : 0;
-  } catch (e) { return 0; }
+    const n = Number(localStorage.getItem('athena_largeur_hud'));
+    return Number.isFinite(n) && n >= 320 ? n : 0;
+  } catch { return 0; }
 }
 function appliquerLargeurHud(px) {
-  const min = 260;
-  const max = Math.max(360, Math.round(window.innerWidth) - 260);
-  document.documentElement.style.setProperty('--hud-largeur', Math.round(Math.min(Math.max(px, min), max)) + 'px');
+  const min = 360, max = Math.max(min, Math.round(window.innerWidth * 0.72));
+  const v = Math.min(Math.max(Math.round(px), min), max);
+  document.documentElement.style.setProperty('--hud-largeur', v + 'px');
   evaluerAdaptationHud();
-  if (typeof window !== 'undefined' && window.AthenaTauri && typeof window.AthenaTauri.syncBrowserBounds === 'function') {
-    window.AthenaTauri.syncBrowserBounds();
-  }
 }
-/* Adaptation de la page : sous 920 px de contenu disponible (HUD large ou
-   écran moyen), la barre latérale se rétracte (hud-economie) pour rendre la
-   largeur à la conversation. Un clic sur la bascule pendant que le HUD est
-   ouvert = choix manuel : on ne ré-évalue plus jusqu'à la réouverture. */
 let adaptationHudManuelle = false;
 function evaluerAdaptationHud() {
   const app = document.getElementById('app');
   if (!app || !pageDemoEl) return;
-  /* Les deux HUD de droite (interprèteur + aperçu code) partagent la
-     mécanique : l'un ou l'autre rétracte la page et la barre latérale. */
-  const ouvertInterp = !!interpreteurEl && !interpreteurEl.hidden;
-  const hudFichier = document.getElementById('hud-fichier');
-  const ouvertHudf = !!hudFichier && !hudFichier.hidden;
   const hudNav = document.getElementById('hud-navigateur');
   const ouvertNav = !!hudNav && !hudNav.hidden;
-  if ((!ouvertInterp && !ouvertHudf && !ouvertNav) || adaptationHudManuelle
-    || app.classList.contains('sidebar-fermee')) {
+  if (!ouvertNav || adaptationHudManuelle || app.classList.contains('sidebar-fermee')) {
     app.classList.remove('hud-economie');
     return;
   }
-  const ouvert = ouvertInterp ? interpreteurEl : (ouvertNav ? hudNav : hudFichier);
-  const hud = Math.round(ouvert.getBoundingClientRect().width);
+  const hud = Math.round(hudNav.getBoundingClientRect().width);
   app.classList.toggle('hud-economie', hud > 0 && (window.innerWidth - hud) < 920);
 }
 window.addEventListener('resize', evaluerAdaptationHud);
-window.addEventListener('resize', () => ajusterSplitALaLargeur());
-window.addEventListener('resize', () => {
-  const h = document.getElementById('hud-fichier');
-  if (h && !h.hidden) appliquerLargeurHudFichier(h.getBoundingClientRect().width);
-});
-/* HUD ancré à DROITE : la page garde la priorité — .page-demo réserve la
-   largeur du HUD en padding (conversation + barre latérale se réadaptent,
-   jamais recouvertes). Code masqué par défaut : le rendu occupe tout le
-   HUD, le bouton « Code » révèle l'éditeur (split interne réglable). */
-function ouvrirInterpreteur(nom, code) {
-  if (typeof ouvrirCodeDansSidebar === 'function' && nom && code != null) {
-    ouvrirCodeDansSidebar({ nom: String(nom), chemin: String(nom), contenu: String(code) });
-  }
-  return;
-  if (!interpreteurEl) return;
-  adaptationHudManuelle = false;
-  if (interpreteurNomEl) interpreteurNomEl.textContent = nom || 'sans-titre.html';
-  if (interpreteurCodeEl) interpreteurCodeEl.value = code == null ? '' : String(code);
-  basculerCodeInterpreteur(!!(opts && opts.code === true));
-  basculerPanneauFichiers(false);
-  /* Exclusion stricte : jamais le rendu et l'aperçu de code côte à côte —
-     ni le navigateur, qui occupe la même place à droite. */
-  fermerHudFichier();
-  fermerHudNavigateur();
-  const largeurHud = largeurHudEnregistree();
-  if (largeurHud) appliquerLargeurHud(largeurHud);
-  else document.documentElement.style.removeProperty('--hud-largeur');
-  if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
-  interpreteurEl.hidden = false;
-  const largeur = largeurCodeEnregistree();
-  if (interpreteurCorpsEl) {
-    if (largeur) appliquerLargeurCode(largeur);
-    else interpreteurCorpsEl.style.removeProperty('--interp-largeur');
-  }
-  ajusterSplitALaLargeur();
-  evaluerAdaptationHud();
-  executerInterpreteur();
-}
 function fermerInterpreteur() {
   if (!interpreteurEl || interpreteurEl.hidden) return;
   interpreteurEl.hidden = true;
@@ -9744,105 +8673,14 @@ function fermerInterpreteur() {
   adaptationHudManuelle = false;
   evaluerAdaptationHud();
 }
-window.addEventListener('message', (e) => {
-  const d = e && e.data;
-  if (!d || d.source !== 'athena-interpreteur' || !interpreteurEl || interpreteurEl.hidden || !interpreteurCadreEl) return;
-  if (d.type === 'console') {
-    interpreteurCadreEl.dataset.journal = ((interpreteurCadreEl.dataset.journal || '') + ' ' + d.texte).slice(-800);
-  } else if (d.type === 'erreur') {
-    interpreteurCadreEl.dataset.erreur = d.texte;
-  } else if (d.type === 'charge') {
-    interpreteurCadreEl.dataset.rendu = String(d.elements);
-  }
-});
-/* #liste-fichiers et #sidebar-droite sont câblés dans initHudNavigateur (panneau docké). */
-if (interpreteurExeEl) interpreteurExeEl.addEventListener('click', executerInterpreteur);
 if (interpreteurFermerEl) interpreteurFermerEl.addEventListener('click', fermerInterpreteur);
-if (interpreteurToggleEl) interpreteurToggleEl.addEventListener('click', () => {
-  const sansCode = !!interpreteurCorpsEl && interpreteurCorpsEl.classList.contains('sans-code');
-  basculerCodeInterpreteur(sansCode);
-});
-if (interpreteurSplitEl && interpreteurCorpsEl) {
-  let glisse = false;
-  let largeurGlissee = 0;
-  interpreteurSplitEl.addEventListener('pointerdown', (e) => {
-    if (interpreteurCorpsEl.classList.contains('sans-code')) return;
-    glisse = true;
-    interpreteurSplitEl.classList.add('drague');
-    try { interpreteurSplitEl.setPointerCapture(e.pointerId); } catch (err) { /* capture facultative */ }
-    e.preventDefault();
-  });
-  interpreteurSplitEl.addEventListener('pointermove', (e) => {
-    if (!glisse) return;
-    const boite = interpreteurCorpsEl.getBoundingClientRect();
-    const min = 220, max = Math.round(boite.width) - 300;
-    largeurGlissee = Math.min(Math.max(e.clientX - boite.left, min), Math.max(min, max));
-    appliquerLargeurCode(largeurGlissee);
-  });
-  const finGlisse = () => {
-    if (!glisse) return;
-    glisse = false;
-    interpreteurSplitEl.classList.remove('drague');
-    if (largeurGlissee > 0) {
-      try { localStorage.setItem('athena_largeur_code', String(Math.round(largeurGlissee))); } catch (err) { /* stockage facultatif */ }
-    }
-  };
-  interpreteurSplitEl.addEventListener('pointerup', finGlisse);
-  interpreteurSplitEl.addEventListener('pointercancel', finGlisse);
-}
-if (interpreteurBordEl) {
-  let glisseHud = false;
-  interpreteurBordEl.addEventListener('pointerdown', (e) => {
-    glisseHud = true;
-    interpreteurBordEl.classList.add('drague');
-    try { interpreteurBordEl.setPointerCapture(e.pointerId); } catch (err) { /* capture facultative */ }
-    e.preventDefault();
-  });
-  interpreteurBordEl.addEventListener('pointermove', (e) => {
-    if (!glisseHud) return;
-    appliquerLargeurHud(window.innerWidth - e.clientX);
-    ajusterSplitALaLargeur();
-  });
-  const finGlisseHud = () => {
-    if (!glisseHud) return;
-    glisseHud = false;
-    interpreteurBordEl.classList.remove('drague');
-    const w = Math.round(interpreteurEl.getBoundingClientRect().width);
-    if (w > 0) {
-      try { localStorage.setItem('athena_largeur_hud', String(w)); } catch (err) { /* stockage facultatif */ }
-    }
-  };
-  interpreteurBordEl.addEventListener('pointerup', finGlisseHud);
-  interpreteurBordEl.addEventListener('pointercancel', finGlisseHud);
-}
-let minuteurInterpreteur = null;
-if (interpreteurCodeEl) interpreteurCodeEl.addEventListener('input', () => {
-  clearTimeout(minuteurInterpreteur);
-  minuteurInterpreteur = setTimeout(executerInterpreteur, 900);
-});
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (interpreteurEl && !interpreteurEl.hidden) { fermerInterpreteur(); return; }
-    const rsideEsc = document.getElementById('sidebar-droite'); if (rsideEsc && !rsideEsc.hidden) fermerSidebarDroite();
-    return;
-  }
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && interpreteurEl && !interpreteurEl.hidden) {
-    e.preventDefault();
-    executerInterpreteur();
+    const rsideEsc = document.getElementById('sidebar-droite');
+    if (rsideEsc && !rsideEsc.hidden) fermerSidebarDroite();
   }
 });
-if (partagerEl) {
-  partagerEl.addEventListener('click', async () => {
-    const texte = conversationVersMarkdown(conversationOuverte());
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard indisponible');
-      await navigator.clipboard.writeText(texte);
-      notifier('Conversation copiée dans le presse-papiers.');
-    } catch {
-      telechargerMarkdown('athena-' + slugFichier(conversationOuverte().titre) + '.md', texte);
-    }
-  });
-}
 gererCompteEl.addEventListener('click', () => {
   menuCompteEl.hidden = true;
   ouvrirCompteEl.setAttribute('aria-expanded', 'false');
@@ -10157,7 +8995,7 @@ function majBadgeModele() {
   }
   /* v20261007 (dh) : modèle, effort et température partagent désormais UN bouton
      et UN panneau (#btn-reglages / #hud-reglages). Les trois sections
-     (#hud-modeles, #hud-efforts, #hud-temp) sont des sous-panneaux du
+     (#hud-modeles, #hud-efforts) sont des sous-panneaux du
      panneau commun : les fonctions de rendu existantes les remplissent sans
      changement. Choisir une valeur laisse le panneau ouvert, pour pouvoir
      régler les deux autres sans le rouvrir. */
@@ -12633,442 +11471,27 @@ appliquerPreferences();
 ajusterSaisie();
 ouvrirConversation(idConversation);
 
-/* ============================================================
-   Menu « / » — skills du moteur + commande /mcp (serveurs MCP)
-   ============================================================
-   • « / » en début de saisie → liste des skills (/api/skills) filtrable ;
-     ↑ ↓ naviguent, Entrée/Tab valident, Échap ferme ;
-   • le skill choisi part dans le champ `skill` de /api/chat (le sidecar
-     le force au routage) et reste visible en pastille au-dessus du
-     composeur, jusqu'à l'envoi ;
-   • « /mcp » ouvre l'inventaire des serveurs MCP branchés (état + outils) ;
-     un outil clique → insertion de mcp(serveur.outil) dans la saisie.
-   ============================================================ */
-
-let skillsDispo = null;        /* null = pas encore chargé, [] = indispo */
-let skillsEnCours = null;      /* promesse de chargement en vol */
-let skillForce = null;         /* id du skill transmis à /api/chat */
-let menuSkillsEl = null;
-let panneauMcpEl = null;
-let chipSkillEl = null;
-let menuLignes = [];           /* éléments navigables du menu (ordre ↑↓) */
-let indexSkillActif = -1;
-
-function chargerSkills() {
-  if (Array.isArray(skillsDispo)) return Promise.resolve(skillsDispo);
-  if (skillsEnCours) return skillsEnCours;
-  skillsEnCours = fetch('/api/skills', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      skillsDispo = (d && Array.isArray(d.skills))
-        ? d.skills.filter((s) => s && typeof s.nom === 'string' && s.nom)
-        : [];
-      return skillsDispo;
+/* ---------- Menu « / » (skills) & panneau /mcp (délégués à docs/skills-mcp-ui.js) ---------- */
+let skillForce = null;
+const _skillsMcpCtrl = (window.AthenaSkillsMcp && typeof window.AthenaSkillsMcp.init === 'function')
+  ? window.AthenaSkillsMcp.init({
+      saisieEl,
+      ajusterSaisie,
+      majBouton,
+      majCompteurSaisie,
+      getSkillForce: () => skillForce,
+      setSkillForce: (v) => { skillForce = v; },
     })
-    .catch(() => { skillsDispo = []; return skillsDispo; })
-    .finally(() => { skillsEnCours = null; });
-  return skillsEnCours;
-}
-
-/* Carte du composeur : overflow-y:auto (défilement du textarea) → les
-   enfants absolus y sont CLIPPÉS. Le menu et le panel MCP passent donc en
-   position fixe, ancrés sur le rect de la carte (la sortie de clipping). */
-function placerFigeAuDessus(el) {
-  if (!el) return;
-  const carte = document.querySelector('.composeur-carte');
-  if (!carte) return;
-  const r = carte.getBoundingClientRect();
-  el.style.position = 'fixed';
-  el.style.top = 'auto';
-  el.style.bottom = Math.max(8, Math.round(window.innerHeight - r.top + 8)) + 'px';
-  el.style.left = Math.round(Math.max(8, r.left)) + 'px';
-  el.style.right = 'auto';
-}
-
-function menuSkills() {
-  if (menuSkillsEl) return menuSkillsEl;
-  const carte = document.querySelector('.composeur-carte');
-  if (!carte) return null;
-  menuSkillsEl = document.createElement('div');
-  menuSkillsEl.id = 'menu-skills';
-  menuSkillsEl.className = 'menu-skills';
-  menuSkillsEl.hidden = true;
-  menuSkillsEl.setAttribute('role', 'listbox');
-  menuSkillsEl.setAttribute('aria-label', 'Skills du moteur');
-  carte.appendChild(menuSkillsEl);
-  return menuSkillsEl;
-}
-
-function menuOuvert() {
-  return Boolean(menuSkillsEl && !menuSkillsEl.hidden);
-}
-
-function fermerMenuSkills() {
-  if (!menuSkillsEl) return;
-  menuSkillsEl.hidden = true;
-  indexSkillActif = -1;
-  menuLignes = [];
-}
-
-function nouvelleLigneSkill(entree, position) {
-  const item = document.createElement('div');
-  item.className = 'menu-skill';
-  item.setAttribute('role', 'option');
-  item.dataset.index = String(position);
-  const nom = document.createElement('div');
-  nom.className = 'menu-skill-nom';
-  const slash = document.createElement('span');
-  slash.className = 'slash';
-  slash.textContent = '/';
-  nom.appendChild(slash);
-  nom.appendChild(document.createTextNode(entree.nom));
-  const desc = document.createElement('div');
-  desc.className = 'menu-skill-desc';
-  desc.textContent = entree.description || '';
-  item.append(nom, desc);
-  item.addEventListener('mousedown', (e) => e.preventDefault()); /* garde le focus */
-  item.addEventListener('click', () => choisirEntreeMenu(position));
-  return item;
-}
-
-function rendreMenuSkills(requete) {
-  const menu = menuSkills();
-  if (!menu) return;
-  const q = String(requete || '').trim().toLowerCase();
-  menuLignes = [];
-  menu.textContent = '';
-
-  if (!Array.isArray(skillsDispo)) {
-    const chargement = document.createElement('div');
-    chargement.className = 'menu-skill-vide';
-    chargement.textContent = 'Chargement des skills du moteur…';
-    menu.appendChild(chargement);
-    chargerSkills().then(() => {
-      if (menuOuvert()) rendreMenuSkills(saisieEl.value.slice(1));
-    });
-    return;
-  }
-
-  const correspond = (nom, description) => !q
-    || String(nom).toLowerCase().includes(q)
-    || String(description || '').toLowerCase().includes(q);
-  /* Pertinence : le NOM prime sur la description (sinon « /browser-rendu »
-     ressortait en premier goal-longue-tache, dont la description cite
-     « browser-rendu » — Entrée validait alors le MAUVAIS skill). */
-  const pertinence = (nom) => {
-    const n = String(nom).toLowerCase();
-    if (!q) return 3;
-    if (n === q) return 0;
-    if (n.startsWith(q)) return 1;
-    if (n.includes(q)) return 2;
-    return 3; /* correspondance sur la description seule */
-  };
-
-  const commandes = [{ nom: 'mcp', description: 'Serveurs MCP branchés : liste des serveurs et de leurs outils' }]
-    .filter((c) => correspond(c.nom, c.description))
-    .sort((a, b) => pertinence(a.nom) - pertinence(b.nom));
-  const skills = skillsDispo
-    .filter((s) => correspond(s.nom, s.description))
-    .map((s) => ({ nom: s.nom, description: s.description || '' }))
-    .sort((a, b) => pertinence(a.nom) - pertinence(b.nom));
-
-  commandes.forEach((c) => menuLignes.push({ type: 'commande', ...c }));
-  skills.forEach((s) => menuLignes.push({ type: 'skill', ...s }));
-
-  if (menuLignes.length === 0) {
-    const vide = document.createElement('div');
-    vide.className = 'menu-skill-vide';
-    vide.textContent = skillsDispo.length
-      ? 'Aucun skill ne correspond à « ' + q + ' ».'
-      : 'Aucun skill disponible (moteur injoignable ?).';
-    menu.appendChild(vide);
-    indexSkillActif = -1;
-    return;
-  }
-  menuLignes.forEach((entree, i) => menu.appendChild(nouvelleLigneSkill(entree, i)));
-  indexSkillActif = Math.min(Math.max(indexSkillActif, 0), menuLignes.length - 1);
-  majLigneActive();
-}
-
-function majLigneActive() {
-  if (!menuSkillsEl) return;
-  Array.from(menuSkillsEl.children).forEach((el, i) => {
-    el.classList.toggle('actif', i === indexSkillActif);
-    if (i === indexSkillActif) el.setAttribute('aria-selected', 'true');
-    else el.removeAttribute('aria-selected');
-  });
-  const actif = menuSkillsEl.children[indexSkillActif];
-  if (actif && actif.scrollIntoView) actif.scrollIntoView({ block: 'nearest' });
-}
-
-function choisirEntreeMenu(position) {
-  const entree = menuLignes[position];
-  if (!entree) return;
-  if (entree.type === 'commande' && entree.nom === 'mcp') {
-    saisieEl.value = '';
-    ajusterSaisie(); majBouton(); majCompteurSaisie();
-    fermerMenuSkills();
-    ouvrirPanneauMcp();
-    saisieEl.focus();
-    return;
-  }
-  skillForce = entree.nom;
-  majChipSkill();
-  saisieEl.value = '';
-  ajusterSaisie(); majBouton(); majCompteurSaisie();
-  fermerMenuSkills();
-  saisieEl.focus();
-}
-
-/* true = la touche a été consommée par le menu (l'écouteur saisie s'arrête). */
-function gererToucheMenu(e) {
-  if (!menuOuvert()) return false;
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    if (menuLignes.length) {
-      indexSkillActif = (indexSkillActif + 1) % menuLignes.length;
-      majLigneActive();
-    }
-    return true;
-  }
-  if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    if (menuLignes.length) {
-      indexSkillActif = (indexSkillActif - 1 + menuLignes.length) % menuLignes.length;
-      majLigneActive();
-    }
-    return true;
-  }
-  if (e.key === 'Enter' || e.key === 'Tab') {
-    if (indexSkillActif >= 0 && menuLignes[indexSkillActif]) {
-      e.preventDefault();
-      choisirEntreeMenu(indexSkillActif);
-      return true;
-    }
-    fermerMenuSkills();
-    return false;
-  }
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    fermerMenuSkills();
-    return true;
-  }
-  return false;
-}
-
-function gererMenuSkills() {
-  const v = saisieEl.value;
-  if (v.startsWith('/')) {
-    const menu = menuSkills();
-    if (!menu) return;
-    if (menu.hidden) {
-      menu.hidden = false;
-      placerFigeAuDessus(menu);
-      indexSkillActif = 0;
-    }
-    rendreMenuSkills(v.slice(1));
-  } else {
-    fermerMenuSkills();
-  }
-}
-
-/* ------------------------------------------------ pastille du skill actif */
-function majChipSkill() {
-  const carte = document.querySelector('.composeur-carte');
-  if (!carte) return;
-  if (!chipSkillEl) {
-    chipSkillEl = document.createElement('div');
-    chipSkillEl.className = 'chip-skill';
-    chipSkillEl.hidden = true;
-    const nom = document.createElement('span');
-    nom.className = 'chip-skill-nom';
-    const fermer = document.createElement('button');
-    fermer.type = 'button';
-    fermer.className = 'chip-skill-fermer';
-    fermer.setAttribute('aria-label', 'Retirer le skill');
-    fermer.title = 'Retirer le skill';
-    fermer.textContent = '×';
-    fermer.addEventListener('click', () => {
-      skillForce = null;
-      majChipSkill();
-      saisieEl.focus();
-    });
-    chipSkillEl.append(nom, fermer);
-    carte.parentElement.insertBefore(chipSkillEl, carte);
-  }
-  chipSkillEl.hidden = !skillForce;
-  if (skillForce) {
-    const nom = chipSkillEl.querySelector('.chip-skill-nom');
-    if (nom) nom.textContent = 'Skill : ' + skillForce;
-    const info = skillsDispo && skillsDispo.find((s) => s.nom === skillForce);
-    chipSkillEl.title = (info && info.description)
-      ? info.description
-      : 'Skill forcé pour le prochain message';
-  }
-}
-
-/* ------------------------------------------------ panneau /mcp (inventaire) */
-function ouvrirPanneauMcp() {
-  const carte = document.querySelector('.composeur-carte');
-  if (!carte) return;
-  if (!panneauMcpEl) {
-    panneauMcpEl = document.createElement('div');
-    panneauMcpEl.id = 'panneau-mcp';
-    panneauMcpEl.className = 'panneau-mcp';
-    panneauMcpEl.hidden = true;
-    panneauMcpEl.setAttribute('role', 'dialog');
-    panneauMcpEl.setAttribute('aria-label', 'Serveurs MCP branchés');
-    carte.appendChild(panneauMcpEl);
-  }
-  panneauMcpEl.hidden = false;
-  placerFigeAuDessus(panneauMcpEl);
-  fermerMenuSkills();
-  rendrePanneauMcp(null);
-  /* v20261007 (S1) : le GET ne lance PLUS aucun serveur (lecture seule du
-     registre). Le démarrage passe par un POST explicite — le clic sur
-     « Serveurs MCP » EST le consentement, et il est désormais visible dans la
-     trace réseau. L'utilisateur voit d'abord la configuration déclarée, puis
-     les états réels après connexion. */
-  fetch('/api/mcp', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((vue) => {
-      rendrePanneauMcp(vue);
-      return fetch('/api/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ connecter: true }),
-        cache: 'no-store',
-      });
-    })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((vue) => { if (vue) rendrePanneauMcp(vue); })
-    .catch(() => rendrePanneauMcp(null, true));
-}
-
-function fermerPanneauMcp() {
-  if (panneauMcpEl) panneauMcpEl.hidden = true;
-}
-
-function ligneMessagePanneau(texte) {
-  const vide = document.createElement('div');
-  vide.className = 'panneau-mcp-vide';
-  vide.textContent = texte;
-  return vide;
-}
-
-function rendrePanneauMcp(vue, echec = false) {
-  if (!panneauMcpEl) return;
-  panneauMcpEl.textContent = '';
-
-  const entete = document.createElement('div');
-  entete.className = 'panneau-mcp-entete';
-  const titre = document.createElement('strong');
-  titre.textContent = 'Serveurs MCP branchés';
-  const fermer = document.createElement('button');
-  fermer.type = 'button';
-  fermer.className = 'panneau-mcp-fermer';
-  fermer.setAttribute('aria-label', 'Fermer');
-  fermer.title = 'Fermer (Échap)';
-  fermer.textContent = '×';
-  fermer.addEventListener('click', () => { fermerPanneauMcp(); saisieEl.focus(); });
-  entete.append(titre, fermer);
-  panneauMcpEl.appendChild(entete);
-
-  if (echec) {
-    panneauMcpEl.appendChild(ligneMessagePanneau('Inventaire MCP injoignable — réessayez dans un instant.'));
-    return;
-  }
-  if (!vue) {
-    panneauMcpEl.appendChild(ligneMessagePanneau('Connexion aux serveurs… (premier appel : ~10 s)'));
-    return;
-  }
-  if (vue.dispo === false || !Array.isArray(vue.serveurs) || vue.serveurs.length === 0) {
-    panneauMcpEl.appendChild(ligneMessagePanneau(
-      'Aucun serveur MCP connecté — configurez mini-services/llm-chat/mcp.json.'));
-    return;
-  }
-  vue.serveurs.forEach((serveur) => {
-    const bloc = document.createElement('div');
-    bloc.className = 'panneau-mcp-serveur';
-    const ligne = document.createElement('div');
-    ligne.className = 'panneau-mcp-ligne';
-    const nom = document.createElement('span');
-    nom.className = 'panneau-mcp-nom';
-    nom.textContent = serveur.nom;
-    const etat = document.createElement('span');
-    etat.className = 'panneau-mcp-etat etat-' + String(serveur.etat || 'inconnu');
-    etat.textContent = serveur.etat === 'connecte'
-      ? (serveur.nombre_outils + ' outil' + (serveur.nombre_outils > 1 ? 's' : ''))
-      : (serveur.etat || 'inconnu');
-    ligne.append(nom, etat);
-    bloc.appendChild(ligne);
-    if (serveur.erreur) {
-      const cause = document.createElement('div');
-      cause.className = 'panneau-mcp-erreur';
-      cause.textContent = serveur.erreur;
-      bloc.appendChild(cause);
-    }
-    if (Array.isArray(serveur.outils) && serveur.outils.length) {
-      const outils = document.createElement('div');
-      outils.className = 'panneau-mcp-outils';
-      serveur.outils.forEach((o) => {
-        const bouton = document.createElement('button');
-        bouton.type = 'button';
-        bouton.className = 'panneau-mcp-outil';
-        bouton.textContent = o.nom;
-        bouton.title = (o.description || o.nom) + (o.parametres && o.parametres.length
-          ? '\nParamètres : ' + o.parametres.join(', ') : '');
-        bouton.addEventListener('click', () => insererAppelMcp(serveur.nom, o.nom));
-        outils.appendChild(bouton);
-      });
-      bloc.appendChild(outils);
-    }
-    panneauMcpEl.appendChild(bloc);
-  });
-}
-
-function insererAppelMcp(serveur, outil) {
-  skillForce = 'mcp-appel';
-  majChipSkill();
-  saisieEl.value = 'mcp(' + serveur + '.' + outil + ') ';
-  saisieEl.focus();
-  saisieEl.setSelectionRange(saisieEl.value.length, saisieEl.value.length);
-  ajusterSaisie(); majBouton(); majCompteurSaisie();
-  fermerPanneauMcp();
-}
-
-/* Clic extérieur : on ferme les deux surbrances. */
-document.addEventListener('click', (e) => {
-  const cible = e.target;
-  if (!(cible instanceof Node)) return;
-  if (menuOuvert() && menuSkillsEl && !menuSkillsEl.contains(cible) && !saisieEl.contains(cible)) {
-    fermerMenuSkills();
-  }
-  if (panneauMcpEl && !panneauMcpEl.hidden
-      && !panneauMcpEl.contains(cible) && !saisieEl.contains(cible)) {
-    fermerPanneauMcp();
-  }
-});
-
-/* Échap global : le panneau /mcp d'abord, sinon le menu /. */
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (panneauMcpEl && !panneauMcpEl.hidden) {
-    fermerPanneauMcp();
-    saisieEl.focus();
-    return;
-  }
-  if (menuOuvert()) fermerMenuSkills();
-});
-
-/* Re-ancrage fixe après redimensionnement (position:fixed calculée en px). */
-window.addEventListener('resize', () => {
-  if (menuSkillsEl && !menuSkillsEl.hidden) placerFigeAuDessus(menuSkillsEl);
-  if (panneauMcpEl && !panneauMcpEl.hidden) placerFigeAuDessus(panneauMcpEl);
-});
-
-/* Préchargement discret du registre de skills (le premier « / » est instantané). */
-setTimeout(() => { chargerSkills(); }, 4000);
+  : {
+      gererToucheMenu: () => false,
+      gererMenuSkills: () => {},
+      majChipSkill: () => {},
+      fermerMenuSkills: () => {},
+      fermerPanneauMcp: () => {},
+    };
+function gererToucheMenu(e) { return _skillsMcpCtrl.gererToucheMenu(e); }
+function gererMenuSkills() { return _skillsMcpCtrl.gererMenuSkills(); }
+function majChipSkill() { return _skillsMcpCtrl.majChipSkill(); }
 
 (() => {
   const btn = document.getElementById('btn-dossiers-locaux');

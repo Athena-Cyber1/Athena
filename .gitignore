@@ -42,6 +42,9 @@ tests/bench-jsdom-baseline.json
 /public/pty-terminal.js
 /public/orchestrator.js
 /public/agent-working.js
+/public/modals-ui.js
+/public/chat-export.js
+/public/skills-mcp-ui.js
 /public/athena-api.js
 /public/browser-panel.js
 /public/file-viewer.js

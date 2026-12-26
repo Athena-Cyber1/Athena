@@ -17,6 +17,9 @@
     "docs/harness-pruner.js",
     "docs/file-viewer.js",
     "docs/agent-working.js",
-    "docs/browser-panel.js"
+    "docs/browser-panel.js",
+    "docs/modals-ui.js",
+    "docs/chat-export.js",
+    "docs/skills-mcp-ui.js"
   ]
 }

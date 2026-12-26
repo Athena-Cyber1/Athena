@@ -12,7 +12,7 @@ function check(cond, msg) {
   else console.log('  OK ', msg);
 }
 
-console.log('=== ATHENA CSS GUARD ===');
+console.log('=== ATHENA CSS & JS GUARD ===');
 
 // 1. Balanced braces & comments
 let bal = 0;
@@ -35,38 +35,55 @@ for (let i = 0; i < css.length; i++) {
   else if (c === '}') bal--;
   if (bal < 0) break;
 }
-check(bal === 0 && !inCom && !inStr, `Accolades et commentaires équilibrés (bal=${bal})`);
+check(bal === 0 && !inCom && !inStr, `Accolades et commentaires CSS équilibrés (bal=${bal})`);
 
 // 2. Global [hidden] invariant
 check(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/m.test(css), 'Invariant global [hidden] { display: none !important; } présent');
 
-// 3. athena-plan & athena-write/file hidden visually
-check(/#hud-plan[\s\S]*?\.file-bloc[\s\S]*?\.patch-bloc\s*\{\s*display:\s*none\s*!important;\s*\}/m.test(css), 'UI internes athena-plan (#hud-plan, .plan-bloc) et athena-write (.file-bloc, .patch-bloc) masquées');
+// 3. athena-plan hidden visually, while .file-bloc remains VISIBLE
+check(/#hud-plan,\s*\.hud-plan,\s*\.md pre\.plan-bloc\s*\{\s*display:\s*none\s*!important;\s*\}/m.test(css), 'UI interne athena-plan (#hud-plan, .plan-bloc) masquée');
+check(!/\.file-bloc\s*\{[^}]*display:\s*none\s*!important/m.test(css) && !/\.file-bloc,\s*\.patch-bloc\s*\{\s*display:\s*none/m.test(css), 'Cartes fichiers .file-bloc (jeu_arcade.html +N) bien visibles');
 
-// 4. Reasoning clean (no blur mask, no left bar or dark background on .activite-live.sh-reasoning > .activite-corps)
+// 4. Shell & tool rows transparent (no heavy terminal background) + smooth Grid drawer animation
+const shTermMatch = css.match(/\.md pre\.sh-term,\s*\.md pre\.sh-term\.deplie,\s*\.md pre\.sh-term\.en-cours\s*\{([^}]+)\}/);
+check(Boolean(shTermMatch && /background:\s*transparent\s*!important/.test(shTermMatch[1])), 'Blocs shell (.sh-term) sans fond (background: transparent !important)');
+check(/\.md pre\.outil-ligne > \.outil-tiroir\s*\{[^}]*grid-template-rows:\s*0fr/m.test(css), 'Tiroir outils animé en CSS Grid (0fr <-> 1fr)');
+
+// 5. Reasoning clean (no blur mask, no left bar or dark background, smooth ::details-content)
 const shReasMatch = css.match(/\.activite-live\.sh-reasoning\s*>\s*\.activite-corps\s*\{([^}]+)\}/);
 check(
   Boolean(shReasMatch && /border-left:\s*none/.test(shReasMatch[1]) && /background:\s*transparent/.test(shReasMatch[1])),
   'Réflexion sans fond ni barre latérale (.activite-live.sh-reasoning > .activite-corps)'
 );
+check(/\.activite-live\.sh-reasoning::details-content/.test(css), 'Animation fluide d\'ouverture/fermeture sur la réflexion (::details-content)');
 check(!/\.activite-live\.en-cours\s+\.pensee-vive\s*\{[^}]*mask-image/i.test(css), 'Aucun flou/mask-image sur la réflexion en cours');
 
-// 5. BoardUI "working" aligned on --colonne
+// 6. BoardUI "working" aligned on --colonne
 const workMatch = css.match(/\.bui-agent-thinking\s*\{([^}]+)\}/);
 check(
   Boolean(workMatch && /max-width:\s*var\(--colonne\)/.test(workMatch[1]) && /margin:\s*0 auto/.test(workMatch[1])),
   'Indicateur "working" aligné sur var(--colonne) (margin: 0 auto)'
 );
 
-// 6. .message-actions hidden during generation
+// 7. .message-actions hidden during generation
 check(/body\.athena-gen-en-cours\s+#msgs\s*>\s*\.row\.bot:last-of-type\s+\.message-actions/.test(css), 'Actions Copier/Régénérer masquées tant que athena-gen-en-cours est actif');
 
-// 7. Green checkmarks hidden on tool rows
+// 8. Green checkmarks hidden on tool rows
 check(/\.outil-statut\.ok[\s\S]*?display:\s*none\s*!important/.test(css), 'Coches vertes .outil-statut.ok/.file-statut.ok masquées');
 
+// 9. JS source hygiene: zero NUL bytes & zero dead legacy regressions across docs/*.js
+const jsFiles = fs.readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.js'));
+const nulFiles = jsFiles.filter((f) => fs.readFileSync(path.join(ROOT, 'docs', f)).includes(0));
+check(nulFiles.length === 0 && !Buffer.from(css).includes(0), `Zéro octet NUL (\\0) dans docs/*.js et CSS (${nulFiles.join(',') || 'clean'})`);
+
+const chatJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'), 'utf8');
+check(!chatJs.includes('/api/entrainer'), 'Aucune régression morte /api/entrainer dans chat-demo.js');
+check(!chatJs.includes("id = 'hud-fichier'"), 'Aucune régression morte #hud-fichier dans chat-demo.js');
+check(chatJs.includes('obtenirZoneSortieOutil') && chatJs.includes('outil-tiroir-inner'), 'Tiroir animé .outil-tiroir-inner câblé dans chat-demo.js');
+
 if (errors.length) {
-  console.error('\nCSS GUARD FAILED:');
+  console.error('\nCSS & JS GUARD FAILED:');
   errors.forEach((e) => console.error('  FAIL:', e));
   process.exit(1);
 }
-console.log('CSS GUARD: ALL INVARIANTS PASSED\n');
+console.log('CSS & JS GUARD: ALL INVARIANTS PASSED\n');
