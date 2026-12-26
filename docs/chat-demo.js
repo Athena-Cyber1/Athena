@@ -1705,6 +1705,7 @@ let dernierTracer = null;
 let toastActif = null;
 function notifier(message, action) {
   if (toastActif) toastActif.remove();
+  if (!action) return; /* Aucun commentaire de pied de page (toasts informatifs supprimés définitivement). */
   /* v20260926d (kimi) : appel précoce (avant le rendu du shell) = crash. */
   const shellEl = document.querySelector('.chat-shell');
   if (!shellEl) return;
@@ -7856,6 +7857,7 @@ function sauverSaisies() {
 function majBoutonArret() {
   /* v20261007 (dm) : le point anime du plan suit l etat REEL du bouton, pas une minuterie. */
   majPlanActivite();
+  if (document.body) document.body.classList.toggle('athena-gen-en-cours', Boolean(occupe || generationsEnCours > 0 || verrouChaine));
   if (occupe) {
     btnEl.replaceChildren(icoSvg('stop'));
     btnEl.title = 'Arrêter la génération';

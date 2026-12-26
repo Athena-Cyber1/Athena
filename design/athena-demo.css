@@ -984,6 +984,10 @@ html[data-theme="light"] .chat-shell.est-vide {
   opacity: 0.7;
   transition: opacity 140ms var(--ease);
 }
+body.athena-gen-en-cours #msgs > .row.bot:last-child .msg-actions,
+body.athena-gen-en-cours #msgs > .row.bot:last-child .message-actions {
+  display: none !important;
+}
 .row:hover .message-actions,
 .row:focus-within .message-actions {
   opacity: 1;

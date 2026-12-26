@@ -1,8 +1,8 @@
 {
-  "version": "20261226u",
+  "version": "20261226v",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
-    "./design/athena-demo.css": "c1ebc05725c7cc7c",
+    "./design/athena-demo.css": "5cf7784164a38f57",
     "./tauri-bridge.js": "da33c9010cad7958",
     "./keys.js": "25bf135f97d8d419",
     "./completion-engine.js": "1648b968e4c9964b",
@@ -10,7 +10,7 @@
     "./api-shim.js": "65c05debf133b8ad",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
-    "./chat-demo.js": "90c4e33f45648e1e",
+    "./chat-demo.js": "89e1fb4e48f0ee15",
     "./ux-plus.js": "4c4728783be9c3ae",
     "./git-memory.js": "abdafa614ae6ca30",
     "./pty-terminal.js": "9d74059e52089a20",
