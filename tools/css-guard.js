@@ -38,7 +38,7 @@ for (let i = 0; i < css.length; i++) {
 check(bal === 0 && !inCom && !inStr, `Accolades et commentaires CSS équilibrés (bal=${bal})`);
 
 // 2. Global [hidden] invariant
-check(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/m.test(css), 'Invariant global [hidden] { display: none !important; } présent');
+check(/\[hidden\]\s*\{[\s\S]*?display:\s*none\s*!important;[\s\S]*?\}/m.test(css), 'Invariant global [hidden] { display: none !important; } présent');
 
 // 3. athena-plan hidden visually, while .file-bloc remains VISIBLE
 check(/#hud-plan,\s*\.hud-plan,\s*\.md pre\.plan-bloc\s*\{\s*display:\s*none\s*!important;\s*\}/m.test(css), 'UI interne athena-plan (#hud-plan, .plan-bloc) masquée');

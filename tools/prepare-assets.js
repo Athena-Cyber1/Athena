@@ -41,6 +41,7 @@ copy("docs/sandbox-tools.js", "public/sandbox-tools.js");
 copy("docs/tauri-bridge.js", "public/tauri-bridge.js");
 copy("docs/git-memory.js", "public/git-memory.js");
 copy("docs/pty-terminal.js", "public/pty-terminal.js");
+copy("docs/button-guard.js", "public/button-guard.js");
 copy("docs/orchestrator.js", "public/orchestrator.js");
 copy("docs/api-shim.js", "public/api-shim.js");
 copy("docs/keys.js", "public/keys.js"); // v20260928 : sinon localhost sert une vieille clé.

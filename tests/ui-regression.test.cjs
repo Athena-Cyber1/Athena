@@ -26,6 +26,9 @@ w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'agent-working.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'modals-ui.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'chat-export.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'skills-mcp-ui.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'git-memory.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'pty-terminal.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'button-guard.js'), 'utf8'));
 
 // 1. Single Finite State Machine transitions
 run('FSM: idle -> working -> reasoning -> streaming -> tools -> idle', () => {
@@ -120,6 +123,40 @@ run('JS invariants: zéro octet NUL, athena-write, tiroir animé, code mort purg
   assert.ok(!chatJs.includes('/api/entrainer'), 'code mort /api/entrainer encore présent');
   assert.ok(chatJs.includes('outil-tiroir-inner'), 'tiroir animé .outil-tiroir-inner manquant');
   assert.ok(chatJs.includes('details.hidden = true;'), 'réflexion non masquée par défaut');
+});
+
+// 7. Git removed & Memory preserved
+run('Git retiré complètement (UI + window.AthenaGit absent) et Mémoire ATHENA.md conservée', () => {
+  assert.strictEqual(w.document.getElementById('btn-git-branche'), null);
+  assert.strictEqual(w.document.getElementById('rside-git'), null);
+  assert.strictEqual(w.AthenaGit, undefined);
+  assert.ok(w.AthenaMemory && typeof w.AthenaMemory.openEditor === 'function');
+});
+
+// 8. Button Guard protections (type enforcement, auditButtons, zero unlabeled/missing-type)
+run('ButtonGuard: audit complet 0 type manquant / 0 sans label + auto-fix bouton dynamique', () => {
+  const G = w.AthenaButtonGuard;
+  assert.ok(G && typeof G.auditButtons === 'function');
+  const dynBtn = w.document.createElement('button');
+  dynBtn.textContent = 'Test';
+  w.document.body.appendChild(dynBtn);
+  G.enforceButtonTypes(w.document);
+  assert.strictEqual(dynBtn.getAttribute('type'), 'button');
+  dynBtn.remove();
+  const report = G.auditButtons();
+  assert.strictEqual(report.missingType.length, 0, 'types manquants: ' + report.missingType.join(','));
+  assert.strictEqual(report.unlabeled.length, 0, 'boutons sans label: ' + report.unlabeled.join(','));
+});
+
+// 9. Terminal controller: open, clear, ANSI parser
+run('Terminal: AthenaTerminal prêt, bannière, clear et parseur ANSI fonctionnels', () => {
+  assert.ok(w.AthenaTerminal && typeof w.AthenaTerminal.onOpen === 'function');
+  w.AthenaTerminal.onOpen();
+  const out = w.document.getElementById('rside-term-out');
+  assert.ok(out && out.textContent.includes('Terminal prêt'), 'bannière terminal absente');
+  const spanHost = w.document.createElement('div');
+  w.AthenaTerminal.appendAnsi(spanHost, '\x1b[32mOK_ANSI\x1b[0m');
+  assert.strictEqual(spanHost.textContent, 'OK_ANSI');
 });
 
 if (!process.exitCode) console.log('UI & FSM REGRESSION: ALL PASSED\n');

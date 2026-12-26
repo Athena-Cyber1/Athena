@@ -40,6 +40,7 @@ tests/bench-jsdom-baseline.json
 /public/tauri-bridge.js
 /public/git-memory.js
 /public/pty-terminal.js
+/public/button-guard.js
 /public/orchestrator.js
 /public/agent-working.js
 /public/modals-ui.js

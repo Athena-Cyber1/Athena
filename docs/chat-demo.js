@@ -4760,9 +4760,6 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
      générations possibles, soit des centaines de requêtes sur UNE question).
      Au plafond : on n'enchaîne plus, on le dit, et l'utilisateur peut
      reprendre avec « Continuer ». */
-  if (typeof window !== 'undefined' && window.AthenaGit && typeof window.AthenaGit.refresh === 'function') {
-    window.AthenaGit.refresh();
-  }
   const rounds = (Number(convo._roundsChaine) || 0) + 1;
   convo._roundsChaine = rounds;
   const budgetToursAtteint = rounds >= ROUNDS_MAX_CHAINE;
@@ -8225,37 +8222,9 @@ function rsideRendreMainMenu(filtre) {
 }
 
 function rsideRendreTerminal() {
-  const out = document.getElementById('rside-term-out');
-  if (!out) return;
-  out.replaceChildren();
-  const entries = [];
-  const convo = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
-  if (convo && Array.isArray(convo.messages)) {
-    convo.messages.forEach((m) => {
-      if (m && Array.isArray(m.traces)) {
-        m.traces.forEach((tr) => {
-          if (tr && tr.commande) entries.push({ cmd: tr.commande, out: [tr.stdout, tr.stderr].filter(Boolean).join('\n') || '(sortie vide)' });
-        });
-      }
-    });
+  if (typeof window !== 'undefined' && window.AthenaTerminal && typeof window.AthenaTerminal.onOpen === 'function') {
+    window.AthenaTerminal.onOpen();
   }
-  rsideTermHistorique.forEach((h) => entries.push(h));
-  const banner = document.createElement('div');
-  banner.className = 'rside-term-entry';
-  banner.textContent = 'Windows PowerShell 5.1\nCopyright (C) Microsoft Corporation. Tous droits réservés.';
-  out.appendChild(banner);
-  entries.slice(-30).forEach((e) => {
-    const wrap = document.createElement('div');
-    wrap.className = 'rside-term-entry';
-    const cmd = document.createElement('div');
-    cmd.className = 'rside-term-cmd';
-    cmd.textContent = 'PS> ' + e.cmd;
-    const body = document.createElement('div');
-    body.textContent = e.out || '';
-    wrap.append(cmd, body);
-    out.appendChild(wrap);
-  });
-  out.scrollTop = out.scrollHeight;
 }
 
 if (typeof window !== 'undefined') { window.athenaDossierActif = dossierActif; window.athenaOuvrirCode = ouvrirCodeDansSidebar; }
@@ -8348,8 +8317,6 @@ function ouvrirSidebarDroite(onglet) {
     return;
   }
   if (vueFichiers) vueFichiers.hidden = true;
-  const vueGit = document.getElementById('rside-git');
-  if (vueGit) vueGit.hidden = cible !== 'git';
   if (vueMenu) vueMenu.hidden = cible !== 'menu';
   if (vueCode) vueCode.hidden = !String(cible).startsWith('code:');
   if (vueTerm) vueTerm.hidden = cible !== 'terminal';
@@ -11197,35 +11164,7 @@ function ouvrirHudNavigateur(depuisSidebar) {
       rendrePanneauFichiers(val);
     });
   }
-  const termForm = document.getElementById('rside-term-form');
-  const termInput = document.getElementById('rside-term-input');
-  if (termForm && termInput) {
-    termForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const cmd = termInput.value.trim();
-      if (!cmd) return;
-      termInput.value = '';
-      const rec = { cmd, out: 'Exécution…' };
-      rsideTermHistorique.push(rec);
-      rsideRendreTerminal();
-      try {
-        const headers = { 'Content-Type': 'application/json' };
-        const tok = typeof jetonAgentLocal === 'function' ? jetonAgentLocal() : '';
-        if (tok) headers['x-athena-token'] = tok;
-        const r = await fetch('/api/exec', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ commande: cmd, confirme: true }),
-          signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
-        });
-        const d = await r.json().catch(() => ({}));
-        rec.out = [d.stdout, d.stderr, d.erreur].filter(Boolean).join('\n') || '(sortie vide)';
-      } catch (err) {
-        rec.out = 'Agent local non connecté (127.0.0.1:3020).';
-      }
-      rsideRendreTerminal();
-    });
-  }
+  /* Le formulaire #rside-term-form est géré exclusivement par docs/pty-terminal.js */
   if (btnSidebarFermer) {
     btnSidebarFermer.addEventListener('click', (e) => { e.stopPropagation(); fermerSidebarDroite(); });
   }
