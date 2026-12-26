@@ -12068,6 +12068,7 @@ function rendreHudNavigateur() {
     return;
   }
 
+  if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) { hnavMajOutilsWeb(); return; }
   if (hnavWebActif) { hnavMajOutilsWeb(); return; }
   if (actif) {
     panneau.replaceChildren();
@@ -12394,6 +12395,14 @@ function ouvrirHudNavigateur(depuisSidebar) {
   hnavInfo('');
   if (corps && !hnavWebActif) {
     hnavRendreAccueilWeb(corps);
+  }
+  if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled) {
+    hnavEtat = 'pret';
+    hnavMoteur = 'WebView2';
+    hnavVersion = 'natif';
+    if (corps && !window.AthenaTauri.isBrowserActive() && !hnavWebActif) hnavRendreAccueilWeb(corps);
+    hnavMajOutilsWeb();
+    return;
   }
   rendreHudNavigateur();
   (async () => {
