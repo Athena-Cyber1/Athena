@@ -158,7 +158,44 @@
     }
   }
 
-  const api = { enforceButtonTypes, auditButtons };
+  /** @type {Array<{ t: number, kind: string, message: string }>} */
+  const diagLog = [];
+  function recordDiag(kind, message) {
+    diagLog.push({ t: Date.now(), kind: String(kind || 'info'), message: String(message || '').slice(0, 240) });
+    if (diagLog.length > 80) diagLog.shift();
+  }
+
+  function healthReport() {
+    const btns = auditButtons();
+    const wAny = /** @type {any} */ (window);
+    const overflowX = (typeof document !== 'undefined' && document.documentElement)
+      ? Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+      : 0;
+    return {
+      ok: btns.missingType.length === 0 && btns.unlabeled.length === 0 && overflowX <= 1 && diagLog.filter((x) => x.kind === 'error').length === 0,
+      theme: (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.theme) || 'dark',
+      phase: (wAny.AthenaStore && typeof wAny.AthenaStore.getPhase === 'function') ? wAny.AthenaStore.getPhase() : 'unknown',
+      overflowX,
+      buttons: btns,
+      errors: diagLog.filter((x) => x.kind === 'error').slice(-20),
+      diagnosticsCount: diagLog.length,
+    };
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('error', (ev) => {
+      recordDiag('error', (ev && ev.message) || 'runtime error');
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      const r = ev && ev.reason;
+      if (r && r.name === 'AbortError') return;
+      recordDiag('error', 'unhandledrejection: ' + String((r && r.message) || r || 'unknown'));
+    });
+    /** @type {any} */ (window).__athenaDiagnostics = diagLog;
+    /** @type {any} */ (window).__athenaHealthReport = healthReport;
+  }
+
+  const api = { enforceButtonTypes, auditButtons, healthReport };
   /** @type {any} */ (window).AthenaButtonGuard = api;
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

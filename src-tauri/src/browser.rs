@@ -4,9 +4,11 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewBu
 
 const BROWSER_LABEL: &str = "athena-browser";
 
-static LAST_BOUNDS: OnceLock<Mutex<Option<(f64, f64, f64, f64)>>> = OnceLock::new();
+type BoundsTuple = (f64, f64, f64, f64);
 
-fn last_bounds() -> &'static Mutex<Option<(f64, f64, f64, f64)>> {
+static LAST_BOUNDS: OnceLock<Mutex<Option<BoundsTuple>>> = OnceLock::new();
+
+fn last_bounds() -> &'static Mutex<Option<BoundsTuple>> {
     LAST_BOUNDS.get_or_init(|| Mutex::new(None))
 }
 
@@ -37,7 +39,7 @@ fn normalize_url(raw: &str, cwd: Option<&str>) -> Result<tauri::Url, String> {
     // 1. Chemin factice avec "..." (ex. file:///C:/Users/.../arcade.html) -> résolu dans le dossier projet
     if trimmed.contains("/.../") || trimmed.contains("\\...\\") {
         let base_name = trimmed
-            .rsplit(|c| c == '/' || c == '\\')
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or("")
             .trim();
@@ -201,6 +203,7 @@ fn apply_win32_layout(app: &AppHandle, hole_logical: Option<(f64, f64, f64, f64)
 fn apply_win32_layout(_app: &AppHandle, _hole_logical: Option<(f64, f64, f64, f64)>) {}
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn browser_open(
     app: AppHandle,
     url: String,
@@ -429,7 +432,7 @@ pub async fn browser_eval_json(app: AppHandle, script: String) -> Result<serde_j
 
         let parsed: serde_json::Value =
             serde_json::from_str(&raw).unwrap_or(serde_json::Value::String(raw));
-        return Ok(parsed);
+        Ok(parsed)
     }
 
     #[cfg(not(windows))]
@@ -584,13 +587,13 @@ pub async fn browser_capture(app: AppHandle) -> Result<serde_json::Value, String
             .map_err(|_| "Canal capture fermé".to_string())??;
         let png = encode_png_rgba(w, h, &rgba);
         let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
-        return Ok(serde_json::json!({
+        Ok(serde_json::json!({
             "ok": true,
             "largeur": w,
             "hauteur": h,
             "octets": png.len(),
             "image_data_url": format!("data:image/png;base64,{b64}")
-        }));
+        }))
     }
 
     #[cfg(not(windows))]

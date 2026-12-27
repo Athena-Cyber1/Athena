@@ -32,6 +32,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+      - name: Run Rust clippy (-D warnings)
+        working-directory: src-tauri
+        run: cargo clippy --lib -- -D warnings
       - name: Run Rust unit tests
         working-directory: src-tauri
         run: cargo test --lib

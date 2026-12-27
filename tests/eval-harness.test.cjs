@@ -680,6 +680,34 @@ async function runEval(name, fn) {
     return `async non-bloquant + mini-boucle 2 tours + read_file isolé + 0 récursion OK`;
   });
 
+  // 19. Working/Write Indicator + Retractable Tool Groups (no tool icons) + Diagnostics
+  await runEval('19. Working↔Write Indicator, Retractable Tool Groups (no icons) & HealthReport', () => {
+    const dom = new JSDOM('<!doctype html><html data-theme="dark"><body><div id="msgs"></div><button id="ok-btn" type="button">OK</button></body></html>', { url: 'http://localhost:3000/', runScripts: 'dangerously' });
+    const w = dom.window;
+    w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'agent-working.js'), 'utf8'));
+    w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'button-guard.js'), 'utf8'));
+
+    w.AthenaWorking.setActive(true);
+    assert.strictEqual(w.AthenaWorking.getLabel(), 'working');
+    w.AthenaWorking.setLabel('write');
+    assert.strictEqual(w.AthenaWorking.getLabel(), 'write');
+    const lblEl = w.document.querySelector('#athena-agent-working .bui-agent-thinking-label');
+    assert.strictEqual(lblEl && lblEl.textContent, 'write');
+    w.AthenaWorking.setActive(false);
+    assert.strictEqual(w.AthenaWorking.getLabel(), 'working', 'doit revenir à working à l\'arrêt');
+
+    const rep = w.__athenaHealthReport();
+    assert.strictEqual(rep.ok, true);
+    assert.strictEqual(rep.buttons.missingType.length, 0);
+
+    const css = fs.readFileSync(path.join(ROOT, 'design', 'athena-demo.css'), 'utf8');
+    assert.ok(css.includes('.athena-tool-group-summary'), 'CSS .athena-tool-group-summary présent');
+    assert.ok(css.includes('.athena-tool-group .outil-ico') && css.includes('display: none !important'), 'icônes outils masquées');
+    const html = fs.readFileSync(path.join(ROOT, 'docs', 'index.html'), 'utf8');
+    assert.ok(!html.includes('btn-focus-chat'), '#btn-focus-chat bien supprimé');
+    return 'write↔working + .athena-tool-group sans icône + HealthReport OK';
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);

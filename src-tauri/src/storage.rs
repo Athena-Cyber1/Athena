@@ -20,7 +20,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, bytes).map_err(|e| format!("Écriture tmp impossible : {e}"))?;
     // Sur Windows, fs::rename échoue parfois si la cible est verrouillée ou existe déjà
-    if let Err(_) = fs::rename(&tmp, path) {
+    if fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(path);
         fs::rename(&tmp, path).map_err(|e| format!("Remplacement fichier impossible : {e}"))?;
     }

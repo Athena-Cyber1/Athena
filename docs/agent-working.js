@@ -42,6 +42,8 @@
 
   /** @type {HTMLDivElement | null} */
   var rootEl = null;
+  /** @type {HTMLSpanElement | null} */
+  var labelEl = null;
   /** @type {HTMLSpanElement[]} */
   var dotEls = [];
   /** @type {ReturnType<typeof setInterval> | null} */
@@ -49,6 +51,7 @@
   /** @type {MutationObserver | null} */
   var msgsObserver = null;
   var active = false;
+  var currentLabel = 'working';
   var phase = 0;
   var repositioning = false;
 
@@ -87,12 +90,26 @@
 
     var label = document.createElement('span');
     label.className = 'bui-agent-thinking-label';
-    label.setAttribute('aria-label', 'working');
-    label.textContent = 'working';
+    label.setAttribute('aria-label', currentLabel);
+    label.textContent = currentLabel;
+    labelEl = label;
 
     wrap.append(dots, label);
     rootEl = wrap;
     return rootEl;
+  }
+
+  /**
+   * Change le libellé affiché ("working" par défaut, "write" lors de l'écriture de fichier).
+   * @param {string} txt
+   */
+  function setLabel(txt) {
+    var clean = String(txt || '').trim() === 'write' ? 'write' : 'working';
+    currentLabel = clean;
+    if (labelEl) {
+      labelEl.textContent = clean;
+      labelEl.setAttribute('aria-label', clean);
+    }
   }
 
   function keepAtBottom() {
@@ -162,6 +179,7 @@
     } else {
       stopLoop();
       el.hidden = true;
+      setLabel('working');
       if (el.parentNode) el.parentNode.removeChild(el);
     }
   }
@@ -193,6 +211,8 @@
 
   var api = {
     setActive: setActive,
+    setLabel: setLabel,
+    getLabel: function () { return currentLabel; },
     syncFromBody: syncFromBody,
     isActive: function () { return active; },
     keepAtBottom: keepAtBottom,

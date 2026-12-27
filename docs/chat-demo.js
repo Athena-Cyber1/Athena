@@ -2884,9 +2884,6 @@ function creerBlocCode(langage, code, paramsExtra) {
     if (estTerm) {
       pre.classList.add('sh-term');
     }
-    const icoOutil = document.createElement('span');
-    icoOutil.className = 'outil-ico';
-    icoOutil.appendChild(icoSvg(icosOutils[langBas] || 'terminal'));
     if (estTerm) {
       etiquette.className = 'code-lang sh-term__verb';
       etiquette.textContent = langBas === 'athena-run' ? 'Exécution' : (estShellCode ? ('Terminal · ' + langBas) : 'Terminal');
@@ -2908,7 +2905,6 @@ function creerBlocCode(langage, code, paramsExtra) {
     chev.className = 'outil-chev';
     chev.setAttribute('aria-hidden', 'true');
     chev.appendChild(icoSvg('chevron'));
-    tete.insertBefore(icoOutil, etiquette);
     tete.insertBefore(apercu, actionsBloc);
     tete.append(statutSpan, chev);
     tete.setAttribute('role', 'button');
@@ -5285,6 +5281,12 @@ function autoFileBlocs(bulleEl, opts) {
   const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
   const vfsSeul = Boolean(opts && opts.vfsSeul);
   return (async () => {
+    try {
+      if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setLabel === 'function') {
+        window.AthenaWorking.setLabel('write');
+      }
+    } catch (_) {}
+    try {
     const resultats = [];
     let ecrites = 0;
     for (const carte of cartes) {
@@ -5432,6 +5434,13 @@ function autoFileBlocs(bulleEl, opts) {
       }
     }
     return resultats;
+    } finally {
+      try {
+        if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setLabel === 'function') {
+          window.AthenaWorking.setLabel('working');
+        }
+      } catch (_) {}
+    }
   })();
 }
 function ajouterTraceActivite() {
@@ -6314,6 +6323,12 @@ zone.className = 'diffusion';
         pos += l.length + 1;
       }
       blocOuvert = dansBloc;
+      try {
+        if (typeof window !== 'undefined' && window.AthenaWorking && typeof window.AthenaWorking.setLabel === 'function') {
+          const enEcritureFichier = Boolean(dansBloc && /^athena-(?:file|patch|edit)\b/i.test(enteteBloc || ''));
+          window.AthenaWorking.setLabel(enEcritureFichier ? 'write' : 'working');
+        }
+      } catch (_) {}
       if (panneau && typeof panneau.debutAction === 'function') {
         const extraireCible = (h, pref) => {
           const r = h.replace(pref, '').trim();
@@ -7176,16 +7191,6 @@ function actionMessage(contenu, role) {
        dentrant. Seule « Régénérer la réponse », qui agit pour de vrai,
        reste. */
     ajouter('refresh', 'Régénérer la réponse', () => regenererDerniereReponse());
-    const btnPlier = ajouter('chevron', 'Replier ou déplier ce message', (event) => {
-      const btn = event.currentTarget;
-      const row = btn && btn.closest ? btn.closest('.row') : null;
-      if (!row) return;
-      const replie = row.classList.toggle('msg-replie');
-      btn.setAttribute('aria-expanded', replie ? 'false' : 'true');
-      btn.classList.toggle('est-replie', replie);
-    });
-    btnPlier.classList.add('btn-plier-msg');
-    btnPlier.setAttribute('aria-expanded', 'true');
   }
   return actions;
 }
@@ -7281,6 +7286,7 @@ function bulle(role, contenu, outil, meta, options) {
     const corps = document.createElement('div');
     corps.className = 'md';
     corps.appendChild(formater(contenu));
+    regrouperOutilsDansConteneur(corps);
     b.appendChild(corps);
   } else {
     b.textContent = contenu; // un message TAPÉ n'est pas du Markdown
@@ -7960,7 +7966,9 @@ async function genererReponse(convo, opts) {
           const md = document.createElement('div');
           md.className = 'md';
           md.appendChild(formater(r.reponse));
+          regrouperOutilsDansConteneur(md);
           suiteBox.appendChild(md);
+          fusionnerGroupesOutilsSuite(suiteBox);
           bAssist = suiteDe;
           conteneurTour = suiteBox;
           assurerActionsSurRangee(suiteDe, '');
@@ -9077,27 +9085,118 @@ window.addEventListener('keydown', (e) => {
 });
 try { window.athenaRenderMarkdown = formater; } catch (_) {}
 
-/* Mode conversation minimal & composeur rétractable (Alt+M / Alt+Z) */
-(function initConversationMinimalRetractable() {
-  const btnFocus = document.getElementById('btn-focus-chat');
+/* Regroupement rétractable minimal des blocs d'outils (style Screen 1/2/3) :
+   réunit les outils consécutifs en une seule ligne sobre rétractable sans icône
+   ("Exploré des fichiers, exécuté des commandes, modifié des fichiers ›"). */
+function estElementOutilGroupable(el) {
+  if (!el || el.nodeType !== 1) return false;
+  return el.classList.contains('outil-ligne')
+    || el.classList.contains('file-bloc')
+    || el.classList.contains('patch-bloc')
+    || el.classList.contains('exec-bloc')
+    || el.classList.contains('read-bloc')
+    || el.classList.contains('run-bloc')
+    || el.classList.contains('nav-bloc')
+    || el.classList.contains('subagent-bloc');
+}
+
+function libelleResumeGroupeOutils(items) {
+  const cats = { explore: 0, cmd: 0, edit: 0, web: 0, sub: 0 };
+  for (let i = 0; i < items.length; i++) {
+    const el = items[i];
+    if (!el || !el.classList) continue;
+    if (el.classList.contains('subagent-bloc')) cats.sub++;
+    else if (el.classList.contains('nav-bloc')) cats.web++;
+    else if (el.classList.contains('file-bloc') || el.classList.contains('patch-bloc')) cats.edit++;
+    else if (el.classList.contains('read-bloc')) cats.explore++;
+    else cats.cmd++;
+  }
+  const parts = [];
+  if (cats.explore > 0) parts.push(cats.explore > 1 ? 'Exploré des fichiers' : 'Exploré un fichier');
+  if (cats.cmd > 0) parts.push(cats.cmd > 1 ? 'exécuté des commandes' : 'exécuté une commande');
+  if (cats.edit > 0) parts.push(cats.edit > 1 ? 'modifié des fichiers' : 'modifié un fichier');
+  if (cats.web > 0) parts.push('consulté le navigateur');
+  if (cats.sub > 0) parts.push(cats.sub > 1 ? 'lancé des sous-agents' : 'lancé un sous-agent');
+  if (!parts.length) return 'Actions effectuées';
+  const phrase = parts.join(', ');
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+}
+
+function majResumeGroupeOutils(detailsEl) {
+  if (!detailsEl) return;
+  const list = detailsEl.querySelector(':scope > .athena-tool-group-list');
+  const txt = detailsEl.querySelector(':scope > summary .athena-tool-group-label');
+  if (!list || !txt) return;
+  const items = [...list.children].filter(estElementOutilGroupable);
+  txt.textContent = libelleResumeGroupeOutils(items);
+}
+
+function regrouperOutilsDansConteneur(conteneur) {
+  if (!conteneur || !conteneur.children) return;
+  const nodes = [...conteneur.childNodes];
+  let run = [];
+  const flushRun = (beforeNode) => {
+    if (!run.length) return;
+    const det = document.createElement('details');
+    det.className = 'athena-tool-group';
+    const sum = document.createElement('summary');
+    sum.className = 'athena-tool-group-summary';
+    const lbl = document.createElement('span');
+    lbl.className = 'athena-tool-group-label';
+    const chev = document.createElement('span');
+    chev.className = 'athena-tool-group-chev';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.appendChild(icoSvg('chevron'));
+    sum.append(lbl, chev);
+    const list = document.createElement('div');
+    list.className = 'athena-tool-group-list';
+    for (let i = 0; i < run.length; i++) list.appendChild(run[i]);
+    det.append(sum, list);
+    majResumeGroupeOutils(det);
+    if (beforeNode && beforeNode.parentNode === conteneur) conteneur.insertBefore(det, beforeNode);
+    else conteneur.appendChild(det);
+    run = [];
+  };
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.nodeType === 3 && !String(n.textContent || '').trim()) continue;
+    if (estElementOutilGroupable(n)) {
+      run.push(n);
+    } else if (n.nodeType === 1 && n.tagName === 'P' && !String(n.textContent || '').trim() && !n.children.length) {
+      continue;
+    } else {
+      flushRun(n);
+    }
+  }
+  flushRun(null);
+}
+
+/* Fusionne les groupes d'outils adjacents entre deux tours successifs dans .suite */
+function fusionnerGroupesOutilsSuite(suiteBox) {
+  if (!suiteBox) return;
+  const mds = [...suiteBox.querySelectorAll(':scope > .md')];
+  if (mds.length < 2) return;
+  const prevMd = mds[mds.length - 2];
+  const curMd = mds[mds.length - 1];
+  const prevLast = prevMd.lastElementChild;
+  const curFirst = curMd.firstElementChild;
+  if (prevLast && prevLast.classList.contains('athena-tool-group')
+      && curFirst && curFirst.classList.contains('athena-tool-group')) {
+    const targetList = prevLast.querySelector(':scope > .athena-tool-group-list');
+    const srcList = curFirst.querySelector(':scope > .athena-tool-group-list');
+    if (targetList && srcList) {
+      while (srcList.firstChild) targetList.appendChild(srcList.firstChild);
+      curFirst.remove();
+      majResumeGroupeOutils(prevLast);
+      if (!curMd.children.length && !String(curMd.textContent || '').trim()) curMd.remove();
+    }
+  }
+}
+
+/* Composeur rétractable (Alt+Z) */
+(function initComposeurRetractable() {
   const btnRetract = document.getElementById('btn-retract-composeur');
   const formEl = document.getElementById('form');
-
-  const appliquerMinimal = (actif, sauver) => {
-    const on = Boolean(actif);
-    document.documentElement.classList.toggle('chat-minimal', on);
-    if (btnFocus) btnFocus.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on && msgsEl) {
-      msgsEl.querySelectorAll('pre.outil-ligne.deplie').forEach((p) => {
-        p.classList.remove('deplie');
-        const t = p.querySelector('.code-tete');
-        if (t) t.setAttribute('aria-expanded', 'false');
-      });
-    }
-    if (sauver) {
-      try { localStorage.setItem('athena_chat_minimal', on ? '1' : '0'); } catch (_) {}
-    }
-  };
 
   const appliquerRetractComposeur = (retracte) => {
     if (!formEl) return;
@@ -9106,19 +9205,6 @@ try { window.athenaRenderMarkdown = formater; } catch (_) {}
     if (btnRetract) btnRetract.setAttribute('aria-expanded', on ? 'false' : 'true');
   };
 
-  try {
-    if (localStorage.getItem('athena_chat_minimal') === '1') appliquerMinimal(true, false);
-  } catch (_) {}
-
-  if (btnFocus) {
-    btnFocus.addEventListener('click', () => {
-      const next = !document.documentElement.classList.contains('chat-minimal');
-      appliquerMinimal(next, true);
-      if (next && preferences.sidebarVisible !== false) {
-        enregistrerPreference('sidebarVisible', false);
-      }
-    });
-  }
   if (btnRetract) {
     btnRetract.addEventListener('click', () => {
       const next = !(formEl && formEl.classList.contains('composeur-retracte'));
@@ -9130,20 +9216,8 @@ try { window.athenaRenderMarkdown = formater; } catch (_) {}
       if (formEl.classList.contains('composeur-retracte')) appliquerRetractComposeur(false);
     });
   }
-  if (msgsEl) {
-    msgsEl.addEventListener('click', (ev) => {
-      const row = ev.target && ev.target.closest ? ev.target.closest('.row.bot.msg-replie') : null;
-      if (!row || (ev.target && ev.target.closest && ev.target.closest('.message-actions'))) return;
-      row.classList.remove('msg-replie');
-      const bp = row.querySelector('.btn-plier-msg');
-      if (bp) { bp.setAttribute('aria-expanded', 'true'); bp.classList.remove('est-replie'); }
-    });
-  }
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm') {
-      e.preventDefault();
-      if (btnFocus) btnFocus.click();
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (btnRetract) btnRetract.click();
     }

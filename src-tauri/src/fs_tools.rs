@@ -720,9 +720,9 @@ pub fn athena_patch(
     }
     fs::write(&abs, &text).map_err(|e| format!("Écriture impossible : {e}"))?;
     let (syntaxe_ok, syntaxe_erreur) = post_edit_syntax_check(&abs, &text);
-    let mode_final = if modes.iter().any(|m| *m == "flou") {
+    let mode_final = if modes.contains(&"flou") {
         "flou"
-    } else if modes.iter().any(|m| *m == "normalise") {
+    } else if modes.contains(&"normalise") {
         "normalise"
     } else {
         "exact"

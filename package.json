@@ -15,6 +15,7 @@
     "guard:css": "node tools/css-guard.js",
     "guard:buttons": "node tools/button-guard.js",
     "audit:css": "node tools/css-audit.js",
+    "doctor": "node tools/doctor.js",
     "verify:js": "node tools/prepare-assets.js && node tools/check.js && node tools/css-guard.js && node tools/button-guard.js && npm run typecheck && npm run eval:harness && npm run test:ui",
     "verify": "npm run verify:js && npm run test:rust",
     "agent": "node mini-services/local-agent/index.js",
