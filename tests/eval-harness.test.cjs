@@ -326,13 +326,14 @@ async function runEval(name, fn) {
     const p2 = pb.buildSystemPrompt({
       staticBase: 'RULES_STATIC',
       cwd: 'C:\\proj',
+      projectMemory: 'Always run tests',
       repoMap: 'CARTE DU PROJET: app.js, utils.js',
       workingMemory: '<memoire_travail>Objectif: fix2</memoire_travail>',
     });
-    assert.strictEqual(p1.staticPrefix, p2.staticPrefix, 'le préfixe statique doit rester strictement identique');
-    assert.ok(p1.volatileSuffix.includes('CARTE DU PROJET') && p1.volatileSuffix.includes('ATHENA.md'));
+    assert.strictEqual(p1.staticPrefix, p2.staticPrefix, 'le préfixe statique (base+cwd+ATHENA.md) doit rester strictement identique');
+    assert.ok(p1.staticPrefix.includes('ATHENA.md') && p1.volatileSuffix.includes('CARTE DU PROJET'));
     assert.ok(p1.full.startsWith('RULES_STATIC'));
-    return 'préfixe statique invariant + suffixe volatil (cwd, RepoMap, ATHENA.md, WM) OK';
+    return 'préfixe statique invariant (base+cwd+ATHENA.md) + suffixe volatil (RepoMap, WM) OK';
   });
 
   // 11. Agent Loop: Parallel Read-Only Tool Batching & Order Preservation
@@ -438,6 +439,144 @@ async function runEval(name, fn) {
     assert.strictEqual(res.fromModel, true);
     assert.strictEqual(w.document.getElementById('rside-agents-count').textContent, '1');
     return 'spawn_subagent NDJSON + parallélisme + sidebar sync OK';
+  });
+
+  // 14. Token Optimization: Lazy Tool Schemas + FC-Compact Prompt + KV-Cache Static Prefix
+  await runEval('14. Token Optimization: Lazy Tool Schemas & FC-Compact KV-Cache Prompt', () => {
+    const adapters = require(path.join(ROOT, 'docs', 'provider-adapters.js'));
+    const pb = require(path.join(ROOT, 'docs', 'system-prompt-builder.js'));
+    const allTools = [
+      'exec', 'read_file', 'grep', 'list_dir', 'write_file', 'patch_file',
+      'run_file', 'browser', 'revert_checkpoint', 'delegate_research',
+      'delete_file', 'move_file', 'edit_file', 'spawn_subagent',
+    ].map((name) => ({ type: 'function', function: { name, description: 'desc ' + name, parameters: { type: 'object', properties: {} } } }));
+
+    const convTools = adapters.selectToolSchemas(allTools, [{ role: 'user', content: 'bonjour !' }], { toolsNeeded: false });
+    assert.strictEqual(convTools.length, 0, 'mode conversationnel pur doit envoyer 0 schéma');
+
+    const coreTools = adapters.selectToolSchemas(allTools, [{ role: 'user', content: 'corrige le bug dans auth.js' }], { toolsNeeded: true });
+    assert.ok(coreTools.length <= 8, 'core coding doit rester compact (<=8 outils, obtenu ' + coreTools.length + ')');
+    assert.ok(!coreTools.some((t) => t.function.name === 'browser'), 'browser ne doit pas être injecté sans mention web');
+
+    const webTools = adapters.selectToolSchemas(allTools, [{ role: 'user', content: 'ouvre https://example.com dans le navigateur et clique' }], { toolsNeeded: true });
+    assert.ok(webTools.some((t) => t.function.name === 'browser'), 'browser doit être activé sur requête web');
+
+    const subTools = adapters.selectToolSchemas(allTools, [{ role: 'user', content: 'lance 2 sous-agents en parallèle pour auditer' }], { toolsNeeded: true });
+    assert.ok(subTools.some((t) => t.function.name === 'spawn_subagent'), 'spawn_subagent doit être activé sur demande de délégation');
+
+    const longLegacyBase = 'BASE_SYSTEM_PROMPT ' + 'BLOC_MARKDOWN_FENCE_DOC_'.repeat(120);
+    const builtFallback = pb.buildSystemPrompt({
+      staticBase: longLegacyBase,
+      cwd: 'C:\\proj',
+      projectMemory: 'Regle projet',
+      repoMap: 'src/a.js\nsrc/b.js',
+      workingMemory: '<memoire>WM</memoire>',
+      nativeTools: false,
+    });
+    const builtNative = pb.buildSystemPrompt({
+      staticBase: longLegacyBase,
+      cwd: 'C:\\proj',
+      projectMemory: 'Regle projet',
+      repoMap: 'src/a.js\nsrc/b.js',
+      workingMemory: '<memoire>WM2</memoire>',
+      nativeTools: true,
+    });
+    assert.ok(builtNative.full.length < builtFallback.full.length * 0.5, 'mode fc natif doit réduire la taille système de >50%');
+    assert.strictEqual(builtNative.staticPrefix, pb.buildSystemPrompt({
+      staticBase: longLegacyBase,
+      cwd: 'C:\\proj',
+      projectMemory: 'Regle projet',
+      repoMap: 'AUTRE_MAP',
+      workingMemory: '<memoire>AUTRE_WM</memoire>',
+      nativeTools: true,
+    }).staticPrefix, 'staticPrefix doit être strictement identique octet par octet pour le KV-Cache');
+    return `schemas ${allTools.length}→${coreTools.length} (conv=0), prompt natif -${Math.round((1 - builtNative.full.length / builtFallback.full.length) * 100)}%`;
+  });
+
+  // 15. Token Optimization: Read-File Hash Cache + Top-K Repo Map Filtering
+  await runEval('15. Token Optimization: Read-File Hash Cache & Top-K Repo Map', () => {
+    const H = require(path.join(ROOT, 'docs', 'harness-pruner.js'));
+    const cid = 'eval-cache-' + Date.now();
+    const body = Array.from({ length: 80 }, (_, i) => `${i + 1}: const line${i} = ${i};`).join('\n');
+
+    const r1 = H.verifierCacheLecture(cid, 'docs/api-shim.js', 1, 80, body, 1);
+    assert.strictEqual(r1.hit, false, '1re lecture = cache miss');
+    const r2 = H.verifierCacheLecture(cid, 'docs/api-shim.js', 1, 80, body, 3);
+    assert.strictEqual(r2.hit, true, '2e lecture identique = cache hit');
+    assert.ok(r2.message.length < body.length * 0.15, 'message cache hit ultra-compact');
+
+    // Auto-invalidation après écriture/patch via enregistrerResultatsTour
+    H.enregistrerResultatsTour(cid, [{ type: 'write', ok: true, commande: 'enregistrer docs/api-shim.js', meta: { chemin: 'docs/api-shim.js' } }]);
+    const r3 = H.verifierCacheLecture(cid, 'docs/api-shim.js', 1, 80, body, 4);
+    assert.strictEqual(r3.hit, false, 'écriture doit invalider automatiquement le cache lecture');
+
+    // Top-K Repo Map
+    const bigMap = [
+      'Carte du projet (50 fichiers) :',
+      ...Array.from({ length: 40 }, (_, i) => `- src/module_${i}.js : export fn${i}`),
+      '- docs/sse-parser.js : parseSseStream, extractDelta',
+      '- docs/provider-adapters.js : selectToolSchemas, buildPayload',
+    ].join('\n');
+    const filtered = H.filtrerRepoMap(bigMap, 'corrige sse-parser et selectToolSchemas', { maxLignes: 10, maxChars: 900 });
+    assert.ok(filtered.length < bigMap.length * 0.5, 'Repo Map filtrée doit être >50% plus petite');
+    assert.ok(filtered.includes('sse-parser.js') && filtered.includes('provider-adapters.js'), 'fichiers pertinents préservés en tête');
+    return `cache hit -${Math.round((1 - r2.message.length / body.length) * 100)}%, repoMap ${bigMap.length}→${filtered.length} chars`;
+  });
+
+  // 16. Token Optimization: Rolling Tool Result Condenser + AthenaConvoStore
+  await runEval('16. Rolling Tool Result Condenser & AthenaConvoStore (persistance/FTS)', async () => {
+    const H = require(path.join(ROOT, 'docs', 'harness-pruner.js'));
+    const Store = require(path.join(ROOT, 'docs', 'conversation-store.js'));
+
+    const bigTurn = [
+      'commande: athena-read fichier="docs/chat-demo.js"',
+      'succes: oui',
+      'code: 0',
+      'stdout:',
+      'const x = 1;\n'.repeat(200),
+    ].join('\n');
+    const condensed = H.condenserAncienResultatOutil(bigTurn, 1);
+    assert.ok(condensed.length < bigTurn.length * 0.2, 'condensation doit réduire >80% des vieux résultats');
+    assert.ok(condensed.includes('OK') && condensed.includes('chat-demo.js'), 'doit préserver le reçu factuel');
+
+    // AthenaConvoStore: normalisation + quota pruning + recherche FTS
+    const norm = Store.normaliserConversations([
+      null,
+      { id: 'c1', titre: 'Bug SSE', messages: [{ role: 'user', content: 'stream bloqué' }, null], maj: 100 },
+      { id: 'c2', titre: 'Autre', messages: [{ role: 'user', content: 'hello' }], maj: 50, epingle: true },
+      { id: 'c3', titre: 'Vieille', messages: [{ role: 'user', content: 'ancien test' }], maj: 10 },
+    ]);
+    assert.strictEqual(norm.length, 3);
+    assert.strictEqual(norm[0].messages.length, 1);
+
+    // Simulation quota saturé au 1er essai, OK après élagage de la plus vieille non épinglée (c3)
+    const mem = new Map();
+    let calls = 0;
+    const fakeStorage = {
+      setItem(k, v) {
+        if (k === 'convos') {
+          calls++;
+          if (calls === 1) throw new Error('QuotaExceededError');
+        }
+        mem.set(k, v);
+      },
+      getItem(k) { return mem.get(k) || null; },
+    };
+    const pRes = Store.persisterConversations({
+      cleCourante: 'cur',
+      cleConvos: 'convos',
+      idConversation: 'c1',
+      convosTries: norm,
+      storage: fakeStorage,
+      tauriStorage: null,
+    });
+    assert.strictEqual(pRes.ok, true);
+    assert.deepStrictEqual(pRes.victimes, ['c3'], 'doit sacrifier c3 (plus vieille non épinglée), jamais c1 ni c2 épinglée');
+
+    const hits = await Store.rechercherConversations(norm, 'bug sse', 5);
+    assert.strictEqual(hits.length, 1);
+    assert.strictEqual(hits[0].id, 'c1');
+    return `condenser ${bigTurn.length}→${condensed.length} chars, store pruning + FTS OK`;
   });
 
   const passed = results.filter((r) => r.ok).length;

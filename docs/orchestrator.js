@@ -329,6 +329,8 @@
       if (typeof o.onUpdate === 'function') { try { o.onUpdate(item); } catch {} }
     };
 
+    const effortAuto = o.effort
+      || (/^(research|tester)$/i.test(roleClean) ? 'low' : 'medium');
     try {
       const r = await fetch('/api/chat', {
         method: 'POST',
@@ -338,7 +340,7 @@
           stream: true,
           subagent: true,
           model_id: modelChosen || undefined,
-          effort: o.effort || 'medium',
+          effort: effortAuto,
           dossier: activeCwd() || undefined,
           messages: [
             { role: 'system', content: buildSubagentSystem(roleClean) },

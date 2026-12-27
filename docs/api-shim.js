@@ -1424,11 +1424,18 @@
      payait un POST perdu par tour et par modèle. */
   var outilsIgnores = {};
   var effortsIgnores = {};
-  function ajouterOutilsNatives(entry, c) {
+  function ajouterOutilsNatives(entry, c, opts) {
     if (entry && entry.fc && !entry._toolsIgnore && !outilsIgnores[entry.id]
         && c && !c.tools) {
-      c.tools = OUTILS_SCHEMA;
-      c.tool_choice = 'auto';
+      var listeOutils = OUTILS_SCHEMA;
+      if (opts && typeof window !== 'undefined' && window.AthenaProviderAdapters
+          && typeof window.AthenaProviderAdapters.selectToolSchemas === 'function') {
+        listeOutils = window.AthenaProviderAdapters.selectToolSchemas(OUTILS_SCHEMA, c.messages || [], opts);
+      }
+      if (listeOutils && listeOutils.length) {
+        c.tools = listeOutils;
+        c.tool_choice = 'auto';
+      }
     }
     return c;
   }
@@ -2170,7 +2177,7 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       try { entry._corps = c; } catch (eCorps) {}
       /* §8.7-3 : outils natifs si et seulement si l'entrée est marquée `fc`
          et qu'aucun 400 ne l'a désarmée en session (_toolsIgnore). */
-      ajouterOutilsNatives(entry, c);
+      ajouterOutilsNatives(entry, c, et && et._toolsOpts ? et._toolsOpts : undefined);
       if (typeof window !== 'undefined' && window.AthenaProviderAdapters
           && typeof window.AthenaProviderAdapters.normalizePayload === 'function') {
         window.AthenaProviderAdapters.normalizePayload(c, entry, pk);
@@ -3122,10 +3129,33 @@ function saturation(err) {
       ? window.__athenaProjectMemory.trim() : '';
     var wmTxt = (convoIdChat && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.formaterMemoireTravail === 'function')
       ? window.AthenaHarness.formaterMemoireTravail(convoIdChat) : '';
+    var plan = construireChaine(typeof body.model_id === 'string' ? body.model_id : '');
+    var needNav = besoinNavigateur(messages);
+    et._toolsOpts = {
+      toolsNeeded: Boolean(outilsDemandes && !body.subagent),
+      needBrowser: Boolean(needNav),
+    };
+    var derniereReqUser = '';
+    for (var irq = messages.length - 1; irq >= 0; irq--) {
+      if (messages[irq] && messages[irq].role === 'user' && typeof messages[irq].content === 'string'
+          && messages[irq].content.indexOf('<resultat_') < 0) {
+        derniereReqUser = messages[irq].content;
+        break;
+      }
+    }
+    if (repoMap && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.filtrerRepoMap === 'function') {
+      var wmActifs = (convoIdChat && typeof window.AthenaHarness.lireMemoireTravail === 'function')
+        ? (window.AthenaHarness.lireMemoireTravail(convoIdChat).fichiers_modifies || [])
+        : [];
+      repoMap = window.AthenaHarness.filtrerRepoMap(repoMap, derniereReqUser, wmActifs, 18);
+    }
+    var premiereEntreeFC = Boolean(plan && plan.chaine && plan.chaine[0] && plan.chaine[0].fc && outilsDemandes && !body.subagent);
     var consignes = staticSysteme;
     if (typeof window !== 'undefined' && window.AthenaPromptBuilder && typeof window.AthenaPromptBuilder.buildSystemPrompt === 'function') {
       var built = window.AthenaPromptBuilder.buildSystemPrompt({
         staticBase: staticSysteme,
+        nativeTools: premiereEntreeFC,
+        needBrowser: needNav,
         cwd: dossierProjet,
         repoMap: repoMap,
         projectMemory: projMemTxt,
@@ -3147,7 +3177,7 @@ function saturation(err) {
     if (!aSystem) {
       messages = [{ role: 'system', content: consignes }].concat(messages);
     } else if (messages[0] && messages[0].role === 'system') {
-      if (messages[0].content.indexOf(ATHENA_SYSTEM_FIN) < 0) {
+      if (messages[0].content.indexOf(ATHENA_SYSTEM_FIN) < 0 && !body.subagent) {
         messages = [{ role: 'system', content: messages[0].content + '\n\n' + consignes }].concat(messages.slice(1));
       }
     } else {
@@ -3157,7 +3187,6 @@ function saturation(err) {
       messages = [{ role: 'system', content: consignes }].concat(messages);
     }
 
-    var plan = construireChaine(typeof body.model_id === 'string' ? body.model_id : '');
     if (!plan.chaine.length) {
       var e2 = 'Aucun modèle disponible (clé API manquante pour tous les providers non gratuits).';
       return wantStream ? ndjson([{ type: 'erreur', erreur: e2 }], 503) : json({ erreur: e2 }, 503);

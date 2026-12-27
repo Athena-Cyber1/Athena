@@ -46,6 +46,7 @@ tests/bench-jsdom-baseline.json
 /public/modals-ui.js
 /public/chat-export.js
 /public/skills-mcp-ui.js
+/public/conversation-store.js
 /public/athena-api.js
 /public/browser-panel.js
 /public/browser-stream.js

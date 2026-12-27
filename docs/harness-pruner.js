@@ -53,6 +53,136 @@
   var memoireTravail = {};
   /** @type {Record<string, StagnationState>} */
   var stagnationParConvo = {};
+  /** @type {Record<string, Record<string, { hash: string, tour: number }>>} */
+  var cacheLecturesParConvo = {};
+
+  /**
+   * Hash rapide déterministe (djb2) pour détecter les lectures de fichiers inchangés.
+   * @param {string} s
+   * @returns {string}
+   */
+  function hashRapide(s) {
+    var str = String(s || '');
+    var h = 5381;
+    for (var i = 0; i < str.length; i++) {
+      h = ((h << 5) + h) ^ str.charCodeAt(i);
+    }
+    return (h >>> 0).toString(36) + ':' + str.length;
+  }
+
+  /**
+   * Vérifie si la même plage de fichier a déjà été lue récemment avec un contenu identique.
+   * Évite de ré-injecter 400 lignes déjà présentes en contexte (-80 à -98 % tokens).
+   * @param {string} convoId
+   * @param {string} chemin
+   * @param {string|number} debut
+   * @param {string|number} fin
+   * @param {string} contenu
+   * @param {number} tourActuel
+   * @returns {{ hit: boolean, tourPrecedent: number, message: string }}
+   */
+  function verifierCacheLecture(convoId, chemin, debut, fin, contenu, tourActuel) {
+    var id = String(convoId || 'default');
+    var key = String(chemin || '').replace(/\\/g, '/').toLowerCase() + ':' + String(debut || '') + ':' + String(fin || '');
+    if (!cacheLecturesParConvo[id]) cacheLecturesParConvo[id] = {};
+    var prev = cacheLecturesParConvo[id][key];
+    var h = hashRapide(contenu);
+    var tNow = Number(tourActuel) || 0;
+    if (prev && prev.hash === h && (tNow - prev.tour) <= 8 && String(contenu || '').length > 240) {
+      return {
+        hit: true,
+        tourPrecedent: prev.tour,
+        message: '[Inchangé depuis le tour #' + prev.tour + ' (' + String(contenu).length + ' car.) — utilise le contenu déjà présent en contexte.]',
+      };
+    }
+    cacheLecturesParConvo[id][key] = { hash: h, tour: tNow };
+    return { hit: false, tourPrecedent: -1, message: '' };
+  }
+
+  /**
+   * Invalide le cache de lecture d'un fichier dès qu'une écriture ou édition le modifie.
+   * @param {string} convoId
+   * @param {string} chemin
+   */
+  function invaliderCacheLecture(convoId, chemin) {
+    var id = String(convoId || 'default');
+    var bucket = cacheLecturesParConvo[id];
+    if (!bucket) return;
+    var norm = String(chemin || '').replace(/\\/g, '/').toLowerCase();
+    var keys = Object.keys(bucket);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].indexOf(norm) === 0 || norm.indexOf(keys[i].split(':')[0]) >= 0) {
+        delete bucket[keys[i]];
+      }
+    }
+  }
+
+  /**
+   * Filtre une Repo Map complète pour ne conserver que les fichiers racine essentiels +
+   * le Top-K des fichiers les plus pertinents pour la requête et les fichiers actifs.
+   * @param {string} carte
+   * @param {string} requete
+   * @param {string[]} [fichiersActifs]
+   * @param {number} [maxLignes]
+   * @returns {string}
+   */
+  function filtrerRepoMap(carte, requete, fichiersActifs, maxLignes) {
+    var raw = String(carte || '').trim();
+    if (!raw) return '';
+    var lines = raw.split(/\r?\n/);
+    var limit = Math.max(8, Number(maxLignes) || 18);
+    if (lines.length <= limit + 2) return raw;
+    var header = lines[0];
+    var body = lines.slice(1).filter(function (l) { return l.trim().indexOf('- ') === 0; });
+    var mots = String(requete || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_.\-/À-ÿ\s]/gi, ' ')
+      .split(/\s+/)
+      .filter(function (w) { return w.length >= 3; })
+      .slice(0, 12);
+    var actifs = Array.isArray(fichiersActifs)
+      ? fichiersActifs.map(function (f) { return String(f || '').replace(/\\/g, '/').toLowerCase(); })
+      : [];
+
+    var scored = body.map(function (line, idx) {
+      var low = line.toLowerCase();
+      var score = 0;
+      if (line.indexOf('/') < 0) score += 2; // fichier racine (package.json, README, etc.)
+      for (var a = 0; a < actifs.length; a++) {
+        if (actifs[a] && low.indexOf(actifs[a]) >= 0) score += 12;
+      }
+      for (var m = 0; m < mots.length; m++) {
+        if (low.indexOf(mots[m]) >= 0) score += 5;
+      }
+      if (low.indexOf('[') >= 0) score += 1; // contient des symboles extraits
+      return { line: line, score: score, idx: idx };
+    });
+
+    scored.sort(function (a, b) { return (b.score - a.score) || (a.idx - b.idx); });
+    var top = scored.slice(0, limit).sort(function (a, b) { return a.idx - b.idx; }).map(function (x) { return x.line; });
+    var omitted = Math.max(0, body.length - top.length);
+    return header + '\n' + top.join('\n') + (omitted > 0 ? ('\n… (+' + omitted + ' autres fichiers, utilise `list_dir`/`grep`)') : '');
+  }
+
+  /**
+   * Condense un ancien bloc résultat d'outil (> 2 tours) en 1 seule ligne factuelle.
+   * @param {string} bloc
+   * @param {number} [idx]
+   * @returns {string}
+   */
+  function condenserAncienResultatOutil(bloc, idx) {
+    var s = String(bloc || '').trim();
+    if (!s || s.length <= 220) return s;
+    var cmdM = s.match(/^(?:commande|action|arguments)\s*:\s*(.+)$/m)
+      || s.match(/^---\s*\[\d+\]\s*(?:OK|ÉCHEC|ECHEC)\s*[—-]\s*(.+?)\s*(?:---)?$/m);
+    var okM = s.match(/^succes\s*:\s*(oui|non)/mi);
+    var codeM = s.match(/^code\s*:\s*([^\s]+)/m);
+    var cmd = cmdM ? cmdM[1].trim().slice(0, 90) : s.split('\n')[0].slice(0, 90);
+    var etat = okM ? (okM[1].toLowerCase() === 'oui' ? 'OK' : 'ÉCHEC') : (/ÉCHEC|ECHEC/i.test(cmd) ? 'ÉCHEC' : 'OK');
+    var code = codeM ? (' code=' + codeM[1]) : '';
+    var num = (typeof idx === 'number' && !isNaN(idx)) ? (idx + 1) : 1;
+    return '[T' + num + '] ' + cmd + ' -> ' + etat + code + ' (' + s.length + ' car. condensés)';
+  }
 
   function chargerMemoireTravail() {
     if (typeof localStorage === 'undefined') return;
@@ -138,6 +268,7 @@
     var id = String(convoId || 'default');
     delete memoireTravail[id];
     delete stagnationParConvo[id];
+    delete cacheLecturesParConvo[id];
     sauverMemoireTravail();
   }
 
@@ -187,10 +318,11 @@
       var ok = r.ok !== false;
       var stderr = String(r.stderr || '').trim();
 
-      var mEdit = cmd.match(/^(?:enregistrer|patch)\s+(.+)$/i);
+      var mEdit = cmd.match(/^(?:enregistrer|patch|edit)\s+(.+)$/i);
       if (mEdit) {
         if (ok) {
           ajouterUnique(wm.fichiers_modifies, mEdit[1], 16);
+          invaliderCacheLecture(id, mEdit[1]);
           succesEditOuTest = true;
         } else {
           ajouterUnique(wm.hypotheses_ecartees, (cmd + ' → ' + stderr).slice(0, 140), 10);
@@ -627,6 +759,11 @@
     escaladeEffortActive: escaladeEffortActive,
     escaladerEffort: escaladerEffort,
     signatureErreur: signatureErreur,
+    hashRapide: hashRapide,
+    verifierCacheLecture: verifierCacheLecture,
+    invaliderCacheLecture: invaliderCacheLecture,
+    filtrerRepoMap: filtrerRepoMap,
+    condenserAncienResultatOutil: condenserAncienResultatOutil,
   };
 
   if (typeof window !== 'undefined') {

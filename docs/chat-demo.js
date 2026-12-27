@@ -790,35 +790,35 @@ const CLE_COURANTE = 'chat-conversation-courante';
 const MAX_CONVOS_UI = 50;
 
 function chargerStockage(nom, defaut) {
+  if (typeof window !== 'undefined' && window.AthenaConvoStore) return window.AthenaConvoStore.chargerStockage(nom, defaut);
   try {
     const v = JSON.parse(localStorage.getItem(nom) || 'null');
     return v ?? defaut;
   } catch { return defaut; }
 }
 function creerConversation() {
+  if (typeof window !== 'undefined' && window.AthenaConvoStore) return window.AthenaConvoStore.creerConversation();
   return { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
            titre: 'Nouvelle discussion', messages: [], maj: Date.now() };
 }
 let conversations = chargerStockage(CLE_CONVOS, []);
 let idConversation = chargerStockage(CLE_COURANTE, null);
-if (!Array.isArray(conversations)) conversations = [];
-/* v20260922j (bug 1 critique) : le filtre Array.isArray(c.messages || [])
-   était un NO-OP — « c.messages || [] » est toujours un tableau. Un seul
-   enregistrement corrompu (sans messages) survivait, puis c.messages.length
-   tuait tout le module au chargement (sidebar vide, bouton mort).
-   Normalisation défensive : chaque conversation reçoit des champs typés
-   valides — jamais d'exception au chargement. */
-conversations = conversations
-  .filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && c.id)
-  .map((c) => ({
-    ...c,
-    titre: typeof c.titre === 'string' && c.titre ? c.titre : 'Nouvelle discussion',
-    messages: Array.isArray(c.messages)
-      ? c.messages.filter((m) => m && typeof m === 'object' && typeof m.content === 'string')
-      : [],
-    maj: typeof c.maj === 'number' && Number.isFinite(c.maj) ? c.maj : Date.now(),
-  }));
-if (conversations.length === 0) conversations = [creerConversation()];
+if (typeof window !== 'undefined' && window.AthenaConvoStore) {
+  conversations = window.AthenaConvoStore.normaliserConversations(conversations);
+} else {
+  if (!Array.isArray(conversations)) conversations = [];
+  conversations = conversations
+    .filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && c.id)
+    .map((c) => ({
+      ...c,
+      titre: typeof c.titre === 'string' && c.titre ? c.titre : 'Nouvelle discussion',
+      messages: Array.isArray(c.messages)
+        ? c.messages.filter((m) => m && typeof m === 'object' && typeof m.content === 'string')
+        : [],
+      maj: typeof c.maj === 'number' && Number.isFinite(c.maj) ? c.maj : Date.now(),
+    }));
+  if (conversations.length === 0) conversations = [creerConversation()];
+}
 if (!conversations.some((c) => c.id === idConversation)) idConversation = conversations[0].id;
 
 /* Dossier de travail actif pour la conversation ouverte (sinon réglage global). */
@@ -832,12 +832,17 @@ function dossierActif() {
 
 const CLE_DOSSIERS_RECENTS = 'athena_recent_folders';
 function lireDossiersRecents() {
+  if (typeof window !== 'undefined' && window.AthenaConvoStore) return window.AthenaConvoStore.lireDossiersRecents(CLE_DOSSIERS_RECENTS);
   try {
     const arr = JSON.parse(localStorage.getItem(CLE_DOSSIERS_RECENTS) || '[]');
     return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [];
   } catch (_) { return []; }
 }
 function memoriserDossierRecent(chemin) {
+  if (typeof window !== 'undefined' && window.AthenaConvoStore) {
+    window.AthenaConvoStore.memoriserDossierRecent(CLE_DOSSIERS_RECENTS, chemin, 8);
+    return;
+  }
   const c = String(chemin || '').trim();
   if (!c) return;
   const liste = [c, ...lireDossiersRecents().filter((x) => x.toLowerCase() !== c.toLowerCase())].slice(0, 8);
@@ -1043,6 +1048,27 @@ sauverConversations.main = function () {
   /* Capacit�� maximale respectée en suivant l'ORDRE D'AFFICHAGE : les
      conversations épinglées (tête de liste) ne sont jamais les premières
      sacrifiées si la limite est atteinte. */
+  if (typeof window !== 'undefined' && window.AthenaConvoStore) {
+    const resP = window.AthenaConvoStore.persisterConversations({
+      cleCourante: CLE_COURANTE,
+      cleConvos: CLE_CONVOS,
+      idConversation,
+      convosTries: trierPourAffichage(),
+      maxConvos: MAX_CONVOS_UI,
+    });
+    if (resP.victimes.length) {
+      conversations = conversations.filter((c) => !resP.victimes.includes(c.id));
+      try { rendreConversations(); } catch { /* DOM pas prêt */ }
+    }
+    if (resP.ok) { quotaAverti = false; return; }
+    const bandeauExistant = document.getElementById('bandeau-stockage');
+    if (bandeauExistant) bandeauExistant.hidden = false;
+    if (!quotaAverti) {
+      quotaAverti = true;
+      try { afficherBandeauStockage(); } catch {}
+    }
+    return;
+  }
   const ecrire = (convos) => {
     const serialized = JSON.stringify(convos);
     localStorage.setItem(CLE_COURANTE, JSON.stringify(idConversation));
@@ -4107,16 +4133,27 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
     let data = {};
     try { data = await rL.json(); } catch (_) { data = {}; }
     const ok = Boolean(rL.ok && data && data.ok !== false);
+    let outTxt = ok ? formaterLecture(type, data) : '';
+    let cacheHit = false;
+    if (ok && type === 'read' && outTxt && typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.verifierCacheLecture === 'function') {
+      const cibleCache = p.fichier || p.chemin || p.path || p.file || (data && data.chemin) || '';
+      const roundNum = Number((conversationOuverte() && conversationOuverte()._roundsChaine) || 0);
+      const cacheRes = window.AthenaHarness.verifierCacheLecture(convoId, cibleCache, p.debut, p.fin, outTxt, roundNum);
+      if (cacheRes && cacheRes.hit && cacheRes.message) {
+        outTxt = cacheRes.message;
+        cacheHit = true;
+      }
+    }
     return finir({
       commande,
       lecture: true,
       type,
       ok,
       code: ok ? 0 : null,
-      stdout: ok ? formaterLecture(type, data) : '',
+      stdout: outTxt,
       stderr: ok ? '' : String((data && data.erreur) || ('HTTP ' + rL.status)),
       duree_ms: Date.now() - debut,
-      meta: data || {},
+      meta: cacheHit ? Object.assign({}, data || {}, { cache_hit: true }) : (data || {}),
     });
   } catch (e) {
     const sb = (typeof window !== 'undefined') ? window.AthenaSandbox : null;
@@ -4946,7 +4983,17 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
      sont isolés ensemble — les tours précédents restent séparés en contexte. */
   const nbCourant = Math.min(blocs.length, convo._fenetreExec.length);
   const courantBlocs = convo._fenetreExec.slice(-nbCourant);
-  const precedents = convo._fenetreExec.slice(0, -nbCourant);
+  const brutsPrecedents = convo._fenetreExec.slice(0, -nbCourant);
+  /* Économie de tokens : garde le tour immédiatement précédent détaillé, et condense
+     les tours plus anciens en 1 ligne factuelle (-40 à -65 % de tokens multi-tours). */
+  const precedents = brutsPrecedents.map((b, idx) => {
+    const estTresRecent = idx >= brutsPrecedents.length - 1;
+    if (estTresRecent) return b;
+    if (typeof window !== 'undefined' && window.AthenaHarness && typeof window.AthenaHarness.condenserAncienResultatOutil === 'function') {
+      return window.AthenaHarness.condenserAncienResultatOutil(b, idx);
+    }
+    return b;
+  });
   const titreCourant = nbCourant > 1
     ? ('=== RÉSULTATS DE CE TOUR (' + nbCourant + ' actions — ce sont ceux qui comptent) ===')
     : '=== RÉSULTAT DE TA DERNIÈRE COMMANDE (c\'est celui-là qui compte) ===';

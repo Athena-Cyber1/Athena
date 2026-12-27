@@ -1,21 +1,21 @@
 {
-  "version": "20261227a",
+  "version": "20261227c",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "c8b4803f7bdb5860",
-    "./tauri-bridge.js": "e38a864b502ee1e8",
+    "./tauri-bridge.js": "0d33fab3cedb9903",
     "./store.js": "5e20e5e27d576b7b",
     "./athena-api.js": "d55636fe42aed99a",
     "./keys.js": "25bf135f97d8d419",
     "./completion-engine.js": "1648b968e4c9964b",
     "./sandbox-tools.js": "b6004a655212a124",
-    "./harness-pruner.js": "ed53652df338b32c",
+    "./harness-pruner.js": "141d66e3417460eb",
     "./sse-parser.js": "d34716cc515542b9",
-    "./provider-adapters.js": "c18e298a6089c681",
-    "./system-prompt-builder.js": "baa0de8c2a78dcf7",
+    "./provider-adapters.js": "d90f428f13be4057",
+    "./system-prompt-builder.js": "5d00f0f521cddb83",
     "./agent-loop.js": "880b06abca741f35",
     "./browser-stream.js": "c1a53c2f1d3b512f",
-    "./api-shim.js": "8a224b2faa211367",
+    "./api-shim.js": "cbd26a16f62a1572",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
     "./file-viewer.js": "c5dd0db7f0701209",
@@ -23,12 +23,13 @@
     "./modals-ui.js": "c1f88a52ad6b7fdc",
     "./chat-export.js": "9b3a981e27940a7f",
     "./skills-mcp-ui.js": "88f4711bb1b9fa30",
-    "./chat-demo.js": "e5f2eb5b8b461e4b",
+    "./conversation-store.js": "5cdb1df896838a8a",
+    "./chat-demo.js": "03eb40121fd23e42",
     "./browser-panel.js": "2366ca146b076f64",
     "./ux-plus.js": "4c4728783be9c3ae",
     "./git-memory.js": "448ae8dd0df3ea7f",
     "./pty-terminal.js": "19ef9d023192239c",
     "./button-guard.js": "0dd2aa9269490194",
-    "./orchestrator.js": "1251f8885ff01ea2"
+    "./orchestrator.js": "48f9989d6d597139"
   }
 }

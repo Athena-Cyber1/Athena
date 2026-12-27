@@ -81,6 +81,7 @@ pub fn run() {
             browser::browser_close,
             storage::storage_save_conversations,
             storage::storage_load_conversations,
+            storage::storage_search_conversations,
             storage::storage_save_attachment,
             storage::storage_load_attachment,
             orchestrator::bg_spawn,

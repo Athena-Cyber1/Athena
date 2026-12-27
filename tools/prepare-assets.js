@@ -28,6 +28,7 @@ copy("docs/agent-working.js", "public/agent-working.js");
 copy("docs/modals-ui.js", "public/modals-ui.js");
 copy("docs/chat-export.js", "public/chat-export.js");
 copy("docs/skills-mcp-ui.js", "public/skills-mcp-ui.js");
+copy("docs/conversation-store.js", "public/conversation-store.js");
 copy("docs/browser-panel.js", "public/browser-panel.js");
 copy("docs/browser-stream.js", "public/browser-stream.js");
 copy("docs/harness-pruner.js", "public/harness-pruner.js");

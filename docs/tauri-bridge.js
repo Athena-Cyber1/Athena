@@ -83,6 +83,7 @@
     '/api/memory': true,
     '/api/mcp': true,
     '/api/browser': true,
+    '/api/storage-search': true,
   };
 
   function canHandle(path) {
@@ -218,6 +219,13 @@
           chemin: String(b.chemin || b.path || ''),
           cwd: b.cwd || null,
         }));
+      }
+      if (path === '/api/storage-search' && m === 'GET') {
+        var hitsS = await invoke('storage_search_conversations', {
+          query: q.q || q.query || '',
+          limit: q.limit ? parseInt(q.limit, 10) : 15,
+        });
+        return jsonResp({ ok: true, resultats: hitsS });
       }
       if (path === '/api/mcp') {
         if (m === 'GET') {
@@ -637,6 +645,9 @@
       },
       loadConversations: function () {
         return invoke('storage_load_conversations');
+      },
+      searchConversations: function (query, limit) {
+        return invoke('storage_search_conversations', { query: String(query || ''), limit: limit || 15 });
       },
       saveAttachment: function (fileId, contenu) {
         return invoke('storage_save_attachment', { fileId: String(fileId || ''), contenu: String(contenu || '') });

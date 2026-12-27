@@ -1,13 +1,63 @@
 // @ts-check
 /**
- * Athéna — Adaptateurs de fournisseurs API, Prompt Caching & Retry-After (docs/provider-adapters.js).
+ * Athéna — Adaptateurs de fournisseurs API, Prompt Caching, Lazy Tool Schemas & Retry-After
+ * (docs/provider-adapters.js).
+ * - Lazy Tool Schemas (`selectToolSchemas`) : réduit de 45–100 % le coût des schémas JSON selon la requête.
  * - Prompt Caching explicite : `prompt_cache_key` (OpenRouter/OpenAI) et blocs `cache_control: { type: 'ephemeral' }`
- *   pour les modèles Anthropic / Claude via OpenRouter, avec séparation stricte préfixe statique / suffixe volatil.
- * - Normalisation payload : suppression température, `parallel_tool_calls: true` quand des outils natifs sont attachés.
- * - Calcul de délai de retry respectant `Retry-After` (secondes ou date HTTP) + backoff exponentiel avec jitter.
+ *   pour les modèles Anthropic / Claude via OpenRouter, avec préfixe statique strictement invariant.
+ * - Normalisation payload : suppression température, `parallel_tool_calls: true` si outils natifs actifs.
+ * - Calcul de délai de retry respectant `Retry-After` (secondes ou date HTTP) + backoff exponentiel jitteré.
  */
 (function () {
   'use strict';
+
+  const CORE_TOOLS = new Set([
+    'exec',
+    'read_file',
+    'grep',
+    'list_dir',
+    'write_file',
+    'edit_file',
+    'run_file',
+  ]);
+
+  const FS_EXTRA_RE = /\b(supprim|effac|delet|remov|renom|deplac|déplac|move|mv\b|annul|revert|rollback|patch|diff)\b/i;
+  const SUBAGENT_RE = /\b(sous[- ]?agent|subagent|délègu|delegat|parall[eè]le|audit|explor|recherch|analys|multi[- ]?fichier|complet|architecture|refactor)\b/i;
+
+  /**
+   * Sélectionne uniquement les schémas d'outils réellement pertinents pour ce tour (Lazy Tool Schemas).
+   * Ne mute jamais le tableau d'origine.
+   * @param {Array<any>} allTools
+   * @param {Array<{ role?: string, content?: any }>} messages
+   * @param {{ toolsNeeded?: boolean, needBrowser?: boolean, fullSchema?: boolean }} [opts]
+   * @returns {Array<any>}
+   */
+  function selectToolSchemas(allTools, messages, opts) {
+    if (!Array.isArray(allTools) || !allTools.length) return [];
+    const o = opts || {};
+    if (o.toolsNeeded === false) return [];
+    if (o.fullSchema === true) return allTools.slice();
+
+    const msgs = Array.isArray(messages) ? messages : [];
+    const recentText = msgs
+      .slice(-6)
+      .map((m) => (m && typeof m.content === 'string' ? m.content : ''))
+      .join('\n');
+
+    const wantBrowser = Boolean(o.needBrowser) || /\bathena-browser\b|\bnavigateur\b|https?:\/\//i.test(recentText);
+    const wantSubagent = msgs.length >= 6 || SUBAGENT_RE.test(recentText) || /\bathena-subagent\b|\bspawn_subagent\b/i.test(recentText);
+    const wantFsExtra = msgs.length >= 4 || FS_EXTRA_RE.test(recentText);
+
+    return allTools.filter((t) => {
+      const name = t && t.function && t.function.name ? String(t.function.name) : '';
+      if (!name) return false;
+      if (CORE_TOOLS.has(name)) return true;
+      if (name === 'browser') return wantBrowser;
+      if (name === 'spawn_subagent' || name === 'delegate_research') return wantSubagent;
+      if (name === 'patch_file' || name === 'revert_file' || name === 'delete_file' || name === 'move_file') return wantFsExtra;
+      return true;
+    });
+  }
 
   /**
    * Détermine si le modèle supporte les blocs structurés `cache_control: { type: 'ephemeral' }`.
@@ -35,12 +85,10 @@
   function applyPromptCaching(payload, entry, providerKey, promptParts) {
     if (!payload || typeof payload !== 'object') return payload;
 
-    // 1. Clé de cache de prompt stable par modèle (OpenRouter / OpenAI compatible)
     if (providerKey === 'openrouter' || providerKey === 'openai') {
       payload.prompt_cache_key = 'athena:' + String((entry && (entry.model || entry.id)) || 'inconnu');
     }
 
-    // 2. Blocs `cache_control: { type: 'ephemeral' }` sur le préfixe système statique (Anthropic / Claude)
     if (supportsAnthropicCacheControl(entry, providerKey)
         && Array.isArray(payload.messages)
         && payload.messages.length > 0
@@ -111,7 +159,7 @@
    * @returns {number | null}
    */
   function computeRetryDelay(err, attempt, isSaturation, backoffFn) {
-    let attente = typeof backoffFn === 'function' ? backoffFn(attempt, isSaturation) : Math.min(1000 * Math.pow(2, attempt), 10000);
+    const attente = typeof backoffFn === 'function' ? backoffFn(attempt, isSaturation) : Math.min(1000 * Math.pow(2, attempt), 10000);
     if (err && err.resetAt) {
       const reste = Number(err.resetAt) - Date.now();
       if (reste > 0 && reste < 8000) return Math.min(reste + 250, 8000);
@@ -124,12 +172,12 @@
         return raMs <= 30000 ? Math.min(raMs + 250, 30000) : null;
       }
     }
-    // Léger jitter (+0..15 %) pour éviter les pics synchronisés
     const jitter = Math.round(attente * Math.random() * 0.15);
     return Math.min(attente + jitter, 30000);
   }
 
   const api = {
+    selectToolSchemas,
     supportsAnthropicCacheControl,
     applyPromptCaching,
     normalizePayload,

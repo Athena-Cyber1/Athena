@@ -1,0 +1,45 @@
+name: Athena Desktop Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows Desktop Binary (Tauri v2)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Install dependencies
+        run: npm ci
+      - name: Prepare static assets & verify
+        run: |
+          node tools/prepare-assets.js
+          npm run verify
+      - name: Build Tauri release binary
+        working-directory: src-tauri
+        run: cargo build --release
+      - name: Upload Windows binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: athena-desktop-windows-x64
+          path: src-tauri/target/release/athena-desktop.exe
+          if-no-files-found: error
+      - name: Publish GitHub Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: src-tauri/target/release/athena-desktop.exe
+          generate_release_notes: true

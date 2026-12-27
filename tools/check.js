@@ -170,9 +170,6 @@ try {
   signaler('controle de cache indisponible : ' + e.message);
 }
 
-/* Garde sur le dossier ui/ (refactorisation modulaire en cours) :
-   vérifie que les scripts/CSS référencés existent, compilent/s'équilibrent,
-   et que api-shim.js + keys.js ne dérivent pas de docs/. */
 console.log(bloquants.length ? 'ECHEC : ' + bloquants.length + ' anomalie(s) bloquante(s)' : 'OK : aucune anomalie bloquante');
 if (bloquants.length) process.exitCode = 1;
 console.log('done');
