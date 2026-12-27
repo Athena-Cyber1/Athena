@@ -23,18 +23,18 @@
   top: 0;
   left: 0;
   bottom: 0;
-  width: 10px;
+  width: 8px;
   cursor: col-resize;
   z-index: 60;
   touch-action: none;
-  transition: background-color 120ms ease;
+  background: transparent;
 }
 .sidebar-droite > .navigateur-bord:hover,
 .sidebar-droite > .navigateur-bord.drague {
-  background: color-mix(in srgb, var(--texte) 22%, transparent);
+  background: transparent;
 }
 .sidebar-droite .navigateur-corps {
-  margin-left: 10px;
+  margin-left: 6px;
 }
 .sidebar-droite.resizing .navigateur-corps,
 .sidebar-droite.resizing iframe {
@@ -273,12 +273,18 @@
   box-sizing: border-box;
 }
 .composeur-pill .pill-attacher {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
+  background: transparent;
+  color: var(--texte-doux);
+  flex: 0 0 auto;
+  margin-bottom: 2px;
+  transition: transform 140ms var(--ease), color 140ms var(--ease), background-color 140ms var(--ease);
+}
+.composeur-pill .pill-attacher:hover {
   background: var(--carte-doux);
   color: var(--texte);
-  flex: 0 0 auto;
 }
 .composeur-pill .saisie-zone.composeur-haut {
   flex: 1 1 auto;
@@ -310,10 +316,33 @@
   white-space: nowrap;
 }
 .composeur-pill .pill-envoyer {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  box-shadow: none;
   flex: 0 0 auto;
+  margin-bottom: 2px;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease, color 140ms ease;
+}
+.composeur-pill .pill-envoyer:hover:not(:disabled) {
+  background: transparent;
+  color: var(--primaire-fort);
+  transform: translateY(-1px) scale(1.06);
+}
+.composeur-pill .pill-envoyer:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.composeur-pill .pill-envoyer:disabled {
+  background: transparent;
+  opacity: 0.35;
+}
+.composeur-pill .pill-envoyer .ico,
+.composeur-pill .pill-attacher .ico {
+  width: 15px;
+  height: 15px;
 }
 .meta-ctx-pill {
   display: inline-flex;
@@ -1166,10 +1195,14 @@ button:active:not(:disabled),
   background: transparent !important;
   border: none !important;
   border-radius: 0;
-  font-family: inherit;
-  font-size: inherit;
-  line-height: inherit;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.62;
+  color: var(--code-base-sombre);
   overflow: visible;
+}
+html[data-theme="light"] .rside-code-body pre.rside-code-pre {
+  color: var(--code-base-clair);
 }
 .rside-code-body pre.rside-code-pre > code {
   display: block;

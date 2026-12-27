@@ -53,31 +53,31 @@ html[data-theme="dark"] {
   --overlay-voile: rgba(0, 0, 0, 0.56);
   --overlay-explorateur: rgba(0, 0, 0, 0.35);
 
-  /* Jetons coloration syntaxique (mesurés WCAG AA ≥ 4,5:1) */
-  --code-base-sombre: #f0f0f0;
-  --code-base-clair: #242424;
-  --code-commentaire-sombre: #8a8a8a;
-  --code-commentaire-clair: #6f6f6f;
-  --code-chaine-sombre: #b5b5b5;
-  --code-chaine-clair: #464646;
-  --code-chaine-verte-sombre: #9bd45f;
-  --code-chaine-verte-clair: #276749;
-  --code-mot-sombre: #e8e8e8;
+  /* Jetons coloration syntaxique haute lisibilité (One Dark / Catppuccin inspiré) */
+  --code-base-sombre: #e6edf3;
+  --code-base-clair: #1f2328;
+  --code-commentaire-sombre: #7d8590;
+  --code-commentaire-clair: #6e7781;
+  --code-chaine-sombre: #a5d6ff;
+  --code-chaine-clair: #0a3069;
+  --code-chaine-verte-sombre: #7ee787;
+  --code-chaine-verte-clair: #116329;
+  --code-mot-sombre: #f0f6fc;
   --code-mot-clair: #171717;
-  --code-nombre-sombre: #ff756a;
-  --code-nombre-clair: #c81e1e;
-  --code-motcle-sombre: #c792ea;
-  --code-motcle-clair: #7d3cba;
-  --code-fonction-sombre: #7cc4ff;
-  --code-fonction-clair: #0d47a1;
-  --code-classe-sombre: #ffd54f;
-  --code-classe-clair: #7a4f00;
-  --code-parametre-sombre: #89ddff;
-  --code-parametre-clair: #00695c;
-  --code-variable-sombre: #a6accd;
-  --code-variable-clair: #4527a0;
-  --code-litteral-sombre: #ff9e80;
-  --code-litteral-clair: #b3261e;
+  --code-nombre-sombre: #f2cc60;
+  --code-nombre-clair: #953800;
+  --code-motcle-sombre: #ff7b72;
+  --code-motcle-clair: #cf222e;
+  --code-fonction-sombre: #d2a8ff;
+  --code-fonction-clair: #8250df;
+  --code-classe-sombre: #ffa657;
+  --code-classe-clair: #953800;
+  --code-parametre-sombre: #79c0ff;
+  --code-parametre-clair: #0550ae;
+  --code-variable-sombre: #c9d1d9;
+  --code-variable-clair: #24292f;
+  --code-litteral-sombre: #79c0ff;
+  --code-litteral-clair: #0550ae;
 
   --rayon-s: 8px;
   --rayon: 12px;
@@ -87,8 +87,8 @@ html[data-theme="dark"] {
   --header-h: 46px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  --police-ui: "Inter", "SF Pro Text", "Segoe UI Variable Text", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", sans-serif;
-  --police-serif: "Inter", "SF Pro Display", "Segoe UI Variable Display", var(--font-geist-sans, system-ui), -apple-system, sans-serif;
+  --police-ui: var(--font-geist-sans, "Figtree"), "Inter", "SF Pro Text", "Segoe UI Variable Text", -apple-system, "Segoe UI", sans-serif;
+  --police-serif: var(--font-geist-serif, "Newsreader"), var(--font-geist-sans, "Figtree"), Georgia, serif;
   --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", var(--font-geist-mono, ui-monospace), "SF Mono", Menlo, Consolas, monospace;
   --police-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 

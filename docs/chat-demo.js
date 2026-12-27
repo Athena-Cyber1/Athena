@@ -667,7 +667,9 @@ function enrichirPieces(pieces) {
 }
 function majBouton() {
   // Pendant une génération, le bouton sert à ARRÊTER (il reste actif)
-  btnEl.disabled = occupe ? false : (!saisieEl.value.trim() && fichiersJoints.length === 0);
+  const nbComments = (typeof window !== 'undefined' && window.AthenaComments && typeof window.AthenaComments.count === 'function')
+    ? window.AthenaComments.count() : 0;
+  btnEl.disabled = occupe ? false : (!saisieEl.value.trim() && fichiersJoints.length === 0 && nbComments === 0);
 }
 function afficherFichiers() {
   apercuFichiersEl.replaceChildren();
@@ -2541,20 +2543,8 @@ function decoderEntites(s) {
    vocabulaire qu'il utilise pour structurer une réponse (listes de
    vérification, avertissements). Étendre STATUT_EMOJIS si d'autres
    glyphes reviennent souvent (❌, 🔴…). */
-const STATUT_EMOJIS = {
-  '\u2705': { icone: 'check', classe: 'ok' },       // ✅
-  '\u26A0\uFE0F': { icone: 'alert', classe: 'doute' }, // ⚠️
-  '\u26A0': { icone: 'alert', classe: 'doute' },       // ⚠ (sans variation selector)
-};
 function substituerEmojisStatut(s) {
-  let t = s;
-  for (const [glyphe, cfg] of Object.entries(STATUT_EMOJIS)) {
-    // le glyphe est en tête de ligne ou de paragraphe, suivi d'un espace
-    t = t.split(glyphe + ' ').join(
-      '<span class="statut-ligne ' + cfg.classe + '">' + icoSvgTexte(cfg.icone) + '</span> '
-    );
-  }
-  return t;
+  return String(s || '');
 }
 /* Remplace le corps de markdownInline : le gras et l'italique sont appliqués à
  * la CHAÎNE ENTIÈRE, les segments de code étant d'abord mis à l'abri derrière
@@ -7673,6 +7663,11 @@ async function envoyer(texte) {
      (le champ peut être édité pendant une modale via Tab, et l'ancien code
      écrasait cette édition avec la capture faite AVANT l'ouverture). */
   let contenu = (texte ?? saisieEl.value).trim();
+  const commentairesTxt = (texte == null && typeof window !== 'undefined' && window.AthenaComments && typeof window.AthenaComments.consumeFormatted === 'function')
+    ? window.AthenaComments.consumeFormatted() : '';
+  if (commentairesTxt) {
+    contenu = contenu ? (commentairesTxt + '\n\n' + contenu) : commentairesTxt;
+  }
   if (!contenu && fichiersJoints.length === 0) return;
   /* Commande /mcp : ouvre l'inventaire des serveurs MCP — rien n'est envoyé. */
   if (/^\/mcp\b/i.test(contenu)) {
@@ -8779,6 +8774,8 @@ function ouvrirCodeDansSidebar(f) {
       icoSvg,
       copierTexte,
       ouvrirFichierDansNavigateur,
+      tousLesFichiersEspace,
+      dossierActif,
     });
   }
 }
@@ -9700,14 +9697,6 @@ function rendreHud(modeles, dispo) {
     for (const m of sec.items) corpsProv.appendChild(itemModeleHud(m, selectionCourante));
   }
 
-  if (grouped.cloudIndispo.length) {
-    const btnCles = document.createElement('button');
-    btnCles.type = 'button';
-    btnCles.className = 'hud-item hud-cles-lien';
-    btnCles.append(icoSvg('pencil'), document.createTextNode(' Configurer des clés API (' + grouped.cloudIndispo.length + ' autres modèles)'));
-    btnCles.addEventListener('click', (ev) => { ev.stopPropagation(); fermerHud(); afficherParametres('Clés'); });
-    panneau.appendChild(btnCles);
-  }
   if (!grouped.sections.length) {
     const vide = document.createElement('p');
     vide.className = 'hud-vide';
@@ -9716,23 +9705,6 @@ function rendreHud(modeles, dispo) {
       : 'Liste momentanément indisponible.';
     panneau.appendChild(vide);
   }
-
-  const actions = document.createElement('div');
-  actions.className = 'hud-actions';
-  const rafraichir = document.createElement('button');
-  rafraichir.type = 'button';
-  rafraichir.className = 'hud-rafraichir';
-  rafraichir.replaceChildren(icoSvg('refresh'), document.createTextNode(' Rafraîchir'));
-  rafraichir.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    rafraichir.disabled = true;
-    rafraichir.textContent = '…';
-    await chargerModelesHud(true);
-    rafraichir.disabled = false;
-    rafraichir.replaceChildren(icoSvg('refresh'), document.createTextNode(' Rafraîchir'));
-  });
-  actions.append(rafraichir);
-  panneau.appendChild(actions);
 }
 
 async function chargerModelesHud(rafraichir = false) {

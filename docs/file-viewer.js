@@ -124,9 +124,96 @@
     }
 
     var blobUrl = f.data_url ? dataUrlToBlobUrl(f.data_url, f.mime) : null;
-    var modeApercu = estMarkdown || estSvg || estPdf || estCsv;
+    /* Les fichiers HTML, Markdown, SVG, PDF et CSV s'ouvrent directement en aperçu interprété */
+    var modeApercu = estHtml || estMarkdown || estSvg || estPdf || estCsv;
     var matchRows = [];
     var matchIdx = -1;
+
+    function resoudreCheminRelatif(baseChemin, rel) {
+      var r = String(rel || '').trim().split('#')[0].split('?')[0];
+      if (!r || /^(https?:|data:|blob:|mailto:|javascript:|\/\/)/i.test(r)) return null;
+      var baseParts = String(baseChemin || '').replace(/\\/g, '/').split('/');
+      baseParts.pop();
+      var relParts = r.replace(/\\/g, '/').replace(/^\/+/, '').split('/');
+      var stack = r.charAt(0) === '/' ? [] : baseParts.filter(Boolean);
+      for (var i = 0; i < relParts.length; i++) {
+        var seg = relParts[i];
+        if (!seg || seg === '.') continue;
+        if (seg === '..') { if (stack.length) stack.pop(); }
+        else stack.push(seg);
+      }
+      return stack.join('/');
+    }
+
+    async function lireAssetLocal(cheminCible) {
+      if (!cheminCible) return null;
+      var norm = cheminCible.replace(/\\/g, '/').replace(/^\.\//, '');
+      try {
+        if (typeof deps.tousLesFichiersEspace === 'function') {
+          var liste = deps.tousLesFichiersEspace() || [];
+          for (var i = 0; i < liste.length; i++) {
+            var it = liste[i];
+            if (!it || it.contenu == null) continue;
+            var p = String(it.chemin || it.nom || '').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (p === norm || p.endsWith('/' + norm)) return String(it.contenu);
+          }
+        }
+      } catch (_) {}
+      try {
+        var sb = /** @type {any} */ (window).AthenaSandbox;
+        if (sb && sb.vfs && typeof sb.vfs.read === 'function') {
+          var vr = sb.vfs.read(norm);
+          if (vr && vr.ok && typeof vr.contenu === 'string') return vr.contenu;
+        }
+      } catch (_) {}
+      try {
+        var cwd = typeof deps.dossierActif === 'function' ? String(deps.dossierActif() || '') : '';
+        var url = '/api/read?chemin=' + encodeURIComponent(norm) + (cwd ? '&cwd=' + encodeURIComponent(cwd) : '');
+        var resp = await fetch(url);
+        if (resp && resp.ok) {
+          var d = await resp.json();
+          if (d && typeof d.contenu === 'string') return d.contenu;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function assemblerHtmlComplet(htmlBrut, cheminHtml) {
+      var out = String(htmlBrut || '');
+      /* 1. Inlining des feuilles de style <link rel="stylesheet" href="..."> locales */
+      var linkRe = /<link\b[^>]*rel\s*=\s*["']?stylesheet["']?[^>]*href\s*=\s*["']([^"']+)["'][^>]*>|<link\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*rel\s*=\s*["']?stylesheet["']?[^>]*>/gi;
+      var linkMatches = [];
+      var lm;
+      while ((lm = linkRe.exec(out)) !== null) {
+        linkMatches.push({ full: lm[0], href: lm[1] || lm[2] });
+      }
+      for (var il = 0; il < linkMatches.length; il++) {
+        var cCss = resoudreCheminRelatif(cheminHtml, linkMatches[il].href);
+        if (!cCss) continue;
+        var txtCss = await lireAssetLocal(cCss);
+        if (txtCss != null) {
+          out = out.replace(linkMatches[il].full, '<style data-inlined="' + cCss.replace(/"/g, '') + '">\n' + txtCss + '\n</style>');
+        }
+      }
+      /* 2. Inlining des scripts <script ... src="..."></script> locaux */
+      var scriptRe = /<script\b([^>]*?)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi;
+      var scriptMatches = [];
+      var sm;
+      while ((sm = scriptRe.exec(out)) !== null) {
+        scriptMatches.push({ full: sm[0], before: sm[1] || '', src: sm[2], after: sm[3] || '' });
+      }
+      for (var is = 0; is < scriptMatches.length; is++) {
+        var cJs = resoudreCheminRelatif(cheminHtml, scriptMatches[is].src);
+        if (!cJs) continue;
+        var txtJs = await lireAssetLocal(cJs);
+        if (txtJs != null) {
+          var isMod = /\btype\s*=\s*["']?module["']?/i.test(scriptMatches[is].before + ' ' + scriptMatches[is].after);
+          var safeJs = txtJs.replace(/<\/script>/gi, '<\\/script>');
+          out = out.replace(scriptMatches[is].full, '<script' + (isMod ? ' type="module"' : '') + ' data-inlined="' + cJs.replace(/"/g, '') + '">\n' + safeJs + '\n</script>');
+        }
+      }
+      return out;
+    }
 
     var renderToken = 0;
 
@@ -332,12 +419,20 @@
       }
 
       if (estHtml && modeApercu) {
+        renderToken += 1;
+        var htmlTok = renderToken;
         var htmlFrame = document.createElement('iframe');
         htmlFrame.className = 'rside-pdf-frame';
-        htmlFrame.setAttribute('sandbox', 'allow-scripts');
+        htmlFrame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals');
         htmlFrame.setAttribute('title', f.nom || 'Aperçu HTML');
-        htmlFrame.srcdoc = contenu;
         body.appendChild(htmlFrame);
+        assemblerHtmlComplet(contenu, chemin).then(function (htmlFinal) {
+          if (htmlTok !== renderToken || !htmlFrame.isConnected) return;
+          htmlFrame.srcdoc = htmlFinal;
+        }).catch(function () {
+          if (htmlTok !== renderToken || !htmlFrame.isConnected) return;
+          htmlFrame.srcdoc = contenu;
+        });
         return;
       }
 
@@ -412,6 +507,29 @@
         if (findBar && modeApercu) findBar.hidden = true;
         majPrevBtn();
         rendreVue();
+      };
+    }
+
+    var commentBtn = document.getElementById('rside-code-comment');
+    if (commentBtn) {
+      commentBtn.onclick = function () {
+        var cApi = /** @type {any} */ (window).AthenaComments;
+        if (!cApi || typeof cApi.openCommentModal !== 'function') return;
+        var selRow = body ? body.querySelector('.rside-code-row.is-selected') : null;
+        var lineNum = selRow && selRow.getAttribute('data-line');
+        var selTxt = '';
+        try { selTxt = String((window.getSelection && window.getSelection().toString()) || '').trim(); } catch (_) {}
+        if (!selTxt && selRow) {
+          var txtSpan = selRow.querySelector('.rside-code-txt');
+          selTxt = txtSpan ? String(txtSpan.textContent || '').trim() : '';
+        }
+        var targetLbl = chemin + (lineNum ? (':' + lineNum) : (estHtml && modeApercu ? ' (aperçu HTML)' : ''));
+        cApi.openCommentModal({
+          anchor: commentBtn,
+          source: (estHtml && modeApercu) ? 'preview' : 'code',
+          target: targetLbl,
+          excerpt: selTxt,
+        });
       };
     }
 

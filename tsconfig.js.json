@@ -26,6 +26,7 @@
     "docs/api-transport.js",
     "docs/api-tools.js",
     "docs/plan-ui.js",
+    "docs/comments-ui.js",
     "docs/hud-models.js",
     "docs/browser-panel.js",
     "docs/modals-ui.js",

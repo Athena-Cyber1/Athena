@@ -14,12 +14,12 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227s" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227t" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227s" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227t" />
   <style>
-    @import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Spectral:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap");
+    @import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Spectral:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap");
     :root {
       --font-figtree: "Figtree", "Inter", "SF Pro Text", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
       --font-newsreader: "Newsreader", "Literata", "Spectral", Georgia, serif;
@@ -199,6 +199,9 @@
           <ol class="athena-plan-list"></ol>
         </section>
 
+        <!-- Commentaires joints (Code / Aperçu HTML / Navigateur) -->
+        <div id="athena-comments-bar" class="athena-comments-bar" role="region" aria-label="Commentaires joints" hidden></div>
+
         <!-- Composeur Pill + Barre basse contextuelle -->
         <form id="form" class="composeur">
           <div class="composeur-carte composeur-pill" data-layout="pill">
@@ -246,8 +249,8 @@
                   </div>
                 </div>
 
-                <button id="btn" type="submit" class="btn-envoyer pill-envoyer ui-button" data-variant="primary" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
+                <button id="btn" type="submit" class="btn-envoyer pill-envoyer ui-button" data-variant="ghost" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 10 4 15 9 20" /><path d="M20 4v7a4 4 0 0 1-4 4H4" /></svg>
                 </button>
               </div>
             </div>
@@ -361,6 +364,9 @@
               <span id="rside-code-crumb" class="rside-code-crumb"></span>
             </div>
             <div class="rside-code-acts">
+              <button id="rside-code-comment" type="button" class="rside-ico-btn" title="Commenter ce fichier ou cette ligne" aria-label="Commenter">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v6" /><path d="M9 10h6" /></svg>
+              </button>
               <button id="rside-code-find-btn" type="button" class="rside-ico-btn" title="Rechercher dans le fichier (Ctrl+F)" aria-label="Rechercher dans le fichier">
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
               </button>
@@ -434,6 +440,9 @@
                 <span id="navigateur-nom" class="navigateur-nom" hidden>Navigateur</span>
               </div>
               <div class="navigateur-actions">
+                <button id="navigateur-comment" class="rside-ico-btn hnav-outil" type="button" title="Commenter cette page" aria-label="Commenter cette page">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v6" /><path d="M9 10h6" /></svg>
+                </button>
                 <button id="navigateur-externe" class="rside-ico-btn hnav-outil" type="button" title="Ouvrir dans un nouvel onglet" aria-label="Ouvrir dans un nouvel onglet" hidden>
                   <svg class="ico" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
                 </button>
@@ -472,45 +481,46 @@
       </aside>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261227s"></script>
-    <script src="./store.js?v=20261227s"></script>
-    <script src="./athena-api.js?v=20261227s"></script>
-    <script src="./keys.js?v=20261227s"></script>
-    <script src="./completion-engine.js?v=20261227s"></script>
-    <script src="./harness-guardrails.js?v=20261227s"></script>
-    <script src="./harness-v2.js?v=20261227s"></script>
-    <script src="./sandbox-tools.js?v=20261227s"></script>
-    <script src="./harness-pruner.js?v=20261227s"></script>
-    <script src="./sse-parser.js?v=20261227s"></script>
-    <script src="./provider-adapters.js?v=20261227s"></script>
-    <script src="./provider-discovery.js?v=20261227s"></script>
-    <script src="./system-prompt-builder.js?v=20261227s"></script>
-    <script src="./agent-loop.js?v=20261227s"></script>
-    <script src="./browser-stream.js?v=20261227s"></script>
-    <script src="./api-registry.js?v=20261227s"></script>
-    <script src="./api-prompts.js?v=20261227s"></script>
-    <script src="./api-compaction.js?v=20261227s"></script>
-    <script src="./api-transport.js?v=20261227s"></script>
-    <script src="./api-tools.js?v=20261227s"></script>
-    <script src="./api-shim.js?v=20261227s"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261227s"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227s"></script>
-    <script src="./file-viewer.js?v=20261227s"></script>
-    <script src="./agent-working.js?v=20261227s"></script>
-    <script src="./tool-ui.js?v=20261227s"></script>
-    <script src="./modals-ui.js?v=20261227s"></script>
-    <script src="./chat-export.js?v=20261227s"></script>
-    <script src="./skills-mcp-ui.js?v=20261227s"></script>
-    <script src="./conversation-store.js?v=20261227s"></script>
-    <script src="./hud-models.js?v=20261227s"></script>
-    <script src="./plan-ui.js?v=20261227s"></script>
-    <script src="./chat-demo.js?v=20261227s"></script>
-    <script src="./browser-panel.js?v=20261227s"></script>
-    <script src="./ux-plus.js?v=20261227s"></script>
-    <script src="./git-memory.js?v=20261227s"></script>
-    <script src="./pty-terminal.js?v=20261227s"></script>
-    <script src="./button-guard.js?v=20261227s"></script>
-    <script src="./orchestrator.js?v=20261227s"></script>
+    <script src="./tauri-bridge.js?v=20261227t"></script>
+    <script src="./store.js?v=20261227t"></script>
+    <script src="./athena-api.js?v=20261227t"></script>
+    <script src="./keys.js?v=20261227t"></script>
+    <script src="./completion-engine.js?v=20261227t"></script>
+    <script src="./harness-guardrails.js?v=20261227t"></script>
+    <script src="./harness-v2.js?v=20261227t"></script>
+    <script src="./sandbox-tools.js?v=20261227t"></script>
+    <script src="./harness-pruner.js?v=20261227t"></script>
+    <script src="./sse-parser.js?v=20261227t"></script>
+    <script src="./provider-adapters.js?v=20261227t"></script>
+    <script src="./provider-discovery.js?v=20261227t"></script>
+    <script src="./system-prompt-builder.js?v=20261227t"></script>
+    <script src="./agent-loop.js?v=20261227t"></script>
+    <script src="./browser-stream.js?v=20261227t"></script>
+    <script src="./api-registry.js?v=20261227t"></script>
+    <script src="./api-prompts.js?v=20261227t"></script>
+    <script src="./api-compaction.js?v=20261227t"></script>
+    <script src="./api-transport.js?v=20261227t"></script>
+    <script src="./api-tools.js?v=20261227t"></script>
+    <script src="./api-shim.js?v=20261227t"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261227t"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227t"></script>
+    <script src="./file-viewer.js?v=20261227t"></script>
+    <script src="./agent-working.js?v=20261227t"></script>
+    <script src="./tool-ui.js?v=20261227t"></script>
+    <script src="./modals-ui.js?v=20261227t"></script>
+    <script src="./chat-export.js?v=20261227t"></script>
+    <script src="./skills-mcp-ui.js?v=20261227t"></script>
+    <script src="./conversation-store.js?v=20261227t"></script>
+    <script src="./hud-models.js?v=20261227t"></script>
+    <script src="./plan-ui.js?v=20261227t"></script>
+    <script src="./comments-ui.js?v=20261227t"></script>
+    <script src="./chat-demo.js?v=20261227t"></script>
+    <script src="./browser-panel.js?v=20261227t"></script>
+    <script src="./ux-plus.js?v=20261227t"></script>
+    <script src="./git-memory.js?v=20261227t"></script>
+    <script src="./pty-terminal.js?v=20261227t"></script>
+    <script src="./button-guard.js?v=20261227t"></script>
+    <script src="./orchestrator.js?v=20261227t"></script>
   </div>
 </body>
 </html>
