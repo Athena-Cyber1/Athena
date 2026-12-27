@@ -3166,7 +3166,7 @@ button:disabled {
   background: transparent !important;
 }
 .md pre.sh-term .exec-sortie.err,
-.md pre.outil-ligne .exec-sortie.err { color: var(--texte-muet); }
+.md pre.outil-ligne .exec-sortie.err { color: var(--danger-texte); }
 .md pre.sh-term > .code-tete .code-actions {
   opacity: 0;
   pointer-events: none;
@@ -3837,8 +3837,13 @@ button:disabled {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Zéro replay d'animation sur .row (empêche les flashs/disparitions pendant le streaming & scroll) */
 .row {
-  animation: athenaMsgIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: none;
+}
+.diffusion,
+.diffusion * {
+  animation: none !important;
 }
 
 button,
@@ -5394,10 +5399,10 @@ body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions {
   display: none !important;
 }
 
-/* 3. Performance scroll longues conversations */
-#msgs > .row:not(:nth-last-child(-n+6)) {
+/* 3. Performance scroll très longues conversations (> 40 messages uniquement : zéro saut sur les messages récents) */
+#msgs > .row:not(:nth-last-child(-n+40)) {
   content-visibility: auto;
-  contain-intrinsic-size: auto 120px;
+  contain-intrinsic-size: auto 160px;
 }
 
 /* 4. BoardUI Button (https://www.boardui.com/components/button) */
@@ -5496,9 +5501,9 @@ select.setting-champ:focus-visible,
 }
 
 /* 6. Attachments dans le Composeur (Screen 2 : cartes carrées arrondies 74×74) */
-.composeur-carte.composeur-pill {
-  display: flex !important;
-  flex-direction: column !important;
+.composeur-carte.composeur-pill:not([hidden]) {
+  display: flex;
+  flex-direction: column;
   align-items: stretch !important;
   gap: 0 !important;
   padding: 6px 8px !important;
@@ -5755,9 +5760,9 @@ select.setting-champ:focus-visible,
   background: var(--carte) !important;
   padding: 24px 30px !important;
 }
-.bui-settings-modal .bui-head {
-  display: flex !important;
-  align-items: flex-start !important;
+.bui-settings-modal .bui-head:not([hidden]) {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between !important;
   border-bottom: none !important;
   padding: 0 0 16px !important;
@@ -5784,9 +5789,9 @@ select.setting-champ:focus-visible,
   flex-direction: column;
   gap: 10px;
 }
-.bui-settings-modal .setting-row {
-  display: flex !important;
-  align-items: center !important;
+.bui-settings-modal .setting-row:not([hidden]) {
+  display: flex;
+  align-items: center;
   justify-content: space-between !important;
   gap: 16px !important;
   background: color-mix(in srgb, var(--fond) 52%, var(--carte)) !important;
@@ -5943,8 +5948,8 @@ select.setting-champ:focus-visible,
 .md pre.outil-ligne.subagent-bloc.subagent-pill .code-subagent {
   display: none !important;
 }
-.md pre.outil-ligne.subagent-bloc .outil-statut.subagent-statut {
-  display: inline-flex !important;
+.md pre.outil-ligne.subagent-bloc .outil-statut.subagent-statut:not([hidden]) {
+  display: inline-flex;
   font-size: 0.74rem;
   color: var(--texte-muet);
 }

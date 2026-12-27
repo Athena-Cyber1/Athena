@@ -73,6 +73,8 @@
     '/api/read-raw': true,
     '/api/list': true,
     '/api/search-files': true,
+    '/api/outline': true,
+    '/api/multi-edit': true,
     '/api/repo-map': true,
     '/api/checkpoint-revert': true,
     '/api/write': true,
@@ -206,6 +208,19 @@
           limit: q.limit ? parseInt(q.limit, 10) : 60,
         });
         return jsonResp({ ok: true, entrees: hits });
+      }
+      if (path === '/api/outline' && m === 'GET') {
+        return jsonResp(await invoke('athena_outline', {
+          chemin: q.chemin || q.path || '',
+          cwd: q.cwd || null,
+        }));
+      }
+      if (path === '/api/multi-edit' && m === 'POST') {
+        return jsonResp(await invoke('athena_multi_edit', {
+          chemin: String(b.chemin || b.path || ''),
+          edits: Array.isArray(b.edits) ? b.edits : [],
+          cwd: b.cwd || null,
+        }));
       }
       if (path === '/api/repo-map' && m === 'GET') {
         return jsonResp(await invoke('athena_repo_map', {

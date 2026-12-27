@@ -4866,9 +4866,17 @@ function corpsPourModele(d, repete, limiteOutil) {
   corps.push('duree_ms : ' + ((d && d.duree_ms) == null ? 'n/c' : d.duree_ms));
   if (sortie.trim()) corps.push('stdout :\n' + coupe(sortie));
   if (err.trim()) corps.push('stderr :\n' + coupe(err));
-  if (d && d.ok === false && err.trim() && gr && typeof gr.inferErrorNextHint === 'function') {
-    const nextHint = gr.inferErrorNextHint(err, String((d && d.commande) || ''));
-    if (nextHint) corps.push(nextHint);
+  if (d && d.ok === false && (err.trim() || sortie.trim())) {
+    if (typeof window !== 'undefined' && window.AthenaHarnessV2 && typeof window.AthenaHarnessV2.parseCompilerDiagnostics === 'function') {
+      const diags = window.AthenaHarnessV2.parseCompilerDiagnostics(err + '\n' + sortie);
+      if (diags && diags.length) {
+        corps.push(window.AthenaHarnessV2.formatCompilerDiagnostics(diags));
+      }
+    }
+    if (err.trim() && gr && typeof gr.inferErrorNextHint === 'function') {
+      const nextHint = gr.inferErrorNextHint(err, String((d && d.commande) || ''));
+      if (nextHint) corps.push(nextHint);
+    }
   }
   if (!sortie.trim() && !err.trim()) corps.push('(aucune sortie)');
   /* §8.7-5 (vérification après effet) : après une écriture, le harnais a
@@ -4977,6 +4985,20 @@ function relancerSiPromesse(convo, bulleEl) {
         relanceEnCours = true;
         genererReponse(convo, partageeGate ? { suiteDe: partageeGate } : undefined).catch(() => {});
         return;
+      }
+      /* Garde-fou Anti-Hallucination Factuelle (Harnais Niveau 2 #6) */
+      if (window.AthenaHarnessV2 && typeof window.AthenaHarnessV2.evaluateFactualityGate === 'function') {
+        const repTxt = b ? texteRepre(b) : '';
+        const fact = window.AthenaHarnessV2.evaluateFactualityGate(convo.id, repTxt, wmGate);
+        if (fact && fact.contradiction && fact.message) {
+          convo.messages.push({ role: 'user', _exec: true, content: fact.message });
+          convo.maj = Date.now();
+          try { sauverConversations(); } catch (_) {}
+          const partageeFact = b && b.closest ? (b.closest('.bubble') || null) : null;
+          relanceEnCours = true;
+          genererReponse(convo, partageeFact ? { suiteDe: partageeFact } : undefined).catch(() => {});
+          return;
+        }
       }
     }
     if (!preferences || preferences.relanceAuto !== true) return;
@@ -6410,7 +6432,11 @@ zone.className = 'diffusion';
         : (finBloc < 0 ? 0 : Math.min(finBloc, reponse.length));
       if (limite > renduJusqua) {
         zone.replaceChildren();
-        if (limite > 0) zone.appendChild(markdownVersFragment(reponse.slice(0, limite)));
+        if (limite > 0) {
+          zone.appendChild(markdownVersFragment(reponse.slice(0, limite)));
+          /* Zéro flash "apparaît puis disparaît" : regroupe déjà les blocs d'outils pendant le streaming */
+          regrouperOutilsDansConteneur(zone);
+        }
         const queue = dansBloc ? '' : reponse.slice(limite);
         txtEl = document.createElement('div');
         txtEl.className = 'md diffusion-texte';
@@ -7340,36 +7366,10 @@ function bulle(role, contenu, outil, meta, options) {
     const corps = document.createElement('div');
     corps.className = 'md';
     corps.appendChild(formater(contenu));
-    /* Ré-hydratation des résultats sauvegardés (stdout/stderr) dans les blocs shell/outils
-       pour que le résultat des commandes shell reste toujours visible après rechargement. */
     if (meta && Array.isArray(meta.traces) && meta.traces.length) {
-      const pres = [...corps.querySelectorAll('pre.outil-ligne:not(.subagent-bloc)')];
-      const utilises = new Set();
-      meta.traces.forEach((tr) => {
-        if (!tr || typeof tr !== 'object') return;
-        const cmdTr = String(tr.commande || '').trim();
-        let cible = pres.find((p) => {
-          if (utilises.has(p)) return false;
-          const cTxt = String((p.querySelector('code') && p.querySelector('code').textContent) || '').trim();
-          return cTxt && (cTxt === cmdTr || cmdTr.includes(cTxt) || cTxt.includes(cmdTr));
-        });
-        if (!cible) cible = pres.find((p) => !utilises.has(p));
-        if (!cible) return;
-        utilises.add(cible);
-        const zone = obtenirZoneSortieOutil(cible);
-        const ok = tr.ok !== false && (tr.code == null || tr.code === 0);
-        const txt = [tr.stdout, tr.stderr].filter(Boolean).join('\n')
-          || (ok ? '(sortie vide — code 0)' : '(échec)');
-        if (zone) {
-          zone.textContent = couperTeteQueue(txt, 8000);
-          zone.className = 'exec-sortie' + (ok ? '' : ' err');
-        }
-        if (cible.classList.contains('sh-term') || cible.classList.contains('exec-bloc')) {
-          cible.classList.add('deplie');
-          const teteC = cible.querySelector(':scope > .code-tete');
-          if (teteC) teteC.setAttribute('aria-expanded', 'true');
-        }
-      });
+      if (typeof window !== 'undefined' && window.AthenaToolUI && typeof window.AthenaToolUI.hydraterTracesDansConteneur === 'function') {
+        window.AthenaToolUI.hydraterTracesDansConteneur(corps, meta.traces, obtenirZoneSortieOutil, couperTeteQueue);
+      }
     }
     regrouperOutilsDansConteneur(corps);
     b.appendChild(corps);
@@ -9169,108 +9169,15 @@ try { window.athenaRenderMarkdown = formater; } catch (_) {}
 /* Regroupement rétractable minimal des blocs d'outils (style Screen 1/2/3) :
    réunit les outils consécutifs en une seule ligne sobre rétractable sans icône
    ("Exploré des fichiers, exécuté des commandes, modifié des fichiers ›"). */
-function estElementOutilGroupable(el) {
-  if (!el || el.nodeType !== 1) return false;
-  return el.classList.contains('outil-ligne')
-    || el.classList.contains('file-bloc')
-    || el.classList.contains('patch-bloc')
-    || el.classList.contains('exec-bloc')
-    || el.classList.contains('read-bloc')
-    || el.classList.contains('run-bloc')
-    || el.classList.contains('nav-bloc')
-    || el.classList.contains('subagent-bloc');
-}
-
-function libelleResumeGroupeOutils(items) {
-  const cats = { explore: 0, cmd: 0, edit: 0, web: 0, sub: 0 };
-  for (let i = 0; i < items.length; i++) {
-    const el = items[i];
-    if (!el || !el.classList) continue;
-    if (el.classList.contains('subagent-bloc')) cats.sub++;
-    else if (el.classList.contains('nav-bloc')) cats.web++;
-    else if (el.classList.contains('file-bloc') || el.classList.contains('patch-bloc')) cats.edit++;
-    else if (el.classList.contains('read-bloc')) cats.explore++;
-    else cats.cmd++;
-  }
-  const parts = [];
-  if (cats.explore > 0) parts.push(cats.explore > 1 ? 'Exploré des fichiers' : 'Exploré un fichier');
-  if (cats.cmd > 0) parts.push(cats.cmd > 1 ? 'exécuté des commandes' : 'exécuté une commande');
-  if (cats.edit > 0) parts.push(cats.edit > 1 ? 'modifié des fichiers' : 'modifié un fichier');
-  if (cats.web > 0) parts.push('consulté le navigateur');
-  if (cats.sub > 0) parts.push(cats.sub > 1 ? 'lancé des sous-agents' : 'lancé un sous-agent');
-  if (!parts.length) return 'Actions effectuées';
-  const phrase = parts.join(', ');
-  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
-}
-
-function majResumeGroupeOutils(detailsEl) {
-  if (!detailsEl) return;
-  const list = detailsEl.querySelector(':scope > .athena-tool-group-list');
-  const txt = detailsEl.querySelector(':scope > summary .athena-tool-group-label');
-  if (!list || !txt) return;
-  const items = [...list.children].filter(estElementOutilGroupable);
-  txt.textContent = libelleResumeGroupeOutils(items);
-}
-
+/* Regroupement des blocs d'outils (délégué à docs/tool-ui.js — modulaire & zéro duplication) */
 function regrouperOutilsDansConteneur(conteneur) {
-  if (!conteneur || !conteneur.children) return;
-  const nodes = [...conteneur.childNodes];
-  let run = [];
-  const flushRun = (beforeNode) => {
-    if (!run.length) return;
-    const det = document.createElement('details');
-    det.className = 'athena-tool-group';
-    const sum = document.createElement('summary');
-    sum.className = 'athena-tool-group-summary';
-    const lbl = document.createElement('span');
-    lbl.className = 'athena-tool-group-label';
-    const chev = document.createElement('span');
-    chev.className = 'athena-tool-group-chev';
-    chev.setAttribute('aria-hidden', 'true');
-    chev.appendChild(icoSvg('chevron'));
-    sum.append(lbl, chev);
-    const list = document.createElement('div');
-    list.className = 'athena-tool-group-list';
-    for (let i = 0; i < run.length; i++) list.appendChild(run[i]);
-    det.append(sum, list);
-    majResumeGroupeOutils(det);
-    if (beforeNode && beforeNode.parentNode === conteneur) conteneur.insertBefore(det, beforeNode);
-    else conteneur.appendChild(det);
-    run = [];
-  };
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (n.nodeType === 3 && !String(n.textContent || '').trim()) continue;
-    if (estElementOutilGroupable(n)) {
-      run.push(n);
-    } else if (n.nodeType === 1 && n.tagName === 'P' && !String(n.textContent || '').trim() && !n.children.length) {
-      continue;
-    } else {
-      flushRun(n);
-    }
+  if (typeof window !== 'undefined' && window.AthenaToolUI && typeof window.AthenaToolUI.regrouperOutilsDansConteneur === 'function') {
+    window.AthenaToolUI.regrouperOutilsDansConteneur(conteneur, icoSvg);
   }
-  flushRun(null);
 }
-
-/* Fusionne les groupes d'outils adjacents entre deux tours successifs dans .suite */
 function fusionnerGroupesOutilsSuite(suiteBox) {
-  if (!suiteBox) return;
-  const mds = [...suiteBox.querySelectorAll(':scope > .md')];
-  if (mds.length < 2) return;
-  const prevMd = mds[mds.length - 2];
-  const curMd = mds[mds.length - 1];
-  const prevLast = prevMd.lastElementChild;
-  const curFirst = curMd.firstElementChild;
-  if (prevLast && prevLast.classList.contains('athena-tool-group')
-      && curFirst && curFirst.classList.contains('athena-tool-group')) {
-    const targetList = prevLast.querySelector(':scope > .athena-tool-group-list');
-    const srcList = curFirst.querySelector(':scope > .athena-tool-group-list');
-    if (targetList && srcList) {
-      while (srcList.firstChild) targetList.appendChild(srcList.firstChild);
-      curFirst.remove();
-      majResumeGroupeOutils(prevLast);
-      if (!curMd.children.length && !String(curMd.textContent || '').trim()) curMd.remove();
-    }
+  if (typeof window !== 'undefined' && window.AthenaToolUI && typeof window.AthenaToolUI.fusionnerGroupesOutilsSuite === 'function') {
+    window.AthenaToolUI.fusionnerGroupesOutilsSuite(suiteBox);
   }
 }
 

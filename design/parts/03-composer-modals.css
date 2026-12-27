@@ -1,0 +1,652 @@
+/* ---- 8. Composeur pièce maîtresse à 2 étages (esprit Claude) ------------- */
+.file-preview {
+  width: 100%;
+  max-width: var(--colonne);
+  margin: 0 auto 6px;
+  padding: 0 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.file-preview:empty { display: none; }
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  font-size: 0.8rem;
+}
+.file-chip-remove {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--texte-doux);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.file-chip-remove:hover { color: var(--danger-texte); background: var(--danger-fond); }
+
+.composeur {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 8px 18px calc(14px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--fond) 80%, transparent);
+}
+
+.composeur-carte {
+  max-width: var(--colonne);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--carte);
+  border: 1px solid var(--bord-fort);
+  border-radius: var(--rayon-l);
+  padding: 12px 12px 10px 16px;
+  box-shadow: var(--ombre);
+  transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+.composeur-carte:focus-within {
+  border-color: color-mix(in srgb, var(--marque) 65%, var(--bord-fort));
+  box-shadow: var(--ombre), var(--halo-focus);
+}
+
+.saisie-zone {
+  position: relative;
+  width: 100%;
+}
+
+.saisie-mirror {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.98rem;
+  line-height: 1.55;
+}
+
+.saisie {
+  width: 100%;
+  min-height: 28px;
+  max-height: 220px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--texte);
+  font-size: 0.98rem;
+  line-height: 1.55;
+  padding: 2px 0;
+}
+.saisie::placeholder {
+  color: var(--texte-muet);
+}
+
+.composeur-modele {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-attacher {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--bord);
+  background: transparent;
+  color: var(--texte-doux);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.btn-attacher:hover {
+  background: var(--carte-doux);
+  border-color: var(--bord-fort);
+  color: var(--texte);
+}
+
+/* Sélecteurs intégrés propres (plus de pilules bricolées sous le composeur) */
+.hud-reglages-wrap,
+.hud-effort-wrap {
+  position: relative;
+}
+
+.btn-modele {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 130ms var(--ease), color 130ms var(--ease);
+}
+.btn-modele:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.reglage-partie {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.reglage-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--texte-muet);
+  opacity: 0.6;
+}
+.modele-ico .ico,
+.effort-ico .ico {
+  width: 13px;
+  height: 13px;
+  opacity: 0.75;
+}
+
+/* Bouton Envoyer signature cuivre */
+.btn-envoyer {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms var(--ease), transform 120ms var(--ease), opacity 140ms var(--ease);
+}
+.btn-envoyer:hover {
+  background: var(--primaire-fort);
+  transform: translateY(-1px);
+}
+.btn-envoyer:active {
+  transform: scale(0.95);
+}
+.btn-envoyer:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Popovers réglages & contexte : compacts, nets, au-dessus de tout */
+.hud-modeles {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 0;
+  width: 318px;
+  max-width: min(340px, calc(100vw - 24px));
+  max-height: min(460px, 66vh);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--ombre);
+  z-index: var(--z-hud);
+}
+
+.hud-reglage-section + .hud-reglage-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bord);
+}
+
+.hud-section-titre {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--texte-muet);
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.hud-section-titre:hover {
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+}
+
+.hud-section-fleche {
+  font-size: 0.76rem;
+  transition: transform 140ms var(--ease);
+}
+.hud-section-titre[aria-expanded="false"] .hud-section-fleche {
+  transform: rotate(-90deg);
+}
+.hud-section-corps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.hud-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--texte);
+  font-size: 0.83rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease);
+}
+.hud-item:hover { background: var(--carte-doux); }
+.hud-item.actif {
+  background: var(--primaire-doux);
+}
+.hud-item.down {
+  opacity: 0.52;
+}
+
+.hud-point {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ok);
+}
+.hud-item.actif .hud-point { background: var(--marque); }
+.hud-item.down .hud-point { background: var(--texte-muet); opacity: 0.45; }
+
+.hud-item-infos {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hud-item-nom {
+  font-size: 0.83rem;
+  font-weight: 500;
+  color: var(--texte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hud-item.actif .hud-item-nom {
+  color: var(--marque);
+  font-weight: 600;
+}
+.hud-item-provider {
+  font-size: 0.71rem;
+  color: var(--texte-muet);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 4px 2px;
+  border-top: 1px solid var(--bord);
+}
+.hud-rafraichir {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--bord);
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.73rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
+}
+.hud-rafraichir:hover {
+  background: var(--carte-doux);
+  border-color: var(--bord-fort);
+  color: var(--texte);
+}
+
+.hud-vide {
+  margin: 0;
+  padding: 8px;
+  font-size: 0.8rem;
+  color: var(--texte-muet);
+}
+
+/* HUD Contexte (tokens) — carte compacte alignée */
+#hud-contexte {
+  width: 268px;
+  padding: 14px 16px;
+}
+
+/* ---- 9. Plan de travail, Modales, Paramètres & Drawers HUD --------------- */
+.hud-plan {
+  max-width: var(--colonne);
+  width: calc(100% - 36px);
+  margin: 6px auto 0;
+  border-radius: var(--rayon);
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  overflow: hidden;
+}
+.plan-tete {
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.plan-suivi { margin-left: auto; font-size: 0.78rem; color: var(--texte-doux); }
+.plan-corps { padding: 4px 16px 12px 30px; font-size: 0.85rem; }
+.plan-liste li { margin: 4px 0; color: var(--texte); }
+.plan-liste li.fait { color: var(--texte-muet); text-decoration: line-through; }
+.md pre.plan-bloc {
+  font-family: var(--police-ui);
+  color: var(--texte-plan-bloc);
+  background: var(--carte);
+  padding: 12px 14px;
+}
+
+.workspace-view {
+  max-width: 820px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 18px 20px 32px;
+}
+
+.hud-parametres {
+  position: fixed;
+  top: 6vh;
+  left: 50%;
+  translate: -50% 0;
+  z-index: var(--z-modale);
+  width: min(840px, calc(100vw - 32px));
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 22px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--ombre);
+}
+
+.hud-croix {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-s);
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.hud-croix:hover { color: var(--texte); border-color: var(--bord-fort); }
+
+.settings-tab {
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--rayon-s);
+  background: transparent;
+  color: var(--texte-doux);
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-tab:hover { background: var(--carte-doux); color: var(--texte); }
+.settings-tab.actif,
+.settings-tab.active {
+  background: var(--primaire-doux);
+  color: var(--marque);
+  font-weight: 500;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--bord);
+}
+
+/* HUDs dockés à droite (Navigateur, Interpréteur, Fichier) + Journal */
+.navigateur-hud,
+.interpreteur,
+#hud-fichier {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(520px, 92vw);
+  z-index: var(--z-hud);
+  background: var(--sidebar);
+  border-left: 1px solid var(--bord-fort);
+  box-shadow: var(--ombre);
+  display: flex;
+  flex-direction: column;
+}
+.navigateur-tete,
+.interpreteur-tete {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bord);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.navigateur-nom,
+.interpreteur-nom {
+  font-size: 0.86rem;
+  font-weight: 600;
+  flex: 1 1 auto;
+}
+.navigateur-actions,
+.interpreteur-actions { display: flex; align-items: center; gap: 4px; }
+.btn-interpreteur {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.78rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-interpreteur-plein {
+  background: var(--primaire);
+  color: var(--sur-primaire);
+  border-color: var(--primaire);
+}
+.hnav-url {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  font-size: 0.82rem;
+}
+.navigateur-corps,
+.interpreteur-corps {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--fond);
+  color: var(--texte);
+  display: flex;
+}
+.interpreteur-code {
+  flex: 1;
+  border: none;
+  padding: 12px;
+  background: var(--fond-code-bloc);
+  color: var(--texte);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+.interpreteur-apercu { flex: 1; background: #fff; }
+.interpreteur-cadre { width: 100%; height: 100%; border: none; }
+
+/* ---- 10. Dropzone, Diff, Toasts, Run bandeau ----------------------------- */
+.drop-voile {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.55);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.drop-carte {
+  padding: 22px 30px;
+  border-radius: 16px;
+  border: 2px dashed var(--marque);
+  background: var(--carte);
+  font-weight: 500;
+}
+
+.btn-bas-fil {
+  position: fixed;
+  right: 22px;
+  bottom: 120px;
+  z-index: var(--z-pastille);
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.8rem;
+  cursor: pointer;
+  box-shadow: var(--ombre-douce);
+}
+.btn-bas-fil:hover { border-color: var(--marque); }
+
+.err-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.err-btn {
+  padding: 5px 11px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--bord-fort);
+  background: var(--carte-doux);
+  color: var(--texte);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.err-btn:hover { border-color: var(--marque); color: var(--marque); }
+
+.diff-bloc {
+  margin-top: 8px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-s);
+  overflow: hidden;
+  background: var(--carte);
+}
+.diff-tete {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  color: var(--texte-doux);
+  background: var(--carte-doux);
+  border-bottom: 1px solid var(--bord);
+}
+.diff-corps {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+.diff-ligne { display: block; white-space: pre; }
+.diff-meta { color: var(--texte-muet); }
+.diff-ajout { color: var(--ok); }
+.diff-supp { color: var(--danger-texte); }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 124px;
+  translate: -50% 0;
+  z-index: var(--z-toast);
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.84rem;
+  box-shadow: var(--ombre);
+}
+
+.run-bandeau {
+  position: fixed;
+  left: 50%;
+  bottom: 124px;
+  translate: -50% 0;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--rayon);
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--ombre);
+}
+
+/* ---- 11. Responsive Mobile & Tablette ------------------------------------ */
+@media (max-width: 940px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-sidebar-mob);
+    width: min(var(--sidebar-w), 84vw);
+    margin-left: 0;
+    transform: translateX(-100%);
+    box-shadow: none;
+  }
+  #app.sidebar-fermee .sidebar {
+    margin-left: 0;
+    transform: translateX(0);
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+  }
+  .btn-fermer-sidebar-mobile {
+    display: inline-flex;
+  }
+}

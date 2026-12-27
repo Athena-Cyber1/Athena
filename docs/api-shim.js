@@ -1369,6 +1369,52 @@
     {
       type: 'function',
       function: {
+        name: 'outline_file',
+        description: 'Renvoie la carte des symboles (fonctions, classes, structs) avec leurs numéros de lignes exacts pour lire uniquement la zone utile.',
+        parameters: {
+          type: 'object',
+          properties: { chemin: { type: 'string', description: 'Chemin RELATIF du fichier à cartographier' } },
+          required: ['chemin'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'search_files',
+        description: 'Recherche rapide de fichiers par nom ou motif glob dans le dossier projet.',
+        parameters: {
+          type: 'object',
+          properties: { motif: { type: 'string', description: 'Nom partiel ou motif de fichier (ex. "chat-demo", "*.rs")' } },
+          required: ['motif'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'verify_project',
+        description: 'Lance la vérification rapide du projet (typecheck/lint/tests selon package.json ou Cargo.toml) et renvoie uniquement les diagnostics compilateur structurés.',
+        parameters: {
+          type: 'object',
+          properties: { scope: { type: 'string', description: 'Optionnel : "fast" (défaut) ou "full"' } },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'rollback_turn',
+        description: 'Restaure atomiquement les fichiers modifiés pendant le tour courant vers leur état initial si une série d\'éditions a introduit une régression.',
+        parameters: {
+          type: 'object',
+          properties: { raison: { type: 'string', description: 'Raison du rollback' } },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'update_plan',
         description: 'Déclare ou met à jour la liste ordonnée des étapes d\'une tâche complexe (suivi interne plan -> action -> vérification).',
         parameters: {
@@ -1487,7 +1533,27 @@
           continue;
         }
       }
-      if (nom === 'update_plan') {
+      if (nom === 'outline_file') {
+        var oPath = String(obj.chemin || obj.path || '').replace(/"/g, '').trim();
+        if (oPath) {
+          morceaux.push('```athena-read fichier="' + oPath + '" debut=1 fin=120\n```');
+        }
+      } else if (nom === 'search_files') {
+        var qSf = String(obj.motif || obj.query || '').replace(/"/g, '').trim();
+        if (qSf) {
+          var cmdSf = EST_WIN_HOTE
+            ? "Get-ChildItem -Recurse -File -Filter '*" + qSf.replace(/'/g, "''") + "*' | Select-Object -First 30 FullName"
+            : "find . -maxdepth 5 -iname '*" + qSf.replace(/'/g, "'\\''") + "*' | head -n 30";
+          morceaux.push('```athena-exec\n' + cmdSf + '\n```');
+        }
+      } else if (nom === 'verify_project') {
+        var cmdVer = EST_WIN_HOTE
+          ? "if (Test-Path package.json) { npm run typecheck } elseif (Test-Path Cargo.toml) { cargo check } else { Write-Output 'OK' }"
+          : "if [ -f package.json ]; then npm run typecheck; elif [ -f Cargo.toml ]; then cargo check; else echo OK; fi";
+        morceaux.push('```athena-exec\n' + cmdVer + '\n```');
+      } else if (nom === 'rollback_turn') {
+        morceaux.push('```athena-revert chemin="__turn__"\n```');
+      } else if (nom === 'update_plan') {
         var stList = Array.isArray(obj.steps) ? obj.steps : [];
         if (stList.length) {
           var lignesPlan = stList.map(function (s) {
@@ -3236,6 +3302,29 @@ function saturation(err) {
         topFiles: topFilesPack,
       });
     }
+    var relFilesTxt = '';
+    var projLessonsTxt = '';
+    if (typeof window !== 'undefined' && window.AthenaHarnessV2) {
+      if (repoMap && derniereReqUser && typeof window.AthenaHarnessV2.retrieveRelevantFiles === 'function') {
+        relFilesTxt = window.AthenaHarnessV2.retrieveRelevantFiles(repoMap, derniereReqUser, 5);
+      }
+      if (typeof window.AthenaHarnessV2.formatProjectLessons === 'function') {
+        projLessonsTxt = window.AthenaHarnessV2.formatProjectLessons(dossierProjet || '');
+      }
+      if (typeof window.AthenaHarnessV2.routeEffortForTurn === 'function' && !body.effort) {
+        var wmCur = (convoIdChat && window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
+          ? window.AthenaHarness.lireMemoireTravail(convoIdChat) : null;
+        var routed = window.AthenaHarnessV2.routeEffortForTurn(
+          derniereReqUser,
+          wmCur,
+          effortNvidia(plan && plan.chaine && plan.chaine[0], et),
+          plan && plan.chaine && plan.chaine[0] && plan.chaine[0].efforts
+        );
+        if (routed && routed.reason !== 'keep' && routed.effort) {
+          et.effort = routed.effort;
+        }
+      }
+    }
     var consignes = staticSysteme;
     if (typeof window !== 'undefined' && window.AthenaPromptBuilder && typeof window.AthenaPromptBuilder.buildSystemPrompt === 'function') {
       var built = window.AthenaPromptBuilder.buildSystemPrompt({
@@ -3244,6 +3333,8 @@ function saturation(err) {
         needBrowser: needNav,
         cwd: dossierProjet,
         autoContextPack: autoCtxPack,
+        relevantFiles: relFilesTxt,
+        projectLessons: projLessonsTxt,
         repoMap: repoMap,
         projectMemory: projMemTxt,
         workingMemory: wmTxt,

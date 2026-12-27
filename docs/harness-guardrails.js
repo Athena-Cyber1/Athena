@@ -30,6 +30,10 @@
     revert_file: { required: ['chemin'], format: '{"chemin": "fichier"}' },
     delete_file: { required: ['chemin'], format: '{"chemin": "fichier"}' },
     move_file: { required: ['source', 'destination'], format: '{"source": "a", "destination": "b"}' },
+    outline_file: { required: ['chemin'], format: '{"chemin": "fichier.js"}' },
+    search_files: { required: ['motif'], format: '{"motif": "chat-demo"}' },
+    verify_project: { required: [], format: '{"scope": "fast"}' },
+    rollback_turn: { required: [], format: '{"raison": "..."}' },
     update_plan: { required: ['steps'], format: '{"steps": [{"title": "...", "status": "pending|in_progress|done"}]}' },
   };
 

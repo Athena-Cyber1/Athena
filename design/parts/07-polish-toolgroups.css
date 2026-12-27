@@ -1,0 +1,884 @@
+/* ============================================================================
+ * Athéna v6 — BoardUI System (Settings Screen 1, Buttons, Select,
+ * Attachments Screen 2, Local Folders Screen 3, Actions-on-Finish & Motion)
+ * ============================================================================ */
+:root {
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --bui-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --bui-shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+/* 1. Masquer Copier / Régénérer tant que le modèle n'a pas COMPLÈTEMENT fini */
+body.athena-gen-en-cours #msgs > .row.bot:last-of-type .message-actions,
+body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .message-actions,
+body.athena-gen-en-cours #msgs > .row.bot:last-of-type .actions,
+body.athena-gen-en-cours #msgs > .row.assistant:last-of-type .actions {
+  display: none !important;
+}
+
+/* 2. Supprimer définitivement les coches vertes sur les lignes d'outils */
+.outil-statut.ok,
+.file-statut.ok {
+  display: none !important;
+}
+
+/* 3. Performance scroll très longues conversations (> 40 messages uniquement : zéro saut sur les messages récents) */
+#msgs > .row:not(:nth-last-child(-n+40)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+
+/* 4. BoardUI Button (https://www.boardui.com/components/button) */
+.ui-button,
+.btn-nouvelle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  border-radius: 10px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-med) var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+.ui-button[data-size="sm"] {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+}
+.ui-button[data-size="sm"][data-icon-only="true"] {
+  width: 32px;
+  padding: 0;
+}
+.ui-button[data-variant="secondary"] {
+  background: var(--carte);
+  color: var(--texte);
+  border: 1px solid var(--bord-fort);
+  box-shadow: var(--bui-shadow-xs);
+}
+.ui-button[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--survol);
+  border-color: var(--bord-fort);
+}
+.ui-button[data-variant="primary"] {
+  background: var(--texte);
+  color: var(--fond);
+  border: 1px solid transparent;
+  box-shadow: var(--bui-shadow-xs);
+}
+.ui-button[data-variant="primary"]:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.ui-button[data-variant="ghost"] {
+  background: transparent;
+  color: var(--texte-muet);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.ui-button[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--survol);
+  color: var(--texte);
+}
+
+/* 5. BoardUI Select (https://www.boardui.com/components/select) */
+select.setting-champ,
+.bui-select,
+.hud-parametres select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px;
+  min-width: 150px;
+  padding: 0 34px 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--bord-fort);
+  background-color: var(--carte);
+  color: var(--texte);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  box-shadow: var(--bui-shadow-xs);
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+select.setting-champ:hover,
+.bui-select:hover,
+.hud-parametres select:hover {
+  background-color: var(--survol);
+}
+select.setting-champ:focus-visible,
+.bui-select:focus-visible,
+.hud-parametres select:focus-visible {
+  outline: none;
+  border-color: var(--texte-muet);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--texte) 10%, transparent);
+}
+
+/* 6. Attachments dans le Composeur (Screen 2 : cartes carrées arrondies 74×74) */
+.composeur-carte.composeur-pill:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 0 !important;
+  padding: 6px 8px !important;
+}
+.composeur-carte.composeur-pill.has-attachments {
+  border-radius: 22px !important;
+  padding-top: 10px !important;
+}
+.composeur-pill-ligne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+}
+#file-preview.file-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 2px 4px 10px;
+}
+#file-preview.file-preview:empty {
+  display: none !important;
+  padding: 0 !important;
+}
+#file-preview .file-chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 74px;
+  height: 74px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--bui-shadow-xs);
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+#file-preview .file-chip:hover {
+  border-color: var(--texte-muet);
+}
+#file-preview .file-chip.is-image {
+  padding: 0;
+  border-color: var(--bord);
+}
+#file-preview .file-chip.is-image .att-img-full {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 13px;
+}
+#file-preview .file-chip .att-file-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+#file-preview .file-chip .att-file-badge .ico {
+  width: 15px;
+  height: 15px;
+  stroke: #ffffff;
+}
+#file-preview .file-chip .att-ico-pdf { background: #9ca3af; }
+#file-preview .file-chip .att-ico-sheet { background: #2563eb; }
+#file-preview .file-chip .att-ico-slide { background: #9333ea; }
+#file-preview .file-chip .att-ico-code { background: #10b981; }
+#file-preview .file-chip .att-ico-video { background: #6366f1; }
+#file-preview .file-chip .att-ico-doc { background: #64748b; }
+#file-preview .file-chip .att-card-name {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  max-width: 100%;
+}
+#file-preview .file-chip .file-chip-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--survol);
+  color: var(--texte-muet);
+  cursor: pointer;
+}
+#file-preview .file-chip.is-image .file-chip-remove {
+  background: rgba(24, 24, 27, 0.65);
+  color: #ffffff;
+}
+#file-preview .file-chip .file-chip-remove:hover {
+  background: var(--texte);
+  color: var(--fond);
+}
+#file-preview .file-chip .file-chip-remove .ico {
+  width: 11px;
+  height: 11px;
+}
+
+/* 7. Popover Local Folders (Screen 3 : propre, aéré, chemin muet + nom gras) */
+#hud-dossiers.hud-dossiers {
+  min-width: 280px;
+  max-width: 360px;
+  padding: 10px;
+  border-radius: 16px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--bui-shadow-pop);
+}
+#hud-dossiers .hud-dossiers-titre {
+  padding: 4px 10px 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  letter-spacing: 0;
+  text-transform: none;
+}
+#hud-dossiers .hud-dossier-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+#hud-dossiers .hud-dossier-row:hover {
+  background: var(--survol);
+}
+#hud-dossiers .hud-dossier-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+#hud-dossiers .hud-dossier-item.actif {
+  background: var(--survol);
+}
+#hud-dossiers .hud-dossier-item .ico {
+  width: 16px;
+  height: 16px;
+  color: var(--texte-muet);
+  flex-shrink: 0;
+}
+#hud-dossiers .hud-dossier-path {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#hud-dossiers .hud-dossier-parent {
+  color: var(--texte-muet);
+  font-weight: 400;
+}
+#hud-dossiers .hud-dossier-nom {
+  color: var(--texte);
+  font-weight: 500;
+}
+#hud-dossiers .hud-dossier-ext {
+  opacity: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--texte-muet);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 4px;
+  transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+#hud-dossiers .hud-dossier-row:hover .hud-dossier-ext,
+#hud-dossiers .hud-dossier-ext:focus-visible {
+  opacity: 1;
+}
+#hud-dossiers .hud-dossier-ext:hover {
+  background: var(--bord);
+  color: var(--texte);
+}
+#hud-dossiers .hud-dossier-sep {
+  height: 1px;
+  background: var(--bord);
+  margin: 6px 8px;
+}
+
+/* 8. Modale Paramètres BoardUI (Screen 1 + Figma 17:2) */
+.bui-settings-modal.hud-parametres {
+  border-radius: 20px !important;
+  border: 1px solid var(--bord-fort) !important;
+  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.32) !important;
+  overflow: hidden;
+}
+.bui-settings-modal .bui-sidebar {
+  background: color-mix(in srgb, var(--fond) 60%, var(--carte)) !important;
+  border-right: 1px solid var(--bord) !important;
+  padding: 20px 12px !important;
+}
+.bui-settings-modal .bui-nav-group {
+  font-size: 0.74rem !important;
+  font-weight: 500 !important;
+  color: var(--texte-muet) !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  padding: 10px 10px 4px !important;
+}
+.bui-settings-modal .bui-nav-group:first-child {
+  padding-top: 2px !important;
+}
+.bui-settings-modal .bui-nav-item {
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+  font-size: 0.84rem !important;
+  color: var(--texte-muet) !important;
+}
+.bui-settings-modal .bui-nav-item:hover {
+  background: var(--survol) !important;
+  color: var(--texte) !important;
+}
+.bui-settings-modal .bui-nav-item.active {
+  background: var(--survol) !important;
+  color: var(--texte) !important;
+  font-weight: 500 !important;
+}
+.bui-settings-modal .bui-main {
+  background: var(--carte) !important;
+  padding: 24px 30px !important;
+}
+.bui-settings-modal .bui-head:not([hidden]) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between !important;
+  border-bottom: none !important;
+  padding: 0 0 16px !important;
+}
+.bui-settings-modal .bui-head h3 {
+  font-size: 1.25rem !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+}
+.bui-settings-modal .bui-close {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 999px !important;
+  background: var(--survol) !important;
+  border: none !important;
+  color: var(--texte-muet) !important;
+}
+.bui-settings-modal .bui-close:hover {
+  background: var(--bord-fort) !important;
+  color: var(--texte) !important;
+}
+.bui-settings-modal .bui-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bui-settings-modal .setting-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between !important;
+  gap: 16px !important;
+  background: color-mix(in srgb, var(--fond) 52%, var(--carte)) !important;
+  border: 1px solid var(--bord) !important;
+  border-radius: 14px !important;
+  padding: 14px 18px !important;
+  margin: 0 !important;
+}
+.bui-settings-modal .setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.bui-settings-modal .setting-copy > span {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--texte);
+}
+.bui-settings-modal .setting-copy > small {
+  font-size: 0.78rem;
+  color: var(--texte-muet);
+  line-height: 1.4;
+}
+
+/* BoardUI Switch (Toggle pill bleu Screen 1) */
+.bui-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.bui-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+}
+.bui-switch-track {
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--bord-fort);
+  padding: 3px;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 180ms var(--ease-out);
+}
+.bui-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transform: translateX(0);
+  transition: transform 180ms var(--ease-out);
+}
+.bui-switch-input:checked + .bui-switch-track {
+  background: #2563eb;
+}
+.bui-switch-input:checked + .bui-switch-track .bui-switch-thumb {
+  transform: translateX(16px);
+}
+.bui-switch-input:focus-visible + .bui-switch-track {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+}
+
+/* Attachments vidéo : miniature première frame + pastille play discrète */
+#file-preview .file-chip.is-video {
+  padding: 0;
+  border-color: var(--bord);
+  background: #0f172a;
+}
+#file-preview .file-chip.is-video .att-img-full {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 13px;
+}
+#file-preview .file-chip.is-video .att-video-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+#file-preview .file-chip.is-video .att-video-play .ico {
+  width: 12px;
+  height: 12px;
+  margin-left: 1px;
+}
+#file-preview .file-chip.is-video .file-chip-remove {
+  background: rgba(24, 24, 27, 0.65);
+  color: #ffffff;
+}
+
+/* Danger variant BoardUI Button */
+.ui-button[data-variant="danger"] {
+  background: color-mix(in srgb, #ef4444 12%, var(--carte));
+  color: #ef4444;
+  border: 1px solid color-mix(in srgb, #ef4444 30%, var(--bord));
+  box-shadow: var(--bui-shadow-xs);
+}
+.ui-button[data-variant="danger"]:hover:not(:disabled) {
+  background: color-mix(in srgb, #ef4444 20%, var(--carte));
+}
+
+/* === ATHENA ANTI-BUG INVARIANTS & HIDDEN INTERNAL BLOCKS === */
+[hidden] {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+/* Masquer visuellement l'UI interne athena-plan (les cartes .file-bloc restent visibles) */
+#hud-plan,
+.hud-plan,
+.md pre.plan-bloc {
+  display: none !important;
+}
+
+/* Animations fluides d'apparition pour les popovers et modales */
+@keyframes athenaPopIn {
+  from { opacity: 0; transform: translateY(4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+#hud-dossiers:not([hidden]),
+#hud-modeles:not([hidden]),
+#hud-contexte:not([hidden]),
+.bui-settings-modal:not([hidden]) {
+  animation: athenaPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* === UI SOUS-AGENTS (PILULE 1 LIGNE EN CHAT + INSPECTEUR ISOLÉ SIDEBAR) === */
+.md pre.outil-ligne.subagent-bloc.subagent-pill {
+  background: transparent !important;
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  margin: 8px 0;
+}
+.md pre.outil-ligne.subagent-bloc.subagent-pill .outil-tiroir,
+.md pre.outil-ligne.subagent-bloc.subagent-pill .outil-chev,
+.md pre.outil-ligne.subagent-bloc.subagent-pill .code-copy:not(.subagent-btn-open):not(.subagent-btn-stop),
+.md pre.outil-ligne.subagent-bloc.subagent-pill .code-subagent {
+  display: none !important;
+}
+.md pre.outil-ligne.subagent-bloc .outil-statut.subagent-statut:not([hidden]) {
+  display: inline-flex;
+  font-size: 0.74rem;
+  color: var(--texte-muet);
+}
+.md pre.outil-ligne.subagent-bloc.en-cours .outil-ico .ico {
+  animation: athenaSpin 900ms linear infinite;
+}
+.md pre.outil-ligne.subagent-bloc .subagent-btn-stop,
+.md pre.outil-ligne.subagent-bloc .subagent-btn-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+#btn-sidebar-droite[data-subagents-running] {
+  position: relative;
+}
+#btn-sidebar-droite[data-subagents-running]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--texte);
+  animation: athenaSubagentPulse 1.4s ease-in-out infinite;
+}
+@keyframes athenaSubagentPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+/* Vue 6 : Inspecteur dédié Sous-agent (#rside-subagent-view) */
+.rside-subagent-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.rside-sa-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bord);
+  flex-shrink: 0;
+}
+.rside-sa-head-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.rside-sa-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--texte);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rside-sa-meta {
+  font-size: 0.72rem;
+  color: var(--texte-muet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rside-sa-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rside-sa-sec-lbl {
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--texte-muet);
+  margin-bottom: 6px;
+}
+.rside-sa-mission {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--bord);
+  background: var(--carte-doux);
+}
+.rside-sa-mission-txt {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--texte-doux);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rside-sa-steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rside-sa-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--bord);
+  font-size: 0.76rem;
+}
+.rside-sa-step-verb {
+  font-weight: 500;
+  color: var(--texte);
+  flex-shrink: 0;
+}
+.rside-sa-step-target {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--texte-doux);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rside-sa-step-dur {
+  font-size: 0.7rem;
+  color: var(--texte-muet);
+  flex-shrink: 0;
+}
+.rside-sa-reasoning {
+  border: 1px solid var(--bord);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  color: var(--texte-doux);
+}
+.rside-sa-reasoning summary {
+  cursor: pointer;
+  color: var(--texte-muet);
+  font-size: 0.75rem;
+}
+.rside-sa-reasoning pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--police-ui);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--texte-muet);
+}
+.rside-sa-report {
+  font-size: 0.86rem;
+  line-height: 1.65;
+}
+.rside-sa-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--bord);
+  flex-shrink: 0;
+}
+.rside-sa-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bord);
+  background: var(--carte-doux);
+  color: var(--texte);
+  font-size: 0.8rem;
+  outline: none;
+}
+.rside-sa-input:focus {
+  border-color: var(--bord-fort);
+}
+
+/* === UI CONVERSATION MINIMALE & BLOCS D'OUTILS GROUPÉS RÉTRACTABLES === */
+.chat-tete .bascule {
+  opacity: 0.72;
+  transition: opacity 150ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.chat-tete:hover .bascule,
+.chat-tete .bascule:focus-visible {
+  opacity: 1;
+}
+
+/* Zéro icône sur les lignes d'outils (look minimaliste épuré) */
+.md pre.outil-ligne .outil-ico,
+.athena-tool-group .outil-ico,
+.athena-tool-group .file-ico {
+  display: none !important;
+}
+
+/* Bloc rétractable regroupant les outils (exact style Screen 1 / 2 / 3) */
+.athena-tool-group {
+  margin: 6px 0 10px;
+  border: none;
+  background: transparent;
+}
+.athena-tool-group-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 0;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  font-family: var(--police-ui);
+  font-size: 0.855rem;
+  font-weight: 450;
+  color: var(--texte-doux);
+  border-radius: 6px;
+  transition: color 140ms var(--ease);
+}
+.athena-tool-group-summary::-webkit-details-marker {
+  display: none;
+}
+.athena-tool-group-summary:hover {
+  color: var(--texte);
+}
+.athena-tool-group-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--texte-muet);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms var(--ease);
+  transform: rotate(0deg);
+}
+.athena-tool-group-chev .ico {
+  width: 14px;
+  height: 14px;
+}
+.athena-tool-group[open] > .athena-tool-group-summary .athena-tool-group-chev {
+  transform: rotate(90deg);
+}
+.athena-tool-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-left: 14px;
+}
+.athena-tool-group-list > pre.outil-ligne,
+.athena-tool-group-list > .file-bloc {
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.athena-tool-group-list > pre.outil-ligne > .code-tete {
+  padding: 6px 10px !important;
+  border: none !important;
+  border-radius: 8px;
+  background: transparent !important;
+  transition: background-color 130ms var(--ease);
+}
+.athena-tool-group-list > pre.outil-ligne > .code-tete:hover,
+.athena-tool-group-list > .file-bloc:hover {
+  background: color-mix(in srgb, var(--carte-doux) 75%, transparent) !important;
+}
+.athena-tool-group-list > .file-bloc {
+  padding: 6px 10px !important;
+}
+.athena-tool-group-list > pre.outil-ligne.deplie > .outil-tiroir,
+.athena-tool-group-list > pre.outil-ligne.en-cours > .outil-tiroir {
+  margin: 4px 0 8px;
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  background: var(--code-fond);
+}
+.athena-tool-group-list > pre.outil-ligne > .outil-tiroir > .outil-tiroir-inner {
+  margin-left: 0;
+  padding: 0;
+  border-left: none;
+}
+.athena-tool-group-list > pre.outil-ligne code {
+  padding: 8px 12px;
+}
+.athena-tool-group-list > pre.outil-ligne .exec-sortie {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--bord);
+  color: var(--texte);
+  max-height: 320px;
+}
+.athena-tool-group-list > pre.outil-ligne .exec-sortie.err {
+  color: var(--danger-texte);
+}
+.md pre.outil-ligne.subagent-bloc > .code-tete {
+  cursor: pointer;
+}
+
+/* Barre basse discrète au repos */
+.composeur-meta-bar {
+  opacity: 0.62;
+  transition: opacity 160ms var(--ease), max-height 200ms var(--ease), margin 200ms var(--ease);
+}
+.composeur:hover .composeur-meta-bar,
+.composeur:focus-within .composeur-meta-bar {
+  opacity: 1;
+}

@@ -52,6 +52,8 @@ pub fn run() {
             fs_tools::athena_patch,
             fs_tools::athena_grep,
             fs_tools::athena_search_files,
+            fs_tools::athena_outline,
+            fs_tools::athena_multi_edit,
             fs_tools::athena_checkpoint_revert,
             fs_tools::athena_pick_folder,
             repo_map::athena_repo_map,

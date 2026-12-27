@@ -1,0 +1,990 @@
+/* ==========================================================================
+   Composants AffectUI (MIT) adaptés au thème Athéna :
+   1. Button (.ui-button) — primary / secondary / ghost / destructive + shimmer
+   2. Code Block (.ui-code) — tray + carte interne + blur-morph copy/check
+   3. Progress Tracker (.ui-progress) — barre fluide + coches SVG animées
+      + variante temps réel (.ui-progress--live) pour voir l'agent écrire/lire
+   ========================================================================== */
+
+/* ---- 1. AffectUI Button -------------------------------------------------- */
+.ui-button {
+  --ui-btn-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --h: 36px;
+  --px: 14px;
+  --gap: 7px;
+  --fs: 0.84rem;
+  --radius: 10px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  height: var(--h);
+  padding: 0 var(--px);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-family: var(--police);
+  font-size: var(--fs);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms var(--ui-btn-ease),
+    opacity 160ms ease;
+}
+.ui-button[data-size="sm"] { --h: 30px; --px: 11px; --gap: 6px; --fs: 0.78rem; --radius: 8px; }
+.ui-button[data-size="lg"] { --h: 44px; --px: 18px; --gap: 9px; --fs: 0.9rem; --radius: 12px; }
+.ui-button[data-icon-only] { width: var(--h); padding: 0; }
+.ui-button:active:not(:disabled) { transform: scale(0.975); }
+.ui-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.ui-button .ico { width: 15px; height: 15px; flex-shrink: 0; }
+
+.ui-button[data-variant="primary"] {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--primaire) 100%, #fff 8%), color-mix(in srgb, var(--primaire) 100%, #000 10%)) padding-box,
+    linear-gradient(180deg, color-mix(in srgb, var(--primaire) 70%, #fff 30%), color-mix(in srgb, var(--primaire) 100%, #000 22%)) border-box;
+  color: var(--sur-primaire);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.ui-button[data-variant="primary"]:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primaire) 35%, transparent);
+}
+.ui-button[data-variant="secondary"] {
+  background: var(--carte);
+  border-color: var(--bord-fort);
+  color: var(--texte);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.ui-button[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--carte-doux);
+  border-color: color-mix(in srgb, var(--texte) 22%, var(--bord-fort));
+}
+.ui-button[data-variant="ghost"] {
+  background: transparent;
+  color: var(--texte-doux);
+}
+.ui-button[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.ui-button[data-variant="destructive"] {
+  background: color-mix(in srgb, var(--danger-texte) 14%, transparent);
+  border-color: color-mix(in srgb, var(--danger-texte) 35%, transparent);
+  color: var(--danger-texte);
+}
+.ui-button[data-variant="destructive"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger-texte) 22%, transparent);
+}
+.ui-button[data-loading] {
+  pointer-events: none;
+  opacity: 0.85;
+}
+.ui-button[data-loading] > span {
+  background: linear-gradient(90deg, currentColor 0%, color-mix(in srgb, currentColor 40%, #fff) 50%, currentColor 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: athenaShimmer 1.4s linear infinite;
+}
+
+/* ---- 2. AffectUI Code Block (.ui-code) ----------------------------------- */
+.md pre.ui-code {
+  --ui-code-tray: color-mix(in srgb, var(--carte) 92%, var(--fond));
+  --ui-code-bg: var(--fond-code-bloc);
+  --ui-code-line: var(--bord);
+  --ui-code-r: 12px;
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0;
+  padding: 3px;
+  border-radius: var(--ui-code-r);
+  border: 1px solid var(--ui-code-line);
+  background: var(--ui-code-tray);
+  overflow: hidden;
+}
+.md pre.ui-code > .code-tete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  background: transparent;
+  border-bottom: none;
+}
+.md pre.ui-code > .code-tete .code-lang {
+  font-family: var(--police);
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  letter-spacing: 0.01em;
+}
+.md pre.ui-code .ui-code__scroll {
+  position: relative;
+  overflow: auto;
+  max-height: 460px;
+  border-radius: calc(var(--ui-code-r) - 3px);
+  border: 1px solid var(--ui-code-line);
+  background: var(--ui-code-bg);
+}
+.md pre.ui-code .ui-code__scroll > code {
+  display: block;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  tab-size: 2;
+}
+.md pre.ui-code .code-copier {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--texte-muet);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.md pre.ui-code .code-copier:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.md pre.ui-code .code-copier .ico {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  transition: opacity 200ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 200ms ease;
+}
+.md pre.ui-code .code-copier .ui-code__copy-done {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+  color: var(--ok);
+}
+.md pre.ui-code .code-copier[data-copied] .ui-code__copy-icon {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+}
+.md pre.ui-code .code-copier[data-copied] .ui-code__copy-done {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* ---- 3. AffectUI Progress Tracker (.ui-progress + .ui-progress--live) ---- */
+.ui-progress {
+  --ui-pg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-pg-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 14px 10px;
+  margin: 6px 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--bord);
+  background: color-mix(in srgb, var(--carte) 85%, transparent);
+  font-family: var(--police);
+}
+.ui-progress--live {
+  max-width: 100%;
+  padding: 10px 12px 8px;
+}
+.ui-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.ui-progress__title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--texte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-progress__count {
+  flex: none;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+}
+.ui-progress__bar {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bord-fort) 60%, transparent);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.ui-progress__fill {
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: var(--marque);
+  transform-origin: left center;
+  transition: transform 420ms var(--ui-pg-ease), background-color 260ms ease;
+}
+.ui-progress[data-complete] .ui-progress__fill {
+  background: var(--ok);
+}
+.ui-progress__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ui-progress__item,
+.ui-progress__list > li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 4px;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+  animation: uiProgressRowIn 280ms var(--ui-pg-ease) both;
+}
+@keyframes uiProgressRowIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.ui-progress__check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bord-fort);
+  color: transparent;
+  transition: background-color 220ms var(--ui-pg-ease), border-color 220ms var(--ui-pg-ease), transform 280ms var(--ui-pg-pop);
+}
+.ui-progress__check .ico {
+  width: 11px;
+  height: 11px;
+}
+.ui-progress__item[data-state="running"] .ui-progress__check {
+  border-color: transparent;
+  color: var(--marque);
+}
+.ui-progress__item[data-state="running"] .ui-progress__check .ico {
+  width: 14px;
+  height: 14px;
+  animation: athenaSpin 0.9s linear infinite;
+}
+.ui-progress__item[data-state="done"] .ui-progress__check {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #0b0b0a;
+  transform: scale(1.04);
+}
+.ui-progress__item[data-state="error"] .ui-progress__check {
+  background: var(--danger-texte);
+  border-color: var(--danger-texte);
+  color: #ffffff;
+}
+.ui-progress__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-progress__item[data-state="done"] .ui-progress__label {
+  color: var(--texte-muet);
+}
+.ui-progress__target {
+  font-family: var(--mono);
+  font-size: 0.77rem;
+  color: var(--texte);
+  margin-left: 4px;
+}
+.ui-progress__item[data-state="done"] .ui-progress__target {
+  color: var(--texte-doux);
+}
+.ui-progress__meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+}
+.ui-progress__meta .ico { width: 13px; height: 13px; }
+
+/* ==========================================================================
+   Charte v3 — Context Panel (waffle grid), AffectUI Thinking Loader,
+   shadcn AI Elements (Reasoning, Terminal, Attachment, Code Block gutter)
+   ========================================================================== */
+
+/* ---- Context Window Panel (copie fidèle du screen) ----------------------- */
+#hud-contexte.hud-efforts {
+  width: 344px;
+  max-width: calc(100vw - 24px);
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  box-shadow: var(--ombre);
+}
+.ctx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.ctx-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--texte);
+  letter-spacing: -0.01em;
+}
+
+.ctx-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ctx-metric-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.ctx-total {
+  font-size: 1.55rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte);
+  line-height: 1;
+}
+.ctx-of {
+  font-size: 0.82rem;
+  color: var(--texte-muet);
+  font-variant-numeric: tabular-nums;
+}
+.ctx-pct {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--carte-doux);
+  color: var(--texte-doux);
+}
+.ctx-pct[data-niveau="moyen"] {
+  background: var(--ambre-fond);
+  color: var(--ambre-texte);
+}
+.ctx-pct[data-niveau="haut"] {
+  background: var(--danger-fond);
+  color: var(--danger-texte);
+}
+.ctx-waffle {
+  display: grid;
+  grid-template-columns: repeat(36, 1fr);
+  gap: 2.5px;
+  margin-bottom: 14px;
+}
+.ctx-cell {
+  aspect-ratio: 1 / 1.15;
+  border-radius: 2px;
+  background: var(--carte-survol);
+}
+.ctx-cell[data-cat="system"] { background: #38bdf8; }
+.ctx-cell[data-cat="tools"] { background: #3b82f6; }
+.ctx-cell[data-cat="files"] { background: #3b5998; }
+.ctx-cell[data-cat="conversation"] { background: #c084fc; }
+.ctx-cell[data-cat="memory"] { background: #4ade80; }
+.ctx-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ctx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.83rem;
+}
+.ctx-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--texte);
+  font-weight: 450;
+}
+.ctx-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  flex-shrink: 0;
+}
+.ctx-swatch[data-cat="system"] { background: #38bdf8; }
+.ctx-swatch[data-cat="tools"] { background: #3b82f6; }
+.ctx-swatch[data-cat="files"] { background: #3b5998; }
+.ctx-swatch[data-cat="conversation"] { background: #c084fc; }
+.ctx-swatch[data-cat="memory"] { background: #4ade80; }
+.ctx-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-doux);
+}
+.ctx-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--texte-muet);
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.ctx-compact-btn:hover { background: var(--carte-doux); color: var(--texte); }
+.ctx-compact-btn .ico { width: 12px; height: 12px; }
+
+/* ---- Context Panel : sous-liste dépliable Fichiers ⌄ --------------------- */
+.ctx-files-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ctx-files-toggle .ico {
+  width: 12px;
+  height: 12px;
+  color: var(--texte-muet);
+  transition: transform 150ms var(--ease);
+}
+.ctx-files-toggle[aria-expanded="true"] .ico { transform: rotate(90deg); }
+.ctx-files-list {
+  list-style: none;
+  margin: 4px 0 2px 18px;
+  padding: 4px 0 4px 10px;
+  border-left: 1px solid var(--bord);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ctx-files-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--texte-doux);
+}
+.ctx-files-item span:first-child {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-files-item span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+  flex-shrink: 0;
+}
+
+/* ---- AffectUI Thinking Loader (.ui-tl) & shadcn Reasoning (.sh-reasoning) - */
+.ui-tl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--texte-muet);
+}
+.ui-tl__phase-in {
+  display: inline-block;
+  animation: uiTlPhaseIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes uiTlPhaseIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.activite-live.en-cours .pensee-vive {
+  max-height: 150px;
+}
+.ui-tl__spin {
+  position: relative;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.ui-tl__ray {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.5px;
+  height: 4px;
+  margin-left: -0.75px;
+  margin-top: -7px;
+  border-radius: 99px;
+  background: currentColor;
+  transform-origin: 50% 7px;
+  animation: uiTlRay 800ms linear infinite;
+}
+.ui-tl__ray:nth-child(1) { transform: rotate(0deg); animation-delay: -700ms; }
+.ui-tl__ray:nth-child(2) { transform: rotate(45deg); animation-delay: -600ms; }
+.ui-tl__ray:nth-child(3) { transform: rotate(90deg); animation-delay: -500ms; }
+.ui-tl__ray:nth-child(4) { transform: rotate(135deg); animation-delay: -400ms; }
+.ui-tl__ray:nth-child(5) { transform: rotate(180deg); animation-delay: -300ms; }
+.ui-tl__ray:nth-child(6) { transform: rotate(225deg); animation-delay: -200ms; }
+.ui-tl__ray:nth-child(7) { transform: rotate(270deg); animation-delay: -100ms; }
+.ui-tl__ray:nth-child(8) { transform: rotate(315deg); animation-delay: 0ms; }
+@keyframes uiTlRay {
+  0% { opacity: 1; }
+  100% { opacity: 0.18; }
+}
+.activite-live:not(.en-cours) .ui-tl__spin { display: none; }
+.activite-live .ui-tl__done-ico {
+  display: inline-flex;
+  align-items: center;
+  color: var(--texte-muet);
+}
+.activite-live.en-cours .ui-tl__done-ico { display: none; }
+.activite-live .ui-tl__done-ico .ico { width: 14px; height: 14px; }
+.activite-live .sh-reasoning-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--texte-muet);
+  transition: transform 160ms var(--ease);
+}
+.activite-live .sh-reasoning-chev .ico { width: 13px; height: 13px; }
+.activite-live[open] .sh-reasoning-chev { transform: rotate(90deg); }
+
+/* ---- BoardUI Agent Thinking ("working") qui suit la conversation --------- */
+@keyframes ai-chat-text-shimmer {
+  from { background-position: 200% center; }
+  to { background-position: -100% center; }
+}
+
+.bui-agent-thinking {
+  --bui-agent-thinking-tone: var(--texte-muet, #737373);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: var(--colonne);
+  margin: 0 auto;
+  padding: 2px 0 6px;
+  color: var(--bui-agent-thinking-tone);
+  user-select: none;
+  animation: buiWorkingFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bui-agent-thinking[hidden] {
+  display: none !important;
+}
+@keyframes buiWorkingFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.bui-agent-thinking-dots {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(3, 4px);
+  gap: 2px;
+}
+.bui-agent-thinking-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background-color: currentColor;
+  transition: opacity 220ms linear;
+}
+.bui-agent-thinking-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: transparent;
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--bui-agent-thinking-tone) 55%, transparent) 30%,
+    var(--texte, #18181b) 50%,
+    color-mix(in oklab, var(--bui-agent-thinking-tone) 55%, transparent) 70%
+  );
+  background-position: 200% center;
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: ai-chat-text-shimmer 2.6s linear infinite;
+  will-change: background-position;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bui-agent-thinking-label {
+    color: var(--bui-agent-thinking-tone);
+    background-image: none;
+    animation: none;
+  }
+}
+
+/* ---- Animations fluides unifiées sur tous les boutons -------------------- */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms ease,
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease,
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.97);
+}
+button:disabled {
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  button,
+  [role="button"] {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ---- Terminal curseur clignotant pendant exécution ----------------------- */
+.md pre.outil-ligne .exec-sortie.en-cours::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 4px;
+  vertical-align: -2px;
+  background: var(--texte-doux);
+  animation: athenaBlink 1s steps(2, start) infinite;
+}
+@keyframes athenaBlink {
+  to { opacity: 0; }
+}
+
+/* ---- shadcn Code Block numéros de lignes (.ui-code__body + gutter) ------- */
+.md pre.ui-code .ui-code__body {
+  display: flex;
+  align-items: stretch;
+  min-width: max-content;
+}
+.md pre.ui-code.wrap .ui-code__body {
+  min-width: 0;
+  width: 100%;
+}
+.md pre.ui-code.wrap .ui-code__body > code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.md pre.ui-code .ui-code__gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  padding: 12px 10px 12px 12px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-muet);
+  background: var(--ui-code-bg);
+  border-right: 1px solid var(--bord);
+  user-select: none;
+  white-space: pre;
+}
+.md pre.ui-code .ui-code__body > code {
+  flex: 1 1 auto;
+  display: block;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+/* ---- shadcn Attachment (.file-chip & .fichier-joint-item) ---------------- */
+.fichier-joint {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.fichier-joint-liste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.file-chip,
+.fichier-joint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  padding: 6px 8px 6px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  font-size: 0.8rem;
+  color: var(--texte);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.file-chip:hover,
+.fichier-joint-item:hover {
+  border-color: color-mix(in srgb, var(--texte) 24%, var(--bord-fort));
+  background: var(--carte-doux);
+}
+.sh-att-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--carte-doux);
+  border: 1px solid var(--bord);
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  color: var(--texte-doux);
+}
+.sh-att-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.sh-att-thumb .ico { width: 14px; height: 14px; }
+.sh-att-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.sh-att-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-att-sub {
+  font-size: 0.7rem;
+  color: var(--texte-muet);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   4 composants dédiés :
+   - shadcn AI Elements Terminal (.sh-term)
+   - MagicUI File Tree (.mui-tree)
+   - shadcn AI Elements Model Selector 2 menus (.sh-ms-*)
+   - coss Composer 7 layout adaptatif (.composeur-carte[data-layout="inline"])
+   ========================================================================== */
+
+/* ---- 1. Terminal intégré dans le chat (sans fond, tiroir fluide) --------- */
+.md pre.sh-term,
+.md pre.sh-term.deplie,
+.md pre.sh-term.en-cours {
+  display: block;
+  margin: 6px 0;
+  border-radius: 0;
+  border: none;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.md pre.sh-term > .code-tete,
+.md pre.sh-term.deplie > .code-tete,
+.md pre.sh-term.en-cours > .code-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+  background: transparent !important;
+  border-bottom: none;
+  cursor: pointer;
+}
+.md pre.sh-term .sh-term__verb {
+  font-family: var(--police);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  flex: 0 0 auto;
+}
+.md pre.sh-term > .code-tete:hover .sh-term__verb {
+  color: var(--texte);
+}
+.md pre.sh-term .sh-term__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--texte-muet);
+  flex: 0 0 auto;
+}
+.md pre.sh-term .sh-term__badge:empty { display: none; }
+.md pre.sh-term .sh-term__badge.en-cours .ico,
+.md pre.sh-term.en-cours .outil-ico .ico {
+  animation: athenaSpin 900ms linear infinite;
+}
+.md pre.sh-term .sh-term__badge .ico { width: 12px; height: 12px; }
+.md pre.sh-term code {
+  display: block;
+  padding: 6px 0 4px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--texte);
+  background: transparent !important;
+  overflow-x: auto;
+}
+.md pre.sh-term code::before {
+  content: "$ ";
+  color: var(--texte-muet);
+  user-select: none;
+}
+.md pre.sh-term .exec-sortie {
+  margin: 0;
+  padding: 4px 0 8px;
+  border-top: none;
+  max-height: 300px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--texte-doux);
+  background: transparent !important;
+}
+.md pre.sh-term .exec-sortie.err,
+.md pre.outil-ligne .exec-sortie.err { color: var(--danger-texte); }
+.md pre.sh-term > .code-tete .code-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease);
+}
+.md pre.sh-term:hover > .code-tete .code-actions,
+.md pre.sh-term.deplie > .code-tete .code-actions,
+.md pre.sh-term:focus-within > .code-tete .code-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Modèles autonomes : pas de boutons manuels Exécuter/Lire, pas de carte Actions terminées, pas d'étapes Appel... */
+.md pre .code-exec,
+.ui-progress--live,
+.activite-etapes {
+  display: none !important;
+}
+
+/* ---- 2. MagicUI File Tree (.mui-tree) ------------------------------------ */
+
+/* ---- 3. shadcn AI Elements Model Selector (2 menus + recherche) ---------- */
+
+.sh-ms-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--bord);
+  color: var(--texte-muet);
+}
+.sh-ms-search-wrap .ico { width: 13px; height: 13px; flex-shrink: 0; }
+.sh-ms-search {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  font-family: var(--police);
+  font-size: 0.8rem;
+  outline: none;
+}
+.sh-ms-search::placeholder { color: var(--texte-muet); }
+
+.hud-section-titre { white-space: nowrap; }
+.hud-modeles { padding-bottom: 10px; }
+.ctx-title { white-space: nowrap; }
+
+.side-item.conversation-item { text-align: left; }
+
+/* ---- 4. Composeur structuré en 2 zones (haut : écriture, bas : outils) --- */
+.composeur-carte {
+  max-width: var(--colonne);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border-radius: 18px;
+  background: var(--carte);
+  border: 1px solid var(--bord-fort);
+  box-shadow: var(--ombre);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.composeur-carte .composeur-haut,
+.composeur-carte .saisie-zone {
+  padding: 13px 16px 8px;
+  min-height: 48px;
+}
+.composeur-carte .saisie {
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  line-height: 1.55;
+}
+
+.composeur-carte .btn-envoyer {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+.composeur-carte .btn-envoyer .ico {
+  width: 14px;
+  height: 14px;
+}

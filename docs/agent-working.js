@@ -50,6 +50,8 @@
   var waveInterval = null;
   /** @type {MutationObserver | null} */
   var msgsObserver = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  var hideTimer = null;
   var active = false;
   var currentLabel = 'working';
   var phase = 0;
@@ -161,26 +163,44 @@
 
   /**
    * @param {boolean} on
+   * @param {boolean} [immediate]
    */
-  function setActive(on) {
+  function setActive(on, immediate) {
     var next = Boolean(on) && !isReasoningNow();
-    if (next === active) {
-      if (next) keepAtBottom();
-      return;
-    }
-    active = next;
-    var el = ensureElement();
-    if (!el) return;
-    if (active) {
+    if (next) {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      if (active) { keepAtBottom(); return; }
+      active = true;
+      var elOn = ensureElement();
+      if (!elOn) return;
       bindMsgsObserver();
-      el.hidden = false;
+      elOn.hidden = false;
       keepAtBottom();
       startLoop();
-    } else {
+      return;
+    }
+
+    var doHide = function () {
+      hideTimer = null;
+      if (!active) return;
+      active = false;
       stopLoop();
-      el.hidden = true;
+      var elOff = ensureElement();
+      if (elOff) {
+        elOff.hidden = true;
+        if (elOff.parentNode) elOff.parentNode.removeChild(elOff);
+      }
       setLabel('working');
-      if (el.parentNode) el.parentNode.removeChild(el);
+    };
+
+    var genStillRunning = typeof document !== 'undefined'
+      && Boolean(document.body && document.body.classList.contains('athena-gen-en-cours'));
+    if (immediate || isReasoningNow() || !genStillRunning) {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      doHide();
+    } else if (active && !hideTimer) {
+      // Anti-scintillement : attend 180 ms avant de masquer uniquement pendant une génération active
+      hideTimer = setTimeout(doHide, 180);
     }
   }
 

@@ -775,6 +775,30 @@ async function runEval(name, fn) {
     return '0 pollinations, 0 auto, filtre NVIDIA 404/non-chat, classement fournisseur & chevron > OK';
   });
 
+  // 22. Level-2 Harness (outlineFile, multiEditAtomic, Compiler Diagnostics, Fast/Deep Routing, Checkpoints, Lessons, Factuality Gate, Modular CSS)
+  await runEval('22. Level-2 Harness (1-6) & Modular CSS Partials (anti-flicker)', () => {
+    const v2 = require(path.join(ROOT, 'docs', 'harness-v2.js'));
+    const syms = v2.outlineFile('export function foo() {}\nclass Bar {}', 'a.ts');
+    assert.strictEqual(syms.length, 2);
+    const bad = v2.multiEditAtomic('a\nb\n', [{ target: 'a', replacement: 'A' }, { target: 'Z', replacement: 'X' }]);
+    assert.strictEqual(bad.ok, false);
+    assert.strictEqual(bad.content, 'a\nb\n', 'rollback atomique');
+    const diags = v2.parseCompilerDiagnostics('docs/x.js(10,2): error TS2304: Cannot find name foo.');
+    assert.strictEqual(diags.length, 1);
+    assert.strictEqual(v2.routeEffortForTurn('bonjour', {}, 'high', ['low', 'medium', 'high']).effort, 'low');
+    v2.beginTurnCheckpoint('c22', 1);
+    v2.snapshotFileBeforeEdit('c22', 'x.js', 'orig');
+    assert.strictEqual(v2.popTurnCheckpoint('c22').files['x.js'], 'orig');
+    v2.recordProjectLesson('proj22', 'Toujours exécuter sync-design');
+    assert.ok(v2.formatProjectLessons('proj22').includes('sync-design'));
+    v2.resetFactualityGate('c22');
+    const fg = v2.evaluateFactualityGate('c22', 'Tous les tests passent !', { tests: { passes: [], echoues: ['test1'] }, fichiers_modifies: [] });
+    assert.strictEqual(fg.contradiction, true);
+    const parts = fs.readdirSync(path.join(ROOT, 'design', 'parts')).filter((f) => f.endsWith('.css'));
+    assert.ok(parts.length >= 7, 'CSS découpé en 7 partiels modulaires');
+    return `L2(1-6) + ${parts.length} partiels CSS modulaires OK`;
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);

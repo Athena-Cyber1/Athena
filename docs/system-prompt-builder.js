@@ -24,6 +24,8 @@
    * @property {boolean} [needBrowser]
    * @property {string} [cwd]
    * @property {string} [autoContextPack]
+   * @property {string} [relevantFiles]
+   * @property {string} [projectLessons]
    * @property {string} [repoMap]
    * @property {string} [projectMemory]
    * @property {string} [workingMemory]
@@ -61,10 +63,19 @@
       staticParts.push('MÉMOIRE PROJET (ATHENA.md) :\n' + projMem.slice(0, 8000));
     }
 
+    const lessons = String(o.projectLessons || '').trim();
+    if (lessons) {
+      staticParts.push(lessons.slice(0, 1600));
+    }
+
     const staticPrefix = staticParts.filter(Boolean).join('\n\n');
 
     /** @type {string[]} */
     const volatileParts = [];
+    const relFiles = String(o.relevantFiles || '').trim();
+    if (relFiles) {
+      volatileParts.push(relFiles.slice(0, 1200));
+    }
     const repoMap = String(o.repoMap || '').trim();
     if (repoMap) {
       volatileParts.push(repoMap.slice(0, 2400));

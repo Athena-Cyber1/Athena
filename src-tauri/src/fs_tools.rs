@@ -1043,6 +1043,213 @@ pub fn athena_search_files(
     Ok(hits)
 }
 
+#[derive(Serialize)]
+pub struct OutlineSymbol {
+    pub kind: String,
+    pub name: String,
+    pub line: usize,
+    pub signature: String,
+}
+
+#[derive(Serialize)]
+pub struct OutlineResult {
+    pub ok: bool,
+    pub chemin: String,
+    pub total_lignes: usize,
+    pub symboles: Vec<OutlineSymbol>,
+}
+
+#[tauri::command]
+pub fn athena_outline(chemin: String, cwd: Option<String>) -> Result<OutlineResult, String> {
+    let abs = resolve_path(cwd.as_deref(), &chemin);
+    if is_system_blocked(&abs) {
+        return Err("Chemin système interdit".into());
+    }
+    let meta = fs::metadata(&abs).map_err(|e| format!("Fichier introuvable : {e}"))?;
+    if !meta.is_file() || meta.len() > MAX_READ_BYTES {
+        return Err("Fichier invalide ou trop volumineux".into());
+    }
+    let raw = fs::read(&abs).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let text = decode_bytes_lossy(&raw);
+    let ext = abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut symboles = Vec::new();
+
+    for (idx, line) in lines.iter().enumerate() {
+        if symboles.len() >= 180 {
+            break;
+        }
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let sig: String = t.chars().take(96).collect();
+        if ext == "rs" {
+            for (prefix, kind) in [
+                ("pub async fn ", "fn"),
+                ("async fn ", "fn"),
+                ("pub fn ", "fn"),
+                ("fn ", "fn"),
+                ("pub struct ", "struct"),
+                ("struct ", "struct"),
+                ("pub enum ", "enum"),
+                ("enum ", "enum"),
+                ("pub trait ", "trait"),
+                ("trait ", "trait"),
+                ("impl ", "impl"),
+            ] {
+                if let Some(rest) = t.strip_prefix(prefix) {
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    if !name.is_empty() {
+                        symboles.push(OutlineSymbol {
+                            kind: kind.into(),
+                            name,
+                            line: idx + 1,
+                            signature: sig,
+                        });
+                    }
+                    break;
+                }
+            }
+        } else if ext == "py" {
+            for (prefix, kind) in [("async def ", "def"), ("def ", "def"), ("class ", "class")] {
+                if let Some(rest) = t.strip_prefix(prefix) {
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    if !name.is_empty() {
+                        symboles.push(OutlineSymbol {
+                            kind: kind.into(),
+                            name,
+                            line: idx + 1,
+                            signature: sig,
+                        });
+                    }
+                    break;
+                }
+            }
+        } else {
+            for (prefix, kind) in [
+                ("export async function ", "function"),
+                ("export function ", "function"),
+                ("async function ", "function"),
+                ("function ", "function"),
+                ("export class ", "class"),
+                ("class ", "class"),
+                ("export interface ", "interface"),
+                ("interface ", "interface"),
+            ] {
+                if let Some(rest) = t.strip_prefix(prefix) {
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                        .collect();
+                    if !name.is_empty() {
+                        symboles.push(OutlineSymbol {
+                            kind: kind.into(),
+                            name,
+                            line: idx + 1,
+                            signature: sig,
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(OutlineResult {
+        ok: true,
+        chemin: abs.to_string_lossy().into_owned(),
+        total_lignes: lines.len(),
+        symboles,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct MultiEditItem {
+    pub target: String,
+    pub replacement: String,
+    pub all: Option<bool>,
+}
+
+#[derive(Serialize)]
+pub struct MultiEditResult {
+    pub ok: bool,
+    pub chemin: String,
+    pub appliques: usize,
+    pub erreur: Option<String>,
+}
+
+#[tauri::command]
+pub fn athena_multi_edit(
+    chemin: String,
+    edits: Vec<MultiEditItem>,
+    cwd: Option<String>,
+) -> Result<MultiEditResult, String> {
+    let abs = resolve_path(cwd.as_deref(), &chemin);
+    if is_system_blocked(&abs) {
+        return Err("Chemin système interdit".into());
+    }
+    if edits.is_empty() {
+        return Err("Liste d'éditions vide".into());
+    }
+    let raw = fs::read(&abs).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let orig = decode_bytes_lossy(&raw).replace("\r\n", "\n");
+    let mut cur = orig.clone();
+    for (idx, ed) in edits.iter().enumerate() {
+        let needle = ed.target.replace("\r\n", "\n");
+        let repl = ed.replacement.replace("\r\n", "\n");
+        if needle.is_empty() {
+            return Err(format!("Édition #{} vide (rollback atomique)", idx + 1));
+        }
+        let pos = match cur.find(&needle) {
+            Some(p) => p,
+            None => {
+                return Err(format!(
+                    "Édition #{} introuvable dans {} (rollback atomique effectué)",
+                    idx + 1,
+                    chemin
+                ))
+            }
+        };
+        if !ed.all.unwrap_or(false) && cur[(pos + needle.len())..].contains(&needle) {
+            return Err(format!(
+                "Édition #{} ambiguë dans {} (rollback atomique effectué)",
+                idx + 1,
+                chemin
+            ));
+        }
+        if ed.all.unwrap_or(false) {
+            cur = cur.replace(&needle, &repl);
+        } else {
+            let mut next = String::with_capacity(cur.len() + repl.len());
+            next.push_str(&cur[..pos]);
+            next.push_str(&repl);
+            next.push_str(&cur[(pos + needle.len())..]);
+            cur = next;
+        }
+    }
+    if cur.len() > MAX_WRITE_BYTES {
+        return Err("Fichier résultant trop volumineux".into());
+    }
+    fs::write(&abs, cur.as_bytes()).map_err(|e| format!("Écriture impossible : {e}"))?;
+    Ok(MultiEditResult {
+        ok: true,
+        chemin: abs.to_string_lossy().into_owned(),
+        appliques: edits.len(),
+        erreur: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1126,5 +1333,48 @@ mod tests {
         assert!(check_css_braces(".a { color: red; /* { */ }").is_ok());
         assert!(check_css_braces(".a { color: red;").is_err());
         assert!(check_css_braces(".a }").is_err());
+    }
+
+    #[test]
+    fn outline_and_atomic_multi_edit() {
+        let tmp = std::env::temp_dir().join(format!("athena_v2_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let dir = tmp.to_string_lossy().into_owned();
+        let src = "function alpha() {\n  return 1;\n}\nfunction beta() {\n  return 2;\n}\n";
+        athena_write("mod.js".into(), src.into(), Some(dir.clone())).unwrap();
+
+        let out = athena_outline("mod.js".into(), Some(dir.clone())).unwrap();
+        assert_eq!(out.symboles.len(), 2);
+        assert_eq!(out.symboles[0].name, "alpha");
+        assert_eq!(out.symboles[1].line, 4);
+
+        // Échec atomique sur la 2e édition : le fichier reste intact
+        let bad = athena_multi_edit(
+            "mod.js".into(),
+            vec![
+                MultiEditItem { target: "return 1;".into(), replacement: "return 10;".into(), all: None },
+                MultiEditItem { target: "INEXISTANT".into(), replacement: "x".into(), all: None },
+            ],
+            Some(dir.clone()),
+        );
+        assert!(bad.is_err());
+        let intact = athena_read("mod.js".into(), None, None, Some(dir.clone())).unwrap();
+        assert!(intact.contenu.contains("return 1;"));
+
+        // Succès atomique sur les 2 éditions
+        let ok = athena_multi_edit(
+            "mod.js".into(),
+            vec![
+                MultiEditItem { target: "return 1;".into(), replacement: "return 10;".into(), all: None },
+                MultiEditItem { target: "return 2;".into(), replacement: "return 20;".into(), all: None },
+            ],
+            Some(dir.clone()),
+        )
+        .unwrap();
+        assert_eq!(ok.appliques, 2);
+        let after = athena_read("mod.js".into(), None, None, Some(dir)).unwrap();
+        assert!(after.contenu.contains("return 10;") && after.contenu.contains("return 20;"));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
