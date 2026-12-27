@@ -9613,37 +9613,21 @@ function sectionPliable(panneau, cle, nom, replieParDefaut = false) {
   return corps;
 }
 
-const LABELS_FOURNISSEURS = {
-  nvidia: 'NVIDIA',
-  openrouter: 'OpenRouter',
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
-  gemini: 'Google Gemini',
-  groq: 'Groq',
-  deepseek: 'DeepSeek',
-  mistral: 'Mistral',
-  xai: 'xAI',
-  together: 'Together',
-  cerebras: 'Cerebras',
-  nebius: 'Nebius',
-  zai: 'Z.AI',
-  local: 'Local',
-};
-
 function rendreHud(modeles, dispo) {
   const panneau = document.getElementById('hud-modeles');
   if (!panneau) return;
-  panneau.replaceChildren();
+  const hm = (typeof window !== 'undefined' && window.AthenaHudModels) ? window.AthenaHudModels : null;
   effortsConnus = {};
   effortsDefautConnus = {};
   contextesConnus = {};
   modeleLeaderAuto = null;
-  const bruts = (Array.isArray(modeles) ? modeles : []).filter((m) => {
-    if (!m || typeof m.id !== 'string') return false;
-    if (m.id === 'auto' || m.id.startsWith('pollinations:') || m.providerKey === 'pollinations') return false;
-    return true;
-  });
-  bruts.forEach((m) => {
+
+  const prevSel = modeleChoisi ? modeleChoisi.id : '';
+  const grouped = hm && typeof hm.grouperParFournisseur === 'function'
+    ? hm.grouperParFournisseur(modeles, prevSel)
+    : { bruts: [], cloudDispo: [], cloudIndispo: [], locaux: [], dispoTous: [], sections: [] };
+
+  grouped.bruts.forEach((m) => {
     effortsConnus[m.id] = Array.isArray(m.efforts) && m.efforts.length ? m.efforts.slice() : null;
     if (typeof m.effortDefaut === 'string' && m.effortDefaut) effortsDefautConnus[m.id] = m.effortDefaut;
     if (typeof m.contextWindow === 'number' && m.contextWindow > 0) contextesConnus[m.id] = m.contextWindow;
@@ -9653,18 +9637,9 @@ function rendreHud(modeles, dispo) {
   });
   catalogueEffortsCharge = true;
 
-  const visible = (m) => m.chat !== false || (modeleChoisi && m.id === modeleChoisi.id);
-  const cloud = bruts.filter((m) => !m.local && visible(m));
-  const locaux = bruts.filter((m) => m.local && visible(m));
-  const cloudDispo = cloud.filter((m) => m.up || m.pause);
-  const cloudIndispo = cloud.filter((m) => !m.up && !m.pause);
-
-  /* Pas d'option "auto" : sélectionne automatiquement le premier modèle disponible
-     si aucun modèle valide n'est encore choisi. */
-  const dispoTous = cloudDispo.concat(locaux);
-  if ((!modeleChoisi || !dispoTous.some((m) => m.id === modeleChoisi.id)) && dispoTous.length) {
-    const premier = dispoTous[0];
-    const nomClean = String(premier.name || premier.id).replace(/\s*·\s*(nvidia|openrouter|openai|groq|deepseek|mistral|together|gemini|zai|cerebras|nebius|xai|anthropic)\s*$/i, '').trim();
+  if ((!modeleChoisi || !grouped.dispoTous.some((m) => m.id === modeleChoisi.id)) && grouped.dispoTous.length) {
+    const premier = grouped.dispoTous[0];
+    const nomClean = hm ? hm.nettoyerNomModele(premier.name || premier.id) : (premier.name || premier.id);
     modeleChoisi = { id: premier.id, name: nomClean || premier.name || premier.id, local: premier.local === true };
     try { localStorage.setItem(CLE_MODELE, JSON.stringify(modeleChoisi)); } catch {}
     majBadgeModele();
@@ -9672,6 +9647,13 @@ function rendreHud(modeles, dispo) {
   try { appliquerEffortModele(); } catch { majBadgeEffort(); }
   try { majBadgeContexte(); } catch {}
   const selectionCourante = modeleChoisi ? modeleChoisi.id : '';
+
+  /* Anti-flicker : ne détruit pas le DOM du menu ouvert si rien n'a changé */
+  if (hm && typeof hm.empreinteHud === 'function' && typeof hm.doitReconstruire === 'function') {
+    const fp = hm.empreinteHud(grouped.sections, grouped.cloudIndispo.length, selectionCourante, Boolean(dispo));
+    if (!hm.doitReconstruire(panneau, fp)) return;
+  }
+  panneau.replaceChildren();
 
   /* Barre de recherche shadcn Model Selector */
   const searchWrap = document.createElement('div');
@@ -9705,40 +9687,21 @@ function rendreHud(modeles, dispo) {
   searchWrap.append(icoSvg('search'), searchInput);
   panneau.appendChild(searchWrap);
 
-  /* Classement strict par fournisseur (NVIDIA, OpenRouter, OpenAI, Groq, etc.) */
-  const groupes = new Map();
-  for (const m of cloudDispo) {
-    const pk = String(m.providerKey || (m.id.includes(':') ? m.id.split(':')[0] : 'autre')).toLowerCase();
-    if (!groupes.has(pk)) groupes.set(pk, []);
-    groupes.get(pk).push(m);
-  }
-  if (locaux.length) groupes.set('local', locaux);
-
-  const ordreFournisseurs = ['nvidia', 'openrouter', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek', 'mistral', 'xai', 'together', 'cerebras', 'nebius', 'zai', 'local'];
-  const clesTriees = [...groupes.keys()].sort((a, b) => {
-    const ia = ordreFournisseurs.indexOf(a);
-    const ib = ordreFournisseurs.indexOf(b);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
-  });
-
-  for (const pk of clesTriees) {
-    const items = groupes.get(pk) || [];
-    if (!items.length) continue;
-    const labelProv = LABELS_FOURNISSEURS[pk] || (pk.charAt(0).toUpperCase() + pk.slice(1));
-    const corpsProv = sectionPliable(panneau, 'prov_' + pk, labelProv + ' (' + items.length + ')');
-    for (const m of items) corpsProv.appendChild(itemModeleHud(m, selectionCourante));
+  /* Classement strict par fournisseur (délégué à docs/hud-models.js) */
+  for (const sec of grouped.sections) {
+    const corpsProv = sectionPliable(panneau, 'prov_' + sec.providerKey, sec.label + ' (' + sec.items.length + ')');
+    for (const m of sec.items) corpsProv.appendChild(itemModeleHud(m, selectionCourante));
   }
 
-  /* Les modèles sans clé ne polluent plus la liste ; bouton discret pour configurer les clés. */
-  if (cloudIndispo.length) {
+  if (grouped.cloudIndispo.length) {
     const btnCles = document.createElement('button');
     btnCles.type = 'button';
     btnCles.className = 'hud-item hud-cles-lien';
-    btnCles.append(icoSvg('pencil'), document.createTextNode(' Configurer des clés API (' + cloudIndispo.length + ' autres modèles)'));
+    btnCles.append(icoSvg('pencil'), document.createTextNode(' Configurer des clés API (' + grouped.cloudIndispo.length + ' autres modèles)'));
     btnCles.addEventListener('click', (ev) => { ev.stopPropagation(); fermerHud(); afficherParametres('Clés'); });
     panneau.appendChild(btnCles);
   }
-  if (!clesTriees.length) {
+  if (!grouped.sections.length) {
     const vide = document.createElement('p');
     vide.className = 'hud-vide';
     vide.textContent = dispo

@@ -24,6 +24,8 @@
    * @property {TurnPhase} phase
    * @property {boolean} sidebarRightOpen
    * @property {string} sidebarRightTab
+   * @property {string | null} activeHud
+   * @property {number} runId
    * @property {boolean} stagnationBoost
    */
 
@@ -51,15 +53,44 @@
   /** @type {AthenaState} */
   var state = {
     folder: lireLS('athena_dossier_travail', ''),
-    model: lireLS('chat-modele', 'auto'),
+    model: lireLS('chat-modele', ''),
     effort: lireLS('athena_effort', 'medium'),
     theme: lireThemeInitial(),
     busy: false,
     phase: 'idle',
     sidebarRightOpen: false,
     sidebarRightTab: 'menu',
+    activeHud: null,
+    runId: 0,
     stagnationBoost: false,
   };
+
+  /**
+   * Incrémente et retourne un jeton unique de génération (`runId`) pour ignorer
+   * toute promesse obsolète (anti-race condition / anti-flicker).
+   * @returns {number}
+   */
+  function nextRunId() {
+    var next = (Number(state.runId) || 0) + 1;
+    set('runId', next);
+    return next;
+  }
+
+  /**
+   * @param {number} id
+   * @returns {boolean}
+   */
+  function isCurrentRun(id) {
+    return Number(id) === Number(state.runId);
+  }
+
+  /**
+   * Centralise l'état du panneau popover ouvert (`null` = tous fermés).
+   * @param {string | null} hudName
+   */
+  function setActiveHud(hudName) {
+    set('activeHud', hudName || null);
+  }
 
   /** @type {Record<string, Array<(val: any, prev: any, key: string) => void>>} */
   var listeners = {};
@@ -194,6 +225,9 @@
     set: set,
     setPhase: setPhase,
     getPhase: getPhase,
+    setActiveHud: setActiveHud,
+    nextRunId: nextRunId,
+    isCurrentRun: isCurrentRun,
     patch: patch,
     subscribe: subscribe,
     safe: safe,

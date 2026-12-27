@@ -118,7 +118,7 @@ http.get(`http://127.0.0.1:${port}/json`, (res) => {
           check(over <= 1, 'Zéro débordement horizontal (overflowX=' + over + 'px)');
 
           // 8. Core modules loaded
-          check(Boolean(window.AthenaDiscovery && window.AthenaOrchestrator && window.AthenaConvoStore && window.AthenaGuardrails && window.AthenaHarnessV2 && window.AthenaToolUI), 'Modules clés chargés (Discovery, Orchestrator, ConvoStore, Guardrails, HarnessV2, ToolUI)');
+          check(Boolean(window.AthenaDiscovery && window.AthenaOrchestrator && window.AthenaConvoStore && window.AthenaGuardrails && window.AthenaHarnessV2 && window.AthenaToolUI && window.AthenaApiTools && window.AthenaHudModels), 'Modules clés chargés (Discovery, Orchestrator, ConvoStore, Guardrails, HarnessV2, ToolUI, ApiTools, HudModels)');
 
           return out;
         }).toString() + ')()';

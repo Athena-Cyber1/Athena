@@ -567,7 +567,8 @@ pub async fn browser_capture(app: AppHandle) -> Result<serde_json::Value, String
                 DeleteDC(hdc_mem);
                 ReleaseDC(hwnd, hdc_screen);
                 // Convert BGRA -> RGBA
-                for px in bgra.chunks_exact_mut(4) {
+                let (pixels, _) = bgra.as_chunks_mut::<4>();
+                for px in pixels {
                     px.swap(0, 2);
                     px[3] = 255;
                 }

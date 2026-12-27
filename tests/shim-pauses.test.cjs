@@ -111,6 +111,7 @@ this.status = init.status || 200;
     appels.push(typeof input === 'string' ? input : (input && input.url) || '');
     return Promise.reject(new Error('reseau interdit dans ce test'));
   });
+  w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-tools.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-shim.js'), 'utf8'));
   return { w, appels };
 }
@@ -221,10 +222,10 @@ const planFc = a.w.__athenaConstruireChaine('openrouter:google/gemma-4-31b-it:fr
 V(planFc.chaine.length === 1 && planFc.chaine[0].fc === true,
   'fc marque present sur l entree gemma (fc:true reporte de qwen)',
   JSON.stringify({ n: planFc.chaine.length, fc: (planFc.chaine[0] || {}).fc }));
-const planNoFc = a.w.__athenaConstruireChaine('openrouter:qwen/qwen3.8-27b:free');
-V(planNoFc.chaine.length === 1 && !planNoFc.chaine[0].fc && planNoFc.chaine[0].chat === false,
-  'qwen 404 -> chat:false sans fc (plus de repli ni d item HUD)',
-  JSON.stringify({ fc: (planNoFc.chaine[0] || {}).fc, chat: (planNoFc.chaine[0] || {}).chat }));
+const planNoPoll = a.w.__athenaConstruireChaine('pollinations:openai');
+V(planNoPoll.chaine.every((e) => e.providerKey !== 'pollinations'),
+  'pollinations retire definitivement du catalogue',
+  JSON.stringify(planNoPoll.chaine.map((e) => e.id)));
 
 /* Réponses HTTP factices réutilisées par les scénarios 3g et H/I/J (v20261007) :
    le shim lit `ok`, `status`, `headers.get('content-type')`, `text()` et
@@ -309,7 +310,7 @@ promesses.push((async () => {
       il faut que l'event loop du shim tourne pendant le tour de cascade
       (Atomics.wait le gelerait et le test ne finirait jamais). */
 const tracesAvant = [{ t: 1, servi: 'ancienne-trace' }, { t: 2, servi: 'ancienne-2' }];
-const d = chargerAvecPauses(null, tracesAvant);
+const d = chargerAvecPauses(null, tracesAvant, null, { openrouter: 'cle-de-test' });
 V(Array.isArray(d.w.__athenaTraces) && d.w.__athenaTraces.length === 2
   && d.w.__athenaTraces[1].servi === 'ancienne-2',
   'traces restaurees depuis localStorage au demarrage',
@@ -336,6 +337,7 @@ w5.fetch = (u, opts) => {
   if (opts && typeof opts.body === 'string') corpsVus.push(opts.body);
   return Promise.reject(new Error('reseau interdit dans ce test'));
 };
+w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-tools.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-shim.js'), 'utf8'));
 
 /* 6. Garde CoT vomi (§8.5-2) : helper nettoyageCot. */
@@ -393,7 +395,7 @@ setTimeout(async () => {
   /* §8.7 (plus de repli de modèle auto) : modèle choisi = chaine d'une
      seule entrée strictChoisi ; models[] OpenRouter serre a la cible
      unique en strict, trio de relais conserve en mode auto. */
-  const s87 = chargerAvecPauses(null, null);
+  const s87 = chargerAvecPauses(null, null, null, { openrouter: 'cle-de-test' });
   const w87 = s87.w;
   V(typeof w87.__athenaConstruireChaine === 'function' && typeof w87.__athenaOrModelsBody === 'function',
     '8.7: construireChaine + orModelsBody exposes',

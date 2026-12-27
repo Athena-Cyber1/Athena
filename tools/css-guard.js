@@ -71,6 +71,11 @@ check(/body\.athena-gen-en-cours\s+#msgs\s*>\s*\.row\.bot:last-of-type\s+\.messa
 // 8. Green checkmarks hidden on tool rows
 check(/\.outil-statut\.ok[\s\S]*?display:\s*none\s*!important/.test(css), 'Coches vertes .outil-statut.ok/.file-statut.ok masquées');
 
+// 8b. Anti-flicker & dead CSS hygiene invariants
+check(!/\.interpreteur-tete\s*\{/.test(css) && !/\.interpreteur-cadre\s*\{/.test(css), 'Classes mortes .interpreteur-* purgées du CSS');
+check(!/\.row\s*\{\s*animation:\s*athenaMsgIn/.test(css), 'Zéro animation replay athenaMsgIn sur .row (anti-flicker)');
+check(!/display:\s*(?:flex|inline-flex|grid|block)\s*!important/i.test(css), 'Zéro display:flex/block !important susceptible d’écraser [hidden]');
+
 // 9. JS source hygiene: zero NUL bytes & zero dead legacy regressions across docs/*.js
 const jsFiles = fs.readdirSync(path.join(ROOT, 'docs')).filter((f) => f.endsWith('.js'));
 const nulFiles = jsFiles.filter((f) => fs.readFileSync(path.join(ROOT, 'docs', f)).includes(0));

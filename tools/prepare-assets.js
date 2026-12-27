@@ -30,6 +30,7 @@ copy("docs/modals-ui.js", "public/modals-ui.js");
 copy("docs/chat-export.js", "public/chat-export.js");
 copy("docs/skills-mcp-ui.js", "public/skills-mcp-ui.js");
 copy("docs/conversation-store.js", "public/conversation-store.js");
+copy("docs/hud-models.js", "public/hud-models.js");
 copy("docs/browser-panel.js", "public/browser-panel.js");
 copy("docs/browser-stream.js", "public/browser-stream.js");
 copy("docs/harness-guardrails.js", "public/harness-guardrails.js");
@@ -48,6 +49,7 @@ copy("docs/git-memory.js", "public/git-memory.js");
 copy("docs/pty-terminal.js", "public/pty-terminal.js");
 copy("docs/button-guard.js", "public/button-guard.js");
 copy("docs/orchestrator.js", "public/orchestrator.js");
+copy("docs/api-tools.js", "public/api-tools.js");
 copy("docs/api-shim.js", "public/api-shim.js");
 copy("docs/keys.js", "public/keys.js"); // v20260928 : sinon localhost sert une vieille clé.
 copy("docs/index.html", "public/_index.html");

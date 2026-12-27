@@ -122,7 +122,7 @@ pub async fn bg_spawn(
 pub async fn bg_list(state: State<'_, OrchestratorState>) -> Result<Vec<BgTaskInfo>, String> {
     let guard = state.tasks.lock().await;
     let mut list: Vec<BgTaskInfo> = guard.values().map(|e| e.info.clone()).collect();
-    list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+    list.sort_by_key(|x| std::cmp::Reverse(x.started_at));
     Ok(list)
 }
 

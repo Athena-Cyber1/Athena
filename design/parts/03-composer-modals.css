@@ -459,8 +459,7 @@
   display: flex;
   flex-direction: column;
 }
-.navigateur-tete,
-.interpreteur-tete {
+.navigateur-tete {
   padding: 10px 12px;
   border-bottom: 1px solid var(--bord);
   display: flex;
@@ -468,32 +467,12 @@
   align-items: center;
   gap: 8px;
 }
-.navigateur-nom,
-.interpreteur-nom {
+.navigateur-nom {
   font-size: 0.86rem;
   font-weight: 600;
   flex: 1 1 auto;
 }
-.navigateur-actions,
-.interpreteur-actions { display: flex; align-items: center; gap: 4px; }
-.btn-interpreteur {
-  height: 30px;
-  padding: 0 9px;
-  border-radius: var(--rayon-s);
-  border: 1px solid var(--bord);
-  background: var(--carte);
-  color: var(--texte);
-  font-size: 0.78rem;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.btn-interpreteur-plein {
-  background: var(--primaire);
-  color: var(--sur-primaire);
-  border-color: var(--primaire);
-}
+.navigateur-actions { display: flex; align-items: center; gap: 4px; }
 .hnav-url {
   width: 100%;
   padding: 6px 10px;
@@ -502,8 +481,7 @@
   background: var(--carte);
   font-size: 0.82rem;
 }
-.navigateur-corps,
-.interpreteur-corps {
+.navigateur-corps {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -511,23 +489,12 @@
   color: var(--texte);
   display: flex;
 }
-.interpreteur-code {
-  flex: 1;
-  border: none;
-  padding: 12px;
-  background: var(--fond-code-bloc);
-  color: var(--texte);
-  font-family: var(--mono);
-  font-size: 0.82rem;
-}
-.interpreteur-apercu { flex: 1; background: #fff; }
-.interpreteur-cadre { width: 100%; height: 100%; border: none; }
 
 /* ---- 10. Dropzone, Diff, Toasts, Run bandeau ----------------------------- */
 .drop-voile {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--z-modale);
   background: rgba(0, 0, 0, 0.55);
   display: grid;
   place-items: center;

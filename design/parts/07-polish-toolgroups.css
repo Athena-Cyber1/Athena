@@ -345,69 +345,69 @@ select.setting-champ:focus-visible,
 
 /* 8. Modale Paramètres BoardUI (Screen 1 + Figma 17:2) */
 .bui-settings-modal.hud-parametres {
-  border-radius: 20px !important;
-  border: 1px solid var(--bord-fort) !important;
-  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.32) !important;
+  border-radius: 20px;
+  border: 1px solid var(--bord-fort);
+  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.32);
   overflow: hidden;
 }
 .bui-settings-modal .bui-sidebar {
-  background: color-mix(in srgb, var(--fond) 60%, var(--carte)) !important;
-  border-right: 1px solid var(--bord) !important;
-  padding: 20px 12px !important;
+  background: color-mix(in srgb, var(--fond) 60%, var(--carte));
+  border-right: 1px solid var(--bord);
+  padding: 20px 12px;
 }
 .bui-settings-modal .bui-nav-group {
-  font-size: 0.74rem !important;
-  font-weight: 500 !important;
-  color: var(--texte-muet) !important;
-  text-transform: none !important;
-  letter-spacing: 0 !important;
-  padding: 10px 10px 4px !important;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--texte-muet);
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 10px 10px 4px;
 }
 .bui-settings-modal .bui-nav-group:first-child {
-  padding-top: 2px !important;
+  padding-top: 2px;
 }
 .bui-settings-modal .bui-nav-item {
-  border-radius: 10px !important;
-  padding: 8px 10px !important;
-  font-size: 0.84rem !important;
-  color: var(--texte-muet) !important;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.84rem;
+  color: var(--texte-muet);
 }
 .bui-settings-modal .bui-nav-item:hover {
-  background: var(--survol) !important;
-  color: var(--texte) !important;
+  background: var(--survol);
+  color: var(--texte);
 }
 .bui-settings-modal .bui-nav-item.active {
-  background: var(--survol) !important;
-  color: var(--texte) !important;
-  font-weight: 500 !important;
+  background: var(--survol);
+  color: var(--texte);
+  font-weight: 500;
 }
 .bui-settings-modal .bui-main {
-  background: var(--carte) !important;
-  padding: 24px 30px !important;
+  background: var(--carte);
+  padding: 24px 30px;
 }
 .bui-settings-modal .bui-head:not([hidden]) {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between !important;
-  border-bottom: none !important;
-  padding: 0 0 16px !important;
+  justify-content: space-between;
+  border-bottom: none;
+  padding: 0 0 16px;
 }
 .bui-settings-modal .bui-head h3 {
-  font-size: 1.25rem !important;
-  font-weight: 600 !important;
-  letter-spacing: -0.015em !important;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .bui-settings-modal .bui-close {
-  width: 28px !important;
-  height: 28px !important;
-  border-radius: 999px !important;
-  background: var(--survol) !important;
-  border: none !important;
-  color: var(--texte-muet) !important;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--survol);
+  border: none;
+  color: var(--texte-muet);
 }
 .bui-settings-modal .bui-close:hover {
-  background: var(--bord-fort) !important;
-  color: var(--texte) !important;
+  background: var(--bord-fort);
+  color: var(--texte);
 }
 .bui-settings-modal .bui-body {
   display: flex;
@@ -417,13 +417,13 @@ select.setting-champ:focus-visible,
 .bui-settings-modal .setting-row:not([hidden]) {
   display: flex;
   align-items: center;
-  justify-content: space-between !important;
-  gap: 16px !important;
-  background: color-mix(in srgb, var(--fond) 52%, var(--carte)) !important;
-  border: 1px solid var(--bord) !important;
-  border-radius: 14px !important;
-  padding: 14px 18px !important;
-  margin: 0 !important;
+  justify-content: space-between;
+  gap: 16px;
+  background: color-mix(in srgb, var(--fond) 52%, var(--carte));
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin: 0;
 }
 .bui-settings-modal .setting-copy {
   display: flex;

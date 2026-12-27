@@ -20,6 +20,8 @@
     "docs/file-viewer.js",
     "docs/agent-working.js",
     "docs/tool-ui.js",
+    "docs/api-tools.js",
+    "docs/hud-models.js",
     "docs/browser-panel.js",
     "docs/modals-ui.js",
     "docs/chat-export.js",

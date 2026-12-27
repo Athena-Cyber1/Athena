@@ -767,8 +767,8 @@ async function runEval(name, fn) {
 
     const shimSrc = fs.readFileSync(path.join(ROOT, 'docs', 'api-shim.js'), 'utf8');
     assert.ok(!shimSrc.includes("provider: 'pollinations'"), 'aucun modèle pollinations dans MODELS');
-    const chatSrc = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'), 'utf8');
-    assert.ok(chatSrc.includes('LABELS_FOURNISSEURS'), 'classement par fournisseur actif');
+    const hudSrc = fs.readFileSync(path.join(ROOT, 'docs', 'hud-models.js'), 'utf8');
+    assert.ok(hudSrc.includes('LABELS_FOURNISSEURS'), 'classement par fournisseur actif (hud-models.js)');
     const css = fs.readFileSync(path.join(ROOT, 'design', 'athena-demo.css'), 'utf8');
     assert.ok(/\.athena-tool-group-chev\s*\{[\s\S]*?transform:\s*rotate\(0deg\)/.test(css), 'chevron groupe outils fermé = 0deg (>)');
     assert.ok(/\.athena-tool-group\[open\]\s*>\s*\.athena-tool-group-summary\s+\.athena-tool-group-chev\s*\{[\s\S]*?transform:\s*rotate\(90deg\)/.test(css), 'chevron groupe outils ouvert = 90deg (v)');

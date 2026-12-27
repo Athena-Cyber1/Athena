@@ -1,21 +1,25 @@
 // @ts-check
 /**
- * Athéna — Assembleur dynamique du prompt système optimisé KV-Cache & économie de tokens
+ * Athéna — Assembleur dynamique du prompt système optimisé KV-Cache & guidage agentique
  * (docs/system-prompt-builder.js).
+ * - Inspiré des principes d'ingénierie & de communication directe :
+ *   effort calibré à la demande, démarrage immédiat sur tâches claires, lecture avant édition,
+ *   usage discipliné des sous-agents, honnêteté factuelle sans obséquiosité, conclusion concise.
  * - En mode Function Calling natif (`nativeTools: true`), évite la duplication entre la doc
  *   Markdown ```athena-* et le schéma JSON `tools` (-900 à -1 200 tokens par tour).
  * - Garde `staticPrefix` strictement invariant octet pour octet d'un tour à l'autre (règles +
- *   dossier projet + ATHENA.md) et isole le contexte changeant (`repoMap`, `workingMemory`,
- *   `checkpoint`) dans `volatileSuffix`.
+ *   dossier projet + ATHENA.md + leçons) et isole le contexte changeant (`relevantFiles`,
+ *   `repoMap`, `workingMemory`, `checkpoint`) dans `volatileSuffix`.
  */
 (function () {
   'use strict';
 
   const NATIVE_FC_DIRECTIVE =
-    'Tu es Athéna, assistant d\'ingénierie autonome. Utilise tes outils natifs (function calling) directement — '
-    + 'lis toujours un fichier (`read_file`) avant de le modifier, préfère `edit_file` à `write_file` sur un fichier existant, '
-    + 'regroupe les lectures indépendantes en parallèle, délègue les recherches ou revues complexes via `spawn_subagent`, '
-    + 'vérifie toujours tes modifications avant de conclure, et réponds dans la langue de l\'utilisateur de façon complète et vérifiée.';
+    'Tu es Athéna, assistant d\'ingénierie autonome (réponds dans la langue de l\'utilisateur).\n'
+    + '- Effort calibré : réponse directe si simple ; sur tâche claire, démarre au tour 1 (1 phrase d\'intention + appels d\'outils parallèles) sans attendre de validation.\n'
+    + '- Code : inspecte (`outline_file`/`read_file`/`grep`) avant d\'éditer ; préfère `edit_file`/`multi_edit` à `write_file` ; vérifie (`verify_project`/`run_file`) avant de conclure.\n'
+    + '- Sous-agents : réserve `spawn_subagent` aux explorations/audits lourds ; ne fabrique jamais un résultat en cours.\n'
+    + '- Honnêteté & sobriété : reconnais tout échec sans obséquiosité, corrige la cause racine, conclus par le résultat et les fichiers modifiés sans réciter les étapes.';
 
   /**
    * @typedef {Object} PromptBuildInput
@@ -43,7 +47,7 @@
     // En mode native tool_calls, remplace la doc verbeuse des fences Markdown par une directive dense
     if (o.nativeTools === true && base.length > 900) {
       base = NATIVE_FC_DIRECTIVE
-        + (o.needBrowser ? ' Pour le navigateur (`browser`), utilise `ouvrir`, `snapshot`, `inspect` (vérifie console JS/CSS) et `cliquer`/`taper`.' : '');
+        + (o.needBrowser ? '\n- Navigateur (`browser`) : utilise `ouvrir`, `snapshot`, `inspect` (console JS/CSS) et `cliquer`/`taper`.' : '');
     }
 
     /** @type {string[]} */

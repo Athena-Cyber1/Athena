@@ -813,9 +813,6 @@
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
   animation: buiScaleIn 160ms var(--ease);
 }
-.athena-modal-card.athena-modal-sm {
-  width: min(460px, calc(100vw - 32px));
-}
 .athena-modal-head {
   display: flex;
   align-items: center;
