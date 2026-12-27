@@ -80,6 +80,9 @@
       nebius:      { base: 'https://api.studio.nebius.ai/v1', label: 'nebius · clé API', sse: true },
       xai:         { base: 'https://api.x.ai/v1', label: 'xai · clé API', sse: true },
       tokenrouter: { baseKey: 'tokenrouter_proxy', label: 'tokenrouter · proxy CF', viaProxy: true },
+      ollama:      { baseKey: 'ollama_url', defaultBase: 'http://127.0.0.1:11434/v1', label: 'ollama · PC local', sse: true, noKeyRequired: true, local: true },
+      lmstudio:    { baseKey: 'lmstudio_url', defaultBase: 'http://127.0.0.1:1234/v1', label: 'lmstudio · PC local', sse: true, noKeyRequired: true, local: true },
+      custom:      { baseKey: 'custom_url', label: 'open-weight · cloud/serveur', sse: true, noKeyRequired: true },
       nvidia:      {
         baseKey: 'nvidia_proxy',
         label: 'nvidia · proxy CF',
@@ -131,8 +134,16 @@
 
   /** @param {any} p */
   function baseFor(p) {
-    if (p && p.base) return p.base;
-    return p && p.baseKey ? keyFor(p.baseKey) : '';
+    if (!p) return '';
+    let url = '';
+    if (p.base) url = p.base;
+    else if (p.baseKey) url = keyFor(p.baseKey) || p.defaultBase || '';
+    url = String(url || '').trim().replace(/\/+$/, '');
+    if (!url) return '';
+    if (p.local && !/\/v1$/i.test(url) && !/\/api$/i.test(url)) {
+      url = url + '/v1';
+    }
+    return url;
   }
 
   /**

@@ -178,10 +178,11 @@
     }
     const low = String(id || '').toLowerCase();
     if (/vision-instruct|diffusiongemma|muse-glimmer|ising-calibration/.test(low)) return false;
-    if (/claude|gpt-4|gpt-5|o1|o3|o4|gemini|deepseek|llama-3|llama-4|qwen|mistral|mixtral|glm-|kimi|nemotron|grok|command|minimax|laguna|step-|gemma-4/.test(low)) {
+    if (/claude|gpt-4|gpt-5|gpt-oss|o1|o3|o4|gemini|deepseek|llama-?3|llama-?4|qwen|mistral|mixtral|devstral|glm-|kimi|nemotron|grok|command|minimax|laguna|step-|gemma|phi-?[34]|granite|hermes|internlm|yi-/i.test(low)) {
       return true;
     }
-    return pk === 'openai' || pk === 'groq' || pk === 'mistral' || pk === 'deepseek' || pk === 'gemini' || pk === 'xai';
+    return pk === 'openai' || pk === 'groq' || pk === 'mistral' || pk === 'deepseek' || pk === 'gemini' || pk === 'xai'
+      || pk === 'ollama' || pk === 'lmstudio' || pk === 'custom';
   }
 
   /**
@@ -259,10 +260,12 @@
       const p = providers[pk];
       const k = keyFor(pk) || '';
       const b = baseFor(p) || '';
-      if (k || (p && p.viaProxy && b)) {
-        parts.push(pk + ':' + (k ? k.slice(-6) : 'proxy') + ':' + b.slice(-16));
+      if (k || (p && (p.viaProxy || p.noKeyRequired) && b)) {
+        parts.push(pk + ':' + (k ? k.slice(-6) : (p.local ? 'local' : 'proxy')) + ':' + b.slice(-24));
       }
     }
+    const cm = keyFor('custom_model') || '';
+    if (cm) parts.push('cm:' + cm);
     return parts.join('|');
   }
 
@@ -285,16 +288,22 @@
     }
 
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 8500) : null;
-    const url = String(base || '').replace(/\/+$/, '') + '/models';
+    const timeoutMs = (p && p.local) ? 1800 : 8500;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
+    const baseClean = String(base || '').replace(/\/+$/, '');
+    const url = baseClean + '/models';
 
     try {
-      const r = await fetchFn(url, {
+      let r = await fetchFn(url, {
         method: 'GET',
         headers,
         cache: 'no-store',
         signal: ctrl ? ctrl.signal : undefined,
       });
+      if ((!r || !r.ok) && pk === 'ollama') {
+        const originUrl = baseClean.replace(/\/v1$/i, '') + '/api/tags';
+        r = await fetchFn(originUrl, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+      }
       if (!r || !r.ok) {
         return { provider: pk, models: [], ok: false, err: 'HTTP ' + (r ? r.status : '?') };
       }
@@ -309,6 +318,7 @@
         if (!item) continue;
         if (vus.has(item.model)) continue;
         vus.add(item.model);
+        if (p && p.local) item.local = true;
         parsed.push(item);
       }
       parsed.sort((a, b) => (scoreTriModele(b) - scoreTriModele(a)) || a.model.localeCompare(b.model));
@@ -346,6 +356,8 @@
 
     /** @type {Array<Promise<{ provider: string, models: any[], ok: boolean, err?: string }>>} */
     const jobs = [];
+    const estLocalHost = typeof location !== 'undefined'
+      && /^(localhost|127\.0\.0\.1|\[::1\]|tauri\.localhost)$/i.test(String(location.hostname || ''));
     const pks = Object.keys(opts.providers || {});
     for (let i = 0; i < pks.length; i++) {
       const pk = pks[i];
@@ -354,7 +366,12 @@
       const key = opts.keyFor(pk);
       const base = opts.baseFor(p);
       if (!base) continue;
-      if (!key && !p.viaProxy) continue;
+      if (p.local) {
+        const explicite = Boolean(p.baseKey && opts.keyFor(p.baseKey));
+        if (!estLocalHost && !explicite) continue;
+      } else if (!key && !p.viaProxy && !p.noKeyRequired) {
+        continue;
+      }
       jobs.push(interrogerProvider(pk, p, key, base, opts.realFetch));
     }
 
@@ -368,6 +385,15 @@
           byProvider[s.value.provider] = s.value.models;
         }
       }
+    }
+
+    /* Si l'utilisateur a configuré un serveur Open-Weight custom + nom de modèle manuel
+       sans endpoint /models exposé, on synthétise automatiquement son entrée live. */
+    const customBase = opts.providers && opts.providers.custom ? opts.baseFor(opts.providers.custom) : '';
+    const customModel = opts.keyFor('custom_model');
+    if (customBase && customModel && (!byProvider.custom || !byProvider.custom.length)) {
+      const normC = normaliserModeleProvider('custom', { id: customModel });
+      if (normC) byProvider.custom = [normC];
     }
 
     const ts = Date.now();

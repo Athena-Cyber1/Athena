@@ -853,6 +853,58 @@ async function runEval(name, fn) {
     return `api-shim=${shimLines}L + 4 modules + update_plan CORE + Live Plan Checklist UI OK`;
   });
 
+  // 24. Open-Weight Local PC (Ollama / LM Studio) & Cloud Custom Endpoint Discovery + Grouping
+  await runEval('24. Open-Weight Models (Ollama, LM Studio & Cloud vLLM/RunPod)', async () => {
+    const reg = require(path.join(ROOT, 'docs', 'api-registry.js'));
+    const disc = require(path.join(ROOT, 'docs', 'provider-discovery.js'));
+    const hud = require(path.join(ROOT, 'docs', 'hud-models.js'));
+
+    const providers = reg.creerProviders(() => 'medium');
+    assert.ok(providers.ollama && providers.ollama.local && providers.ollama.noKeyRequired, 'provider ollama local sans clé');
+    assert.ok(providers.lmstudio && providers.lmstudio.local && providers.lmstudio.noKeyRequired, 'provider lmstudio local sans clé');
+    assert.ok(providers.custom && providers.custom.noKeyRequired, 'provider custom cloud open-weight');
+
+    const keysMap = {
+      ollama_url: 'http://127.0.0.1:11434',
+      custom_url: 'https://gpu.example.com/v1',
+      custom_model: 'Qwen/Qwen3-32B',
+    };
+    const keyFor = (k) => keysMap[k] || '';
+    const baseFor = (p) => {
+      if (!p) return '';
+      let u = p.base || (p.baseKey ? (keyFor(p.baseKey) || p.defaultBase || '') : '');
+      u = String(u).trim().replace(/\/+$/, '');
+      if (u && p.local && !/\/v1$/i.test(u)) u += '/v1';
+      return u;
+    };
+
+    const res = await disc.decouvrirTousModeles({
+      providers,
+      keyFor,
+      baseFor,
+      force: true,
+      realFetch: async (url) => {
+        if (String(url).includes('11434/v1/models')) {
+          return { ok: true, status: 200, json: async () => ({ data: [{ id: 'qwen3:14b' }, { id: 'deepseek-r1:8b' }] }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      },
+    });
+    assert.ok(Array.isArray(res.byProvider.ollama) && res.byProvider.ollama.length === 2, '2 modèles Ollama locaux découverts');
+    assert.strictEqual(res.byProvider.ollama[0].local, true, 'drapeau local=true sur Ollama');
+    assert.ok(Array.isArray(res.byProvider.custom) && res.byProvider.custom[0].model === 'Qwen/Qwen3-32B', 'fallback custom_model cloud synthétisé');
+
+    const grouped = hud.grouperParFournisseur([
+      { id: 'ollama:qwen3:14b', model: 'qwen3:14b', name: 'qwen3:14b', providerKey: 'ollama', local: true, up: true, chat: true },
+      { id: 'custom:Qwen/Qwen3-32B', model: 'Qwen/Qwen3-32B', name: 'Qwen3-32B', providerKey: 'custom', local: false, up: true, chat: true },
+    ], '');
+    assert.strictEqual(grouped.sections[0].providerKey, 'ollama');
+    assert.strictEqual(grouped.sections[0].label, 'Ollama (Local PC)');
+    assert.strictEqual(grouped.sections[1].providerKey, 'custom');
+    assert.strictEqual(grouped.sections[1].label, 'Open-Weight (Cloud / Serveur)');
+    return 'Ollama local + LM Studio + Cloud Open-Weight (vLLM/RunPod + fallback manuel) OK';
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);

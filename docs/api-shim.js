@@ -202,7 +202,7 @@
       var id = m.provider + ':' + m.model;
       var aCle = !!(p && keyFor(m.provider));
       var aBase = !!(p && baseFor(p));
-      var up = !!(p && (p.free || (aBase && (aCle || p.viaProxy))));
+      var up = !!(p && (p.free || (aBase && (aCle || p.viaProxy || p.noKeyRequired))));
       var enPause = false;
       if (up && m.mort) up = false;
       if (up && !providerSain(m.provider)) { up = false; enPause = true; }
@@ -228,7 +228,7 @@
         provider: label,
         providerKey: m.provider,
         active: false,
-        local: false,
+        local: Boolean(m.local || (p && p.local)),
         up: up,
         pause: enPause,
         payload: m.payload || null,
@@ -481,7 +481,7 @@
     var p = PROVIDERS[pk];
     if (!p) return Promise.reject(new Error('provider inconnu : ' + pk));
     var key = keyFor(pk);
-    if (!p.free && !key && !p.viaProxy) return Promise.reject(new Error(pk + ' : clé API manquante'));
+    if (!p.free && !key && !p.viaProxy && !p.noKeyRequired) return Promise.reject(new Error(pk + ' : clé API manquante'));
     var base = baseFor(p);
     if (!base) return Promise.reject(new Error(pk + ' : proxy non déployé (keys.js: ' + (p.baseKey || 'base') + ')'));
 
@@ -874,7 +874,7 @@
       var pkDyn = modelId.slice(0, sepIdx);
       var slugDyn = modelId.slice(sepIdx + 1);
       var pDyn = PROVIDERS[pkDyn];
-      if (pDyn && slugDyn && (pDyn.free || (baseFor(pDyn) && (keyFor(pkDyn) || pDyn.viaProxy)))) {
+      if (pDyn && slugDyn && (pDyn.free || (baseFor(pDyn) && (keyFor(pkDyn) || pDyn.viaProxy || pDyn.noKeyRequired)))) {
         var normDyn = (window.AthenaDiscovery && typeof window.AthenaDiscovery.normaliserModeleProvider === 'function')
           ? window.AthenaDiscovery.normaliserModeleProvider(pkDyn, { id: slugDyn })
           : { provider: pkDyn, model: slugDyn, name: slugDyn + ' · ' + pkDyn, ctx: LIMITE_DEFAUT, fc: true, efforts: null, effortDefaut: null, chat: true, live: true };

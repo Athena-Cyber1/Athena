@@ -12,6 +12,9 @@
 
   /** @type {Record<string, string>} */
   const LABELS_FOURNISSEURS = {
+    ollama: 'Ollama (Local PC)',
+    lmstudio: 'LM Studio / llama.cpp (Local PC)',
+    custom: 'Open-Weight (Cloud / Serveur)',
     nvidia: 'NVIDIA',
     openrouter: 'OpenRouter',
     openai: 'OpenAI',
@@ -29,11 +32,12 @@
   };
 
   const ORDRE_FOURNISSEURS = [
+    'ollama', 'lmstudio', 'custom',
     'nvidia', 'openrouter', 'openai', 'anthropic', 'gemini', 'groq',
     'deepseek', 'mistral', 'xai', 'together', 'cerebras', 'nebius', 'zai', 'local',
   ];
 
-  const RE_PROV_SUFFIX = /\s*·\s*(nvidia|openrouter|openai|groq|deepseek|mistral|together|gemini|zai|cerebras|nebius|xai|anthropic)\s*$/i;
+  const RE_PROV_SUFFIX = /\s*·\s*(ollama|lmstudio|custom|nvidia|openrouter|openai|groq|deepseek|mistral|together|gemini|zai|cerebras|nebius|xai|anthropic)\s*$/i;
 
   let lastFingerprint = '';
 
@@ -54,21 +58,21 @@
       return true;
     });
     const visible = (m) => m.chat !== false || m.id === selectionCourante;
-    const cloud = bruts.filter((m) => !m.local && visible(m));
-    const locaux = bruts.filter((m) => m.local && visible(m));
-    const cloudDispo = cloud.filter((m) => m.up || m.pause);
-    const cloudIndispo = cloud.filter((m) => !m.up && !m.pause);
+    const tousVisibles = bruts.filter(visible);
+    const dispoTous = tousVisibles.filter((m) => m.up || m.pause);
+    const cloudDispo = dispoTous.filter((m) => !m.local);
+    const locaux = dispoTous.filter((m) => m.local);
+    const cloudIndispo = tousVisibles.filter((m) => !m.local && !m.up && !m.pause);
 
     /** @type {Map<string, Array<any>>} */
     const groupes = new Map();
-    for (let i = 0; i < cloudDispo.length; i++) {
-      const m = cloudDispo[i];
-      const pk = String(m.providerKey || (m.id.includes(':') ? m.id.split(':')[0] : 'autre')).toLowerCase();
+    for (let i = 0; i < dispoTous.length; i++) {
+      const m = dispoTous[i];
+      const pk = String(m.providerKey || (m.local ? 'local' : (m.id.includes(':') ? m.id.split(':')[0] : 'autre'))).toLowerCase();
       if (!groupes.has(pk)) groupes.set(pk, []);
       const arr = groupes.get(pk);
       if (arr) arr.push(m);
     }
-    if (locaux.length) groupes.set('local', locaux);
 
     const clesTriees = Array.from(groupes.keys()).sort((a, b) => {
       const ia = ORDRE_FOURNISSEURS.indexOf(a);

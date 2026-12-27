@@ -2169,6 +2169,7 @@ function afficherParametres(ongletActif = 'Apparence') {
     {
       titre: 'Modèles & accès',
       items: [
+        { nom: 'Open-Weight', icone: 'cpu', desc: 'Modèles locaux sur ton PC (Ollama, LM Studio, llama.cpp) ou serveur Cloud (vLLM, RunPod, Vast.ai).' },
         { nom: 'Clés API', icone: 'key', desc: 'Clés fournisseurs stockées localement dans le navigateur.' },
         { nom: 'Confidentialité', icone: 'shield', desc: 'Données locales, export et réinitialisation.' },
       ],
@@ -2193,6 +2194,83 @@ function afficherParametres(ongletActif = 'Apparence') {
         creerInterrupteur('animationsReduites', 'Réduire les animations', 'Désactive les mouvements décoratifs.'),
         creerInterrupteur('densiteCompacte', 'Affichage compact', 'Réduit l’espace vertical autour des messages.'),
       );
+    } else if (nom === 'Open-Weight') {
+      description.textContent = 'Connecte un modèle à poids ouverts sur ton PC (Ollama, LM Studio, llama.cpp) ou sur un serveur Cloud OpenAI-compatible (vLLM, SGLang, RunPod, Vast.ai…).';
+      let storeOw = {};
+      try { storeOw = JSON.parse(localStorage.getItem(CLE_CLES_API) || '{}') || {}; } catch (_) { storeOw = {}; }
+
+      const champUrl = (cle, titre, desc, placeholder) => {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'setting-champ';
+        inp.value = typeof storeOw[cle] === 'string' ? storeOw[cle] : '';
+        inp.placeholder = placeholder;
+        inp.spellcheck = false;
+        inp.setAttribute('aria-label', titre);
+        return { row: creerLigneOption(titre, desc, inp), inp };
+      };
+
+      const fOllama = champUrl('ollama_url', 'Ollama (PC local)', 'Détecté automatiquement sur ce port (sans clé).', 'http://127.0.0.1:11434/v1');
+      const fLms = champUrl('lmstudio_url', 'LM Studio / llama.cpp (PC local)', 'Serveur local OpenAI-compatible (sans clé).', 'http://127.0.0.1:1234/v1');
+      const fCustomUrl = champUrl('custom_url', 'Endpoint Cloud / Serveur Open-Weight', 'URL de base /v1 (vLLM, SGLang, RunPod, Vast.ai, Modal…).', 'https://mon-gpu.runpod.net/v1');
+      const fCustomModel = champUrl('custom_model', 'Modèle Cloud par défaut (optionnel)', 'Utilisé si le serveur n’expose pas /v1/models.', 'Qwen/Qwen3-32B');
+
+      const inpCustomKey = document.createElement('input');
+      inpCustomKey.type = 'password';
+      inpCustomKey.className = 'setting-champ';
+      inpCustomKey.value = typeof storeOw.custom === 'string' ? storeOw.custom : '';
+      inpCustomKey.placeholder = 'Optionnelle (Bearer token)';
+      inpCustomKey.autocomplete = 'off';
+      inpCustomKey.spellcheck = false;
+      inpCustomKey.setAttribute('aria-label', 'Clé API serveur Open-Weight');
+      const fCustomKey = creerLigneOption('Clé API Cloud (optionnelle)', 'Laisse vide si le serveur n’exige pas d’authentification.', inpCustomKey);
+
+      const msgOw = document.createElement('p');
+      msgOw.className = 'cles-message';
+      const btnDetect = document.createElement('button');
+      btnDetect.type = 'button';
+      btnDetect.className = 'ui-button';
+      btnDetect.dataset.variant = 'primary';
+      btnDetect.dataset.size = 'sm';
+      btnDetect.textContent = 'Enregistrer & Détecter les modèles';
+      btnDetect.addEventListener('click', async () => {
+        btnDetect.disabled = true;
+        btnDetect.textContent = 'Détection en cours…';
+        try {
+          let cur = {};
+          try { cur = JSON.parse(localStorage.getItem(CLE_CLES_API) || '{}') || {}; } catch (_) { cur = {}; }
+          const setOrDel = (k, v) => {
+            const s = String(v || '').trim();
+            if (s) cur[k] = s;
+            else delete cur[k];
+          };
+          setOrDel('ollama_url', fOllama.inp.value);
+          setOrDel('lmstudio_url', fLms.inp.value);
+          setOrDel('custom_url', fCustomUrl.inp.value);
+          setOrDel('custom_model', fCustomModel.inp.value);
+          setOrDel('custom', inpCustomKey.value);
+          localStorage.setItem(CLE_CLES_API, JSON.stringify(cur));
+          try { if (window.AthenaDiscovery && typeof window.AthenaDiscovery.viderCache === 'function') window.AthenaDiscovery.viderCache(); } catch (_) {}
+          try { if (window.__athenaPauses && typeof window.__athenaPauses.reset === 'function') window.__athenaPauses.reset(); } catch (_) {}
+          const r = await fetch('/api/modeles', { method: 'POST', cache: 'no-store' });
+          const d = await r.json().catch(() => ({}));
+          const owList = (Array.isArray(d.modeles) ? d.modeles : []).filter((m) => m && (m.providerKey === 'ollama' || m.providerKey === 'lmstudio' || m.providerKey === 'custom') && m.up);
+          window.dispatchEvent(new CustomEvent('athena-modeles-rafraichir'));
+          msgOw.textContent = owList.length
+            ? (owList.length + ' modèle(s) Open-Weight prêt(s) dans le sélecteur : ' + owList.slice(0, 4).map((m) => m.model).join(', ') + (owList.length > 4 ? '…' : ''))
+            : 'Configuration enregistrée. Aucun serveur local/cloud n’a répondu pour l’instant (vérifie qu’Ollama/LM Studio/vLLM est démarré).';
+        } catch (_) {
+          msgOw.textContent = 'Configuration enregistrée localement.';
+        } finally {
+          btnDetect.disabled = false;
+          btnDetect.textContent = 'Enregistrer & Détecter les modèles';
+        }
+      });
+
+      const footOw = document.createElement('div');
+      footOw.className = 'bui-actions-row';
+      footOw.appendChild(btnDetect);
+      contenu.append(fOllama.row, fLms.row, fCustomUrl.row, fCustomKey, fCustomModel.row, footOw, msgOw);
     } else if (nom === 'Clés API') {
       /* v20261007 (dy) : ajout de clés API. Il n'existait AUCUN réglage de clé :
          la seule façon d'en ajouter était d'éditer le fichier à la main, ce
