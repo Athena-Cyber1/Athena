@@ -143,6 +143,8 @@ const SVG_ICOS = {
   keyboard: '<path d="M10 8h.01" /><path d="M12 12h.01" /><path d="M14 8h.01" /><path d="M16 12h.01" /><path d="M18 8h.01" /><path d="M6 8h.01" /><path d="M7 16h10" /><path d="M8 12h.01" /><rect width="20" height="16" x="2" y="4" rx="2" />',
   clock: '<circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />',
   checkCircle: '<circle cx="12" cy="12" r="9" /><path d="m9 12 2 2 4-4" />',
+  bot: '<path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" />',
+  externalLink: '<path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />',
 };
 
 /* Version chaîne (pas un nœud DOM) — pour injecter une icône dans du HTML
@@ -2638,7 +2640,7 @@ const LANGAGES_BLOC = {
    parce que ses mots seraient colories comme des mots-cles). Ils sortent
    donc en amont, avec les etiquettes inconnues. */
 const LANGAGES_SANS_COLORATION = ['athena-exec', 'athena-file', 'athena-write', 'athena-edit', 'athena-patch', 'athena-run',
-  'athena-browser', 'athena-read', 'athena-grep', 'athena-list', 'athena-plan', ''];
+  'athena-browser', 'athena-read', 'athena-grep', 'athena-list', 'athena-subagent', 'athena-plan', ''];
 
 /* Un attribut `class` de hljs peut contenir plusieurs jetons
    ("hljs-title function_"). On retourne la liste complete. */
@@ -2670,7 +2672,7 @@ function colorerCodeBloc(langage, code) {
   }
 }
 
-function creerBlocCode(langage, code) {
+function creerBlocCode(langage, code, paramsExtra) {
   const pre = document.createElement('pre');
   const etiquette = document.createElement('span');
   etiquette.className = 'code-lang';
@@ -2804,6 +2806,23 @@ function creerBlocCode(langage, code) {
     });
     actionsBloc.insertBefore(runBtn, copier);
   }
+  /* Sous-agent autonome lancé par le modèle (```athena-subagent role="...") */
+  if ((langage || '').toLowerCase() === 'athena-subagent') {
+    pre.classList.add('subagent-bloc');
+    if (paramsExtra) pre.dataset.subagentParams = String(paramsExtra);
+    const saBtn = document.createElement('button');
+    saBtn.type = 'button';
+    saBtn.className = 'code-exec code-subagent ui-button'; saBtn.dataset.variant = 'secondary'; saBtn.dataset.size = 'sm';
+    saBtn.title = 'Lancer ce sous-agent';
+    saBtn.setAttribute('aria-label', 'Lancer le sous-agent');
+    saBtn.textContent = 'Lancer';
+    saBtn.addEventListener('click', async () => {
+      const c = conversationOuverte();
+      const d = await lancerSousAgent(code, saBtn, codeEl, {});
+      if (d) enchainerApresExec(c, [d], codeEl.closest ? (codeEl.closest('.bubble') || null) : null);
+    });
+    actionsBloc.insertBefore(saBtn, copier);
+  }
   /* UI minimaliste 1-ligne (style screen) pour les blocs outils :
      label doux + 1re ligne monospace tronquée + statut + chevron ▸ ; clic déplie. */
   const langBas = (langage || '').toLowerCase();
@@ -2815,6 +2834,7 @@ function creerBlocCode(langage, code) {
     'athena-list': 'Liste',
     'athena-run': 'Exécution',
     'athena-browser': 'Navigateur',
+    'athena-subagent': 'Sous-agent',
   };
   const icosOutils = {
     'athena-exec': 'terminal',
@@ -2823,10 +2843,12 @@ function creerBlocCode(langage, code) {
     'athena-list': 'folder',
     'athena-run': 'play',
     'athena-browser': 'globe',
+    'athena-subagent': 'bot',
   };
   const estShellCode = LANGS_SHELL.has(langBas);
   if (labelsOutils[langBas] || estShellCode) {
     const estTerm = langBas === 'athena-exec' || langBas === 'athena-run' || estShellCode;
+    const estSA = langBas === 'athena-subagent';
     pre.classList.add('outil-ligne');
     if (estTerm) {
       pre.classList.add('sh-term', 'deplie');
@@ -2837,6 +2859,10 @@ function creerBlocCode(langage, code) {
     if (estTerm) {
       etiquette.className = 'code-lang sh-term__verb';
       etiquette.textContent = langBas === 'athena-run' ? 'Exécution' : (estShellCode ? ('Terminal · ' + langBas) : 'Terminal');
+    } else if (estSA) {
+      const pSa = lireParamsBloc(paramsExtra || '');
+      const roleSa = (pSa.role || 'assistant').trim();
+      etiquette.textContent = 'Sous-agent · ' + roleSa;
     } else {
       etiquette.textContent = labelsOutils[langBas];
     }
@@ -4355,9 +4381,137 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
   });
 }
 
+async function lancerSousAgent(texte, bouton, codeEl, opts) {
+  const mission = String(texte || '').trim();
+  if (!mission) return null;
+  const pre = (codeEl && codeEl.closest) ? codeEl.closest('pre') : null;
+  const params = lireParamsBloc((pre && pre.dataset && pre.dataset.subagentParams) || '');
+  const role = String(params.role || 'assistant').trim();
+  const modelId = String(params.model || params.model_id || '').trim() || undefined;
+  const commande = 'athena-subagent role="' + role + '" ' + mission.slice(0, 140);
+  const convoId = idConversation;
+  const debut = Date.now();
+  const zone = obtenirZoneSortieOutil(pre) || document.createElement('div');
+  const icoEl = pre ? pre.querySelector('.outil-ico') : null;
+  const statutEl = pre ? pre.querySelector('.outil-statut') : null;
+  const actionsEl = pre ? pre.querySelector('.code-actions') : null;
+
+  if (pre) {
+    pre.classList.add('en-cours', 'deplie');
+    const tete = pre.querySelector('.code-tete');
+    if (tete) tete.setAttribute('aria-expanded', 'true');
+  }
+  if (icoEl) icoEl.replaceChildren(icoSvg('loader'));
+  if (statutEl) {
+    statutEl.hidden = false;
+    statutEl.className = 'outil-statut en-cours subagent-statut';
+    statutEl.textContent = 'En cours…';
+  }
+  if (bouton) { bouton.disabled = true; bouton.textContent = '…'; }
+
+  let subId = '';
+  let btnStopSa = null;
+  let btnOpenSa = null;
+  if (actionsEl) {
+    btnStopSa = document.createElement('button');
+    btnStopSa.type = 'button';
+    btnStopSa.className = 'code-copy subagent-btn-stop';
+    btnStopSa.title = 'Arrêter le sous-agent';
+    btnStopSa.setAttribute('aria-label', 'Arrêter le sous-agent');
+    btnStopSa.appendChild(icoSvg('stop'));
+    const spStop = document.createElement('span');
+    spStop.textContent = 'Arrêter';
+    btnStopSa.appendChild(spStop);
+    btnStopSa.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (subId && window.AthenaOrchestrator && typeof window.AthenaOrchestrator.cancelSubagent === 'function') {
+        window.AthenaOrchestrator.cancelSubagent(subId);
+      }
+    });
+    actionsEl.prepend(btnStopSa);
+  }
+
+  const finir = (d) => {
+    if (pre) pre.classList.remove('en-cours');
+    if (icoEl) icoEl.replaceChildren(icoSvg('bot'));
+    if (btnStopSa && btnStopSa.parentNode) btnStopSa.remove();
+    if (actionsEl && subId && !btnOpenSa) {
+      btnOpenSa = document.createElement('button');
+      btnOpenSa.type = 'button';
+      btnOpenSa.className = 'code-copy subagent-btn-open';
+      btnOpenSa.title = 'Ouvrir le rapport complet dans le panneau latéral';
+      btnOpenSa.setAttribute('aria-label', 'Ouvrir le rapport du sous-agent');
+      btnOpenSa.appendChild(icoSvg('externalLink'));
+      const spOpen = document.createElement('span');
+      spOpen.textContent = 'Ouvrir';
+      btnOpenSa.appendChild(spOpen);
+      btnOpenSa.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (window.AthenaOrchestrator && typeof window.AthenaOrchestrator.openSubagentViewer === 'function') {
+          window.AthenaOrchestrator.openSubagentViewer(subId);
+        }
+      });
+      actionsEl.prepend(btnOpenSa);
+    }
+    if (statutEl) {
+      const sec = ((d.duree_ms || 0) / 1000).toFixed(1) + ' s';
+      statutEl.hidden = false;
+      statutEl.className = 'outil-statut subagent-statut' + (d.ok ? '' : ' err');
+      statutEl.textContent = d.ok ? ('Terminé · ' + sec) : ('Échec · ' + sec);
+    }
+    try { zone.textContent = couperTeteQueue(String((d.ok ? d.stdout : (d.stderr || d.stdout)) || '(vide)'), 6000); } catch (_) {}
+    try { zone.className = 'exec-sortie' + (d.ok ? '' : ' err'); } catch (_) {}
+    try { ajouterTraceActivite(codeEl, d); } catch (_) {}
+    try { memoriserTraceActivite(commande, d, convoId); } catch (_) {}
+    if (opts && opts.auto && pre) pre.dataset.execAuto = '1';
+    if (bouton) { bouton.disabled = false; bouton.textContent = 'Lancer'; }
+    return d;
+  };
+
+  if (!window.AthenaOrchestrator || typeof window.AthenaOrchestrator.spawnSubagent !== 'function') {
+    return finir({
+      commande, sousAgent: true, role, ok: false, code: 1,
+      stdout: '', stderr: 'Orchestrateur de sous-agents indisponible.', duree_ms: Date.now() - debut,
+    });
+  }
+
+  try {
+    const res = await window.AthenaOrchestrator.spawnSubagent(role, mission, {
+      fromModel: true,
+      modelId,
+      onUpdate: (item) => {
+        if (!item) return;
+        subId = item.id || subId;
+        if (statutEl && item.status === 'running') {
+          statutEl.textContent = 'En cours · ' + ((item.duree_ms || 0) / 1000).toFixed(1) + ' s';
+        }
+        if (zone && item.output) {
+          zone.textContent = couperTeteQueue(item.output, 4000);
+        }
+      },
+    });
+    const ok = Boolean(res && res.status === 'done');
+    return finir({
+      commande,
+      sousAgent: true,
+      role,
+      ok,
+      code: ok ? 0 : 1,
+      stdout: (res && res.output) || '',
+      stderr: ok ? '' : ((res && res.status === 'cancelled') ? 'Sous-agent annulé par l’utilisateur.' : ((res && res.output) || 'Échec du sous-agent')),
+      duree_ms: (res && res.duree_ms) || (Date.now() - debut),
+    });
+  } catch (e) {
+    return finir({
+      commande, sousAgent: true, role, ok: false, code: 1,
+      stdout: '', stderr: String((e && e.message) || e), duree_ms: Date.now() - debut,
+    });
+  }
+}
+
 function autoExecBlocs(bulleEl, opts) {
   const secOnly = Boolean(opts && (opts.lectureSeule || opts.securiseUniquement));
-  const sel = secOnly ? '.read-bloc, .run-bloc' : '.exec-bloc, .nav-bloc, .read-bloc, .run-bloc';
+  const sel = secOnly ? '.read-bloc, .run-bloc, .subagent-bloc' : '.exec-bloc, .nav-bloc, .read-bloc, .run-bloc, .subagent-bloc';
   const blocs = bulleEl ? [...bulleEl.querySelectorAll(sel)] : [];
   if (!blocs.length) return Promise.resolve([]);
   const convo = conversationOuverte();
@@ -4379,6 +4533,7 @@ function autoExecBlocs(bulleEl, opts) {
     }
     const aLancer = eligibles.slice(0, MAX_BLOCS_TOUR);
     const marquerStatut = (pre, d) => {
+      if (pre.classList.contains('subagent-bloc')) return;
       const stEl = pre.querySelector('.outil-statut');
       if (!stEl) return;
       if (d && d.ok) {
@@ -4396,6 +4551,8 @@ function autoExecBlocs(bulleEl, opts) {
       let d = null;
       if (it.pre.classList.contains('read-bloc')) {
         d = await lancerLectureLocale(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
+      } else if (it.pre.classList.contains('subagent-bloc')) {
+        d = await lancerSousAgent(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
       } else if (it.pre.classList.contains('nav-bloc')) {
         d = await lancerActionNavigateur(it.codeEl.textContent, it.bouton, it.codeEl, { auto: true });
       } else if (it.pre.classList.contains('run-bloc')) {
@@ -4410,11 +4567,13 @@ function autoExecBlocs(bulleEl, opts) {
       const tagged = aLancer.map((it) => Object.assign({}, it, {
         kind: it.pre.classList.contains('read-bloc')
           ? (it.pre.dataset.lecture || 'athena-read')
-          : it.pre.classList.contains('nav-bloc')
-            ? 'athena-browser'
-            : it.pre.classList.contains('run-bloc')
-              ? 'athena-run'
-              : 'athena-exec',
+          : it.pre.classList.contains('subagent-bloc')
+            ? 'athena-subagent'
+            : it.pre.classList.contains('nav-bloc')
+              ? 'athena-browser'
+              : it.pre.classList.contains('run-bloc')
+                ? 'athena-run'
+                : 'athena-exec',
       }));
       const batchRes = await window.AthenaAgentLoop.executeToolBatches(tagged, executerItem);
       for (const d of batchRes) if (d) resultats.push(d);
@@ -4477,6 +4636,15 @@ function corpsPourModele(d, repete, limiteOutil) {
   const err = String((d && d.stderr) || '');
   const maxS = (typeof limiteOutil === 'number' && limiteOutil >= 2000) ? limiteOutil : MAX_SORTIE_EXEC_MODELE;
   const coupe = (t) => (t.length > maxS ? couperTeteQueue(t, maxS) : t);
+  if (d && d.sousAgent) {
+    const corps = ['<resultat_sous_agent role="' + String(d.role || 'assistant') + '">'];
+    corps.push('succes : ' + (d.ok ? 'oui' : 'non'));
+    corps.push('duree_ms : ' + ((d.duree_ms == null) ? 'n/c' : d.duree_ms));
+    if (sortie.trim()) corps.push('rapport :\n' + coupe(sortie));
+    if (err.trim()) corps.push('erreur :\n' + coupe(err));
+    corps.push('</resultat_sous_agent>');
+    return corps.join('\n');
+  }
   /* v1.3 : action navigateur → enveloppe dédiée. Le SAVOIR-FAIRE attendu
      est différent d'une commande shell : le modèle doit lire l'état de la
      PAGE (url + snapshot), pas un code de retour. */
@@ -4606,7 +4774,7 @@ function tournerEnRond(t) {
    contenant qu'un athena-read (ou qu'un athena-file) passait pour « le modèle
    n'a rien fait » et déclenchait une relance alors que la lecture/l'écriture
    était en cours d'exécution. */
-const SELECTEUR_BLOCS_OUTIL = '.exec-bloc, .nav-bloc, .read-bloc';
+const SELECTEUR_BLOCS_OUTIL = '.exec-bloc, .nav-bloc, .read-bloc, .subagent-bloc';
 /* v20261007 : une relance à la fois (cf. garde d'entrée de
    relancerSiPromesse) — relâché dans le finally de la génération créée. */
 let relanceEnCours = false;
@@ -5256,7 +5424,7 @@ function markdownVersFragment(texte) {
       /* §8.7-2 : outils de lecture dédiés + plan. Les arguments (comme
          athena-file) vivent sur la ligne d'ouverture : fichier="..." etc. */
       ['athena-exec', 'athena-file', 'athena-write', 'athena-edit', 'athena-patch', 'athena-run', 'athena-browser', 'athena-read',
-        'athena-grep', 'athena-list', 'athena-plan'].forEach((spec) => {
+        'athena-grep', 'athena-list', 'athena-subagent', 'athena-plan'].forEach((spec) => {
         if (bas.indexOf(spec) === 0 && langage.length > spec.length) {
           resteLigne = langage.slice(spec.length) + resteLigne;
           langage = spec;
@@ -5270,8 +5438,9 @@ function markdownVersFragment(texte) {
       const estPatch = basBloc === 'athena-patch' || basBloc === 'athena-edit';
       const estRun = basBloc === 'athena-run';
       const estLecture = basBloc === 'athena-read' || basBloc === 'athena-grep' || basBloc === 'athena-list';
+      const estSousAgent = basBloc === 'athena-subagent';
       const estPlan = basBloc === 'athena-plan';
-      const params = (estFichier || estPatch || estLecture || estRun ? resteLigne : '').trim();
+      const params = (estFichier || estPatch || estLecture || estRun || estSousAgent ? resteLigne : '').trim();
       const retrait = ouverture[1].length;
       const dedenter = (l) => {
         let k = 0;
@@ -5279,7 +5448,7 @@ function markdownVersFragment(texte) {
         return l.slice(k);
       };
       const corps = [];
-      const premiere = (estFichier || estPatch || estLecture || estRun) ? '' : resteLigne.replace(/\s+$/, '');
+      const premiere = (estFichier || estPatch || estLecture || estRun || estSousAgent) ? '' : resteLigne.replace(/\s+$/, '');
       if (premiere) corps.push(dedenter(premiere));
       i++;
       if (estFichier || estPatch) {
@@ -5320,7 +5489,7 @@ function markdownVersFragment(texte) {
         const codeRendu = (estLecture || estRun) ? ((corps.join('\n')).trim() || params)
           : corps.join('\n');
         if (langage || codeRendu.trim()) {
-          const elBloc = creerBlocCode(langage, codeRendu);
+          const elBloc = creerBlocCode(langage, codeRendu, params);
           fragment.appendChild(elBloc);
           if (estPlan) {
             elBloc.classList.add('plan-bloc');

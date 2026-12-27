@@ -1399,6 +1399,22 @@
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'spawn_subagent',
+        description: 'Délègue une sous-tâche précise à un sous-agent isolé (rôle : research, coder, reviewer, tester, architect ou personnalisé) exécutable en parallèle sans polluer ton contexte principal.',
+        parameters: {
+          type: 'object',
+          properties: {
+            role: { type: 'string', description: 'Rôle du sous-agent (ex. research, coder, reviewer, tester, architect)' },
+            prompt: { type: 'string', description: 'Mission complète et précise avec le format de retour attendu' },
+            model_id: { type: 'string', description: 'Identifiant de modèle optionnel (hérite du modèle actif par défaut)' },
+          },
+          required: ['role', 'prompt'],
+        },
+      },
+    },
   ];
   /* catalogue() recrée les entries À CHAQUE tour : le drapeau d'auto-guérison
      doit vivre ICI (module), sinon le provider rejette tools à chaque tour.
@@ -1524,6 +1540,14 @@
         var qR = String(obj.question || '').replace(/"/g, "'").replace(/[\r\n]+/g, ' ').trim();
         var pR = String(obj.chemin || '.').replace(/"/g, '').trim();
         if (qR) morceaux.push('```athena-research question="' + qR + '" chemin="' + pR + '"\n```');
+      } else if (nom === 'spawn_subagent') {
+        var rSA = String(obj.role || 'assistant').replace(/"/g, "'").replace(/[\r\n]+/g, ' ').trim();
+        var pSA = String(obj.prompt || '').trim();
+        var mSA = String(obj.model_id || '').replace(/"/g, '').trim();
+        if (pSA) {
+          var fSA = cloturePour(pSA);
+          morceaux.push(fSA + 'athena-subagent role="' + rSA + '"' + (mSA ? (' model="' + mSA + '"') : '') + '\n' + pSA + '\n' + fSA);
+        }
       } else if (nom === 'revert_file') {
         var rvC = String(obj.chemin || '').replace(/"/g, '').trim();
         if (rvC) morceaux.push('```athena-revert chemin="' + rvC + '"\n```');

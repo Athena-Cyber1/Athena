@@ -28,6 +28,7 @@
     "docs/browser-stream.js",
     "docs/pty-terminal.js",
     "docs/git-memory.js",
-    "docs/button-guard.js"
+    "docs/button-guard.js",
+    "docs/orchestrator.js"
   ]
 }

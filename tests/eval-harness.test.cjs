@@ -396,6 +396,50 @@ async function runEval(name, fn) {
     return `Self-Verify Gate (1 relance max) + Compaction (${hist.length} → ${comp.messages.length} msgs)`;
   });
 
+  // 13. Model Subagents (spawn_subagent tool + parallel batching + NDJSON streaming)
+  await runEval('13. Model Subagents (spawn_subagent tool + parallel batching + NDJSON jeton/final)', async () => {
+    const loop = require(path.join(ROOT, 'docs', 'agent-loop.js'));
+    assert.strictEqual(loop.isReadOnlyTool('athena-subagent'), true, 'athena-subagent doit être parallélisable');
+    assert.strictEqual(loop.isReadOnlyTool('spawn_subagent'), true);
+    const batches = loop.planToolBatches([
+      { kind: 'athena-subagent', role: 'research' },
+      { kind: 'athena-subagent', role: 'reviewer' },
+    ]);
+    assert.strictEqual(batches.length, 1);
+    assert.strictEqual(batches[0].parallel, true);
+
+    // Mock NDJSON /api/chat stream for AthenaOrchestrator.spawnSubagent
+    const dom = new JSDOM('<!doctype html><html><body><div id="rside-agents-list"></div><span id="rside-agents-count">0</span><div id="rside-tasks-list"></div><span id="rside-tasks-count">0</span><button id="btn-sidebar-droite" type="button"></button></body></html>', { url: 'http://localhost:3000/', runScripts: 'dangerously' });
+    const w = dom.window;
+    w.fetch = async () => {
+      const enc = new TextEncoder();
+      const lines = [
+        JSON.stringify({ type: 'jeton', canal: 'reponse', texte: 'Analyse ' }) + '\n',
+        JSON.stringify({ type: 'jeton', canal: 'reponse', texte: 'complète.' }) + '\n',
+        JSON.stringify({ type: 'final', reponse: 'Analyse complète.', modele: 'test-model' }) + '\n',
+      ];
+      let idx = 0;
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          getReader: () => ({
+            read: async () => idx < lines.length
+              ? { done: false, value: enc.encode(lines[idx++]) }
+              : { done: true, value: undefined },
+          }),
+        },
+      };
+    };
+    w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'orchestrator.js'), 'utf8'));
+    const res = await w.AthenaOrchestrator.spawnSubagent('reviewer', 'Audite auth.js', { fromModel: true });
+    assert.strictEqual(res.status, 'done');
+    assert.strictEqual(res.output, 'Analyse complète.');
+    assert.strictEqual(res.fromModel, true);
+    assert.strictEqual(w.document.getElementById('rside-agents-count').textContent, '1');
+    return 'spawn_subagent NDJSON + parallélisme + sidebar sync OK';
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);
