@@ -57,7 +57,7 @@ html[data-theme="dark"] {
   --code-base-sombre: #e6edf3;
   --code-base-clair: #1f2328;
   --code-commentaire-sombre: #7d8590;
-  --code-commentaire-clair: #6e7781;
+  --code-commentaire-clair: #57606a;
   --code-chaine-sombre: #a5d6ff;
   --code-chaine-clair: #0a3069;
   --code-chaine-verte-sombre: #7ee787;
@@ -76,8 +76,8 @@ html[data-theme="dark"] {
   --code-parametre-clair: #0550ae;
   --code-variable-sombre: #c9d1d9;
   --code-variable-clair: #24292f;
-  --code-litteral-sombre: #79c0ff;
-  --code-litteral-clair: #0550ae;
+  --code-litteral-sombre: #56d4dd;
+  --code-litteral-clair: #0e7490;
 
   --rayon-s: 8px;
   --rayon: 12px;
