@@ -68,6 +68,7 @@ http.get(`http://127.0.0.1:${port}/json`, (res) => {
           // 2. Removed elements stay removed
           check(!document.getElementById('btn-focus-chat'), '#btn-focus-chat bien supprimé');
           check(!document.getElementById('interpreteur'), '#interpreteur bien supprimé');
+          check(!document.getElementById('btn-retract-composeur'), '#btn-retract-composeur bien supprimé');
           check(!document.querySelector('.btn-plier-msg'), 'bouton replier message bien supprimé');
 
           // 3. Dark & Light computed theme parity
@@ -92,12 +93,32 @@ http.get(`http://127.0.0.1:${port}/json`, (res) => {
           }
           check(wkOk, 'AthenaWorking bascule write <-> working');
 
-          // 5. No horizontal overflow
+          // 5. Tool group chevron points > (not ^)
+          const det = document.createElement('details');
+          det.className = 'athena-tool-group';
+          const sum = document.createElement('summary');
+          sum.className = 'athena-tool-group-summary';
+          const ch = document.createElement('span');
+          ch.className = 'athena-tool-group-chev';
+          sum.appendChild(ch);
+          det.appendChild(sum);
+          document.body.appendChild(det);
+          const tClosed = getComputedStyle(ch).transform;
+          det.open = true;
+          const tOpen = getComputedStyle(ch).transform;
+          det.remove();
+          check(tClosed === 'none' || tClosed === 'matrix(1, 0, 0, 1, 0, 0)', 'Chevron groupe outils fermé = > (0deg)', tClosed + ' -> ' + tOpen);
+
+          // 6. No auto / pollinations in model selector
+          const hudTxt = (document.getElementById('hud-modeles') && document.getElementById('hud-modeles').textContent) || '';
+          check(!/pollinations/i.test(hudTxt), 'Aucun modèle Pollinations dans le sélecteur');
+
+          // 7. No horizontal overflow
           const over = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
           check(over <= 1, 'Zéro débordement horizontal (overflowX=' + over + 'px)');
 
-          // 6. Core modules loaded
-          check(Boolean(window.AthenaDiscovery && window.AthenaOrchestrator && window.AthenaConvoStore), 'Modules clés chargés (Discovery, Orchestrator, ConvoStore)');
+          // 8. Core modules loaded
+          check(Boolean(window.AthenaDiscovery && window.AthenaOrchestrator && window.AthenaConvoStore && window.AthenaGuardrails), 'Modules clés chargés (Discovery, Orchestrator, ConvoStore, Guardrails)');
 
           return out;
         }).toString() + ')()';

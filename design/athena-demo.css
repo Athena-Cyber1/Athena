@@ -6177,14 +6177,14 @@ select.setting-champ:focus-visible,
   align-items: center;
   color: var(--texte-muet);
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms var(--ease);
-  transform: rotate(-90deg);
+  transform: rotate(0deg);
 }
 .athena-tool-group-chev .ico {
   width: 14px;
   height: 14px;
 }
 .athena-tool-group[open] > .athena-tool-group-summary .athena-tool-group-chev {
-  transform: rotate(0deg);
+  transform: rotate(90deg);
 }
 .athena-tool-group-list {
   display: flex;
@@ -6215,56 +6215,32 @@ select.setting-champ:focus-visible,
 .athena-tool-group-list > .file-bloc {
   padding: 6px 10px !important;
 }
-.athena-tool-group-list > pre.outil-ligne.deplie > .outil-tiroir {
-  margin: 4px 0 6px;
+.athena-tool-group-list > pre.outil-ligne.deplie > .outil-tiroir,
+.athena-tool-group-list > pre.outil-ligne.en-cours > .outil-tiroir {
+  margin: 4px 0 8px;
   border: 1px solid var(--bord);
   border-radius: 10px;
   background: var(--code-fond);
 }
-
-/* Poignée discrète de rétractation du composeur */
-.composeur-retract-handle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 14px;
-  margin: 0 auto 4px;
-  border-radius: 999px;
-  color: var(--texte-muet);
-  opacity: 0.42;
-  transition: opacity 150ms var(--ease), background-color 150ms var(--ease), transform 180ms var(--ease);
+.athena-tool-group-list > pre.outil-ligne > .outil-tiroir > .outil-tiroir-inner {
+  margin-left: 0;
+  padding: 0;
+  border-left: none;
 }
-.composeur:hover .composeur-retract-handle,
-.composeur-retract-handle:focus-visible,
-.composeur.composeur-retracte .composeur-retract-handle {
-  opacity: 0.9;
+.athena-tool-group-list > pre.outil-ligne code {
+  padding: 8px 12px;
 }
-.composeur-retract-handle:hover {
-  background: var(--carte-doux);
+.athena-tool-group-list > pre.outil-ligne .exec-sortie {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--bord);
   color: var(--texte);
+  max-height: 320px;
 }
-.composeur-retract-handle .ico {
-  width: 13px;
-  height: 13px;
-  transition: transform 200ms var(--ease);
+.athena-tool-group-list > pre.outil-ligne .exec-sortie.err {
+  color: var(--danger-texte);
 }
-.composeur.composeur-retracte .composeur-retract-handle .ico {
-  transform: rotate(180deg);
-}
-.composeur.composeur-retracte .composeur-carte {
-  padding-top: 4px;
-  padding-bottom: 4px;
-  border-radius: 999px;
-  box-shadow: var(--ombre-douce);
-}
-.composeur.composeur-retracte .composeur-meta-bar,
-.composeur.composeur-retracte .file-preview {
-  display: none !important;
-}
-.composeur.composeur-retracte .saisie {
-  max-height: 28px !important;
-  overflow: hidden !important;
+.md pre.outil-ligne.subagent-bloc > .code-tete {
+  cursor: pointer;
 }
 
 /* Barre basse discrète au repos */

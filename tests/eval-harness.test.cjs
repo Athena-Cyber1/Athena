@@ -705,7 +705,74 @@ async function runEval(name, fn) {
     assert.ok(css.includes('.athena-tool-group .outil-ico') && css.includes('display: none !important'), 'icônes outils masquées');
     const html = fs.readFileSync(path.join(ROOT, 'docs', 'index.html'), 'utf8');
     assert.ok(!html.includes('btn-focus-chat'), '#btn-focus-chat bien supprimé');
+    assert.ok(!html.includes('btn-retract-composeur'), '#btn-retract-composeur bien supprimé');
     return 'write↔working + .athena-tool-group sans icône + HealthReport OK';
+  });
+
+  // 20. Guardrails A-G (JSON repair, Pre-Flight Linter, Fuzzy Patch ±10L, Auto-Context, Recency Anchor, XML Recovery, Middle Truncation)
+  await runEval('20. Harness Guardrails A-G (Auto-Repair, Pre-Flight, Fuzzy ±10L, Recency, XML Recovery)', () => {
+    const gr = require(path.join(ROOT, 'docs', 'harness-guardrails.js'));
+    const adapters = require(path.join(ROOT, 'docs', 'provider-adapters.js'));
+
+    // A: JSON repair + validation
+    const rep = gr.parseAndValidateToolArgs('edit_file', '```json\n{"chemin":"a.js","old_string":"x","new_string":"y",}\n```');
+    assert.strictEqual(rep.ok, true);
+    assert.strictEqual(rep.repaired, true);
+    assert.strictEqual(rep.args.path, 'a.js');
+    const bad = gr.parseAndValidateToolArgs('write_file', '{"chemin":"C:/Users/.../x.js","contenu":"hi"}');
+    assert.strictEqual(bad.ok, false);
+    assert.ok(bad.error.includes('...'));
+
+    // A: Windows shell pre-flight
+    const lWin = gr.lintShellCommand('which node', true);
+    assert.strictEqual(lWin.severity, 'warn');
+    assert.ok(lWin.hint.includes('Get-Command'));
+
+    // B: Read-Before-Edit + Fuzzy patch ±10L
+    gr.markFileRead('c-eval', 'src/app.js');
+    assert.strictEqual(gr.wasFileRead('c-eval', 'src/app.js'), true);
+    assert.strictEqual(gr.wasFileRead('c-eval', 'src/other.js'), false);
+    const srcCode = Array.from({ length: 25 }, (_, i) => 'const line' + (i + 1) + ' = ' + (i + 1) + ';').join('\n');
+    const ctx = gr.findClosestPatchContext(srcCode, 'const line12 = 999;', 4);
+    assert.ok(ctx.includes('12: const line12 = 12;'));
+
+    // C + E: Auto-Context + Recency Anchor
+    const pack = gr.buildAutoContextPack({ os: 'Windows', shell: 'PowerShell 5.1', cwd: 'C:\\proj' });
+    assert.ok(pack.includes('<contexte_environnement>'));
+    assert.strictEqual(gr.buildRecencyAnchor({ objectif: 'Fix' }, 4), '');
+    const anc = gr.buildRecencyAnchor({ objectif: 'Fix' }, 7, [{ title: 'Verify', status: 'pending' }]);
+    assert.ok(anc.includes('<objectif_actif>') && anc.includes('Verify'));
+
+    // F: Model profiles + XML recovery
+    const prof = adapters.getModelProfile({ model: 'nvidia/nemotron-3.5-lightning-30b-a3b' }, 'nvidia');
+    assert.strictEqual(prof.family, 'reasoning_open');
+    const rec = gr.extractFallbackToolCalls('OK\n<tool_call>{"name":"list_dir","arguments":{"chemin":"."}}</tool_call>');
+    assert.strictEqual(rec.calls.length, 1);
+    assert.strictEqual(rec.calls[0].name, 'list_dir');
+
+    // G: Middle truncation + hints
+    const big = Array.from({ length: 100 }, (_, i) => 'L' + (i + 1)).join('\n');
+    const trunc = gr.middleTruncateLines(big, 15, 25);
+    assert.ok(trunc.includes('L1') && trunc.includes('L100') && trunc.includes('60 lignes masquées'));
+    return 'A-G guardrails (repair, pre-flight, fuzzy ±10L, recency, profiles, XML, middle-trunc) OK';
+  });
+
+  // 21. Clean Models: No Pollinations, No Auto, Clean NVIDIA Filter, Provider Grouping & Chevron >
+  await runEval('21. Clean Models (0 Pollinations, 0 Auto, Verified NVIDIA Filter, Chevron >)', () => {
+    const disc = require(path.join(ROOT, 'docs', 'provider-discovery.js'));
+    assert.strictEqual(disc.estModeleChat('google/gemma-3-12b-it', null, 'nvidia'), false, '404 NVIDIA filtré');
+    assert.strictEqual(disc.estModeleChat('nvidia/nemotron-3-ultra-550b-a55b', null, 'nvidia'), false, '404 NVIDIA filtré');
+    assert.strictEqual(disc.estModeleChat('nvidia/llama-3.1-nemoguard-8b-topic-control', null, 'nvidia'), false, 'guard filtré');
+    assert.strictEqual(disc.estModeleChat('nvidia/nemotron-3.5-lightning-30b-a3b', null, 'nvidia'), true, 'modèle NVIDIA valide conservé');
+
+    const shimSrc = fs.readFileSync(path.join(ROOT, 'docs', 'api-shim.js'), 'utf8');
+    assert.ok(!shimSrc.includes("provider: 'pollinations'"), 'aucun modèle pollinations dans MODELS');
+    const chatSrc = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'), 'utf8');
+    assert.ok(chatSrc.includes('LABELS_FOURNISSEURS'), 'classement par fournisseur actif');
+    const css = fs.readFileSync(path.join(ROOT, 'design', 'athena-demo.css'), 'utf8');
+    assert.ok(/\.athena-tool-group-chev\s*\{[\s\S]*?transform:\s*rotate\(0deg\)/.test(css), 'chevron groupe outils fermé = 0deg (>)');
+    assert.ok(/\.athena-tool-group\[open\]\s*>\s*\.athena-tool-group-summary\s+\.athena-tool-group-chev\s*\{[\s\S]*?transform:\s*rotate\(90deg\)/.test(css), 'chevron groupe outils ouvert = 90deg (v)');
+    return '0 pollinations, 0 auto, filtre NVIDIA 404/non-chat, classement fournisseur & chevron > OK';
   });
 
   const passed = results.filter((r) => r.ok).length;

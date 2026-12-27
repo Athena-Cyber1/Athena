@@ -330,6 +330,56 @@
   }
 
   /**
+   * Recherche un sous-agent par id exact, ou par rôle + extrait de mission.
+   * @param {string} [idOrRole]
+   * @param {string} [promptSnippet]
+   */
+  function findSubagentByHint(idOrRole, promptSnippet) {
+    const key = String(idOrRole || '').trim();
+    if (key) {
+      const exact = subagents.find((x) => x.id === key);
+      if (exact) return exact;
+    }
+    const snip = String(promptSnippet || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 60);
+    const roleLow = key.toLowerCase();
+    if (snip) {
+      const byPrompt = subagents.find((x) => String(x.prompt || '').replace(/\s+/g, ' ').trim().toLowerCase().includes(snip));
+      if (byPrompt) return byPrompt;
+    }
+    if (roleLow) {
+      const byRole = subagents.find((x) => String(x.role || '').toLowerCase() === roleLow || String(x.label || '').toLowerCase() === roleLow);
+      if (byRole) return byRole;
+    }
+    return subagents.length ? subagents[0] : null;
+  }
+
+  /**
+   * Ouvre directement le sous-agent ciblé (ou la section Sous-agents de la sidebar droite).
+   * @param {string} [idOrRole]
+   * @param {string} [promptSnippet]
+   */
+  function openSubagentsPanel(idOrRole, promptSnippet) {
+    const match = findSubagentByHint(idOrRole, promptSnippet);
+    if (match && openSubagentViewer(match.id)) return true;
+
+    const rside = document.getElementById('sidebar-droite');
+    const menuView = document.getElementById('rside-menu');
+    const secAgents = document.getElementById('rside-sec-agents');
+    if (!rside) return false;
+    if (typeof window !== 'undefined' && /** @type {any} */ (window).AthenaTauri && /** @type {any} */ (window).AthenaTauri.setBrowserVisible) {
+      try { /** @type {any} */ (window).AthenaTauri.setBrowserVisible(false); } catch {}
+    }
+    rside.querySelectorAll('.rside-vue').forEach((v) => { /** @type {HTMLElement} */ (v).hidden = true; });
+    rside.hidden = false;
+    if (menuView) menuView.hidden = false;
+    render();
+    if (secAgents && typeof secAgents.scrollIntoView === 'function') {
+      try { secAgents.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+    }
+    return true;
+  }
+
+  /**
    * @param {HTMLElement | null} listEl
    * @param {HTMLElement | null} countEl
    * @param {Array<any>} items
@@ -1151,6 +1201,8 @@
     cancelSubagent,
     cancelAllSubagents,
     openSubagentViewer,
+    findSubagentByHint,
+    openSubagentsPanel,
     spawnBgTask,
     cancelBgTask,
     buildSubagentSystem,

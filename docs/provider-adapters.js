@@ -23,16 +23,45 @@
 
   const FS_EXTRA_RE = /\b(supprim|effac|delet|remov|renom|deplac|déplac|move|mv\b|annul|revert|rollback|patch|diff)\b/i;
   const SUBAGENT_RE = /\b(sous[- ]?agent|subagent|délègu|delegat|parall[eè]le|audit|explor|recherch|analys|multi[- ]?fichier|complet|architecture|refactor)\b/i;
+  const PLAN_RE = /\b(plan|étapes|etapes|refactor|complet|projet|architecture|migration|impl[ée]mente|construis)\b/i;
 
   const READONLY_SUBAGENT_TOOLS = new Set(['read_file', 'grep', 'list_dir']);
   const FULL_SUBAGENT_TOOLS = new Set(['exec', 'read_file', 'grep', 'list_dir', 'write_file', 'edit_file', 'patch_file', 'run_file']);
+
+  /**
+   * Profil API par famille de modèle (Axe F) :
+   * adapte max_tokens, parallel_tool_calls, prompt caching et exposition d'outils.
+   * @param {any} entry
+   * @param {string} providerKey
+   * @returns {{ family: 'openai' | 'anthropic' | 'reasoning_open' | 'gemini' | 'fast_compact', maxTokens: number, parallelTools: boolean, leanTools: boolean, anthropicCache: boolean }}
+   */
+  function getModelProfile(entry, providerKey) {
+    const id = String((entry && (entry.model || entry.id)) || '').toLowerCase();
+    const pk = String(providerKey || (entry && entry.providerKey) || '').toLowerCase();
+    if (pk === 'anthropic' || id.includes('anthropic/') || id.includes('claude')) {
+      return { family: 'anthropic', maxTokens: 16384, parallelTools: true, leanTools: false, anthropicCache: true };
+    }
+    if (pk === 'openai' || /(?:^|\/)(gpt-4|gpt-5|o1|o3|o4)/.test(id)) {
+      return { family: 'openai', maxTokens: 32768, parallelTools: true, leanTools: false, anthropicCache: false };
+    }
+    if (pk === 'gemini' || id.includes('gemini-')) {
+      return { family: 'gemini', maxTokens: 32768, parallelTools: true, leanTools: false, anthropicCache: false };
+    }
+    if (/(nemotron|deepseek|qwen|kimi|glm-|qwq|thinking|reason|step-5|laguna)/.test(id)) {
+      return { family: 'reasoning_open', maxTokens: 24576, parallelTools: true, leanTools: false, anthropicCache: false };
+    }
+    if (/(mini|flash|8b|7b|4b|3b|2b|nano|small|haiku|lightning)/i.test(id)) {
+      return { family: 'fast_compact', maxTokens: 12288, parallelTools: true, leanTools: true, anthropicCache: false };
+    }
+    return { family: 'openai', maxTokens: 16384, parallelTools: true, leanTools: false, anthropicCache: false };
+  }
 
   /**
    * Sélectionne uniquement les schémas d'outils réellement pertinents pour ce tour (Lazy Tool Schemas).
    * Ne mute jamais le tableau d'origine.
    * @param {Array<any>} allTools
    * @param {Array<{ role?: string, content?: any }>} messages
-   * @param {{ toolsNeeded?: boolean, needBrowser?: boolean, fullSchema?: boolean, subagentToolsMode?: string | null }} [opts]
+   * @param {{ toolsNeeded?: boolean, needBrowser?: boolean, fullSchema?: boolean, leanTools?: boolean, subagentToolsMode?: string | null }} [opts]
    * @returns {Array<any>}
    */
   function selectToolSchemas(allTools, messages, opts) {
@@ -54,17 +83,19 @@
       .join('\n');
 
     const wantBrowser = Boolean(o.needBrowser) || /\bathena-browser\b|\bnavigateur\b|https?:\/\//i.test(recentText);
-    const wantSubagent = msgs.length >= 6 || SUBAGENT_RE.test(recentText) || /\bathena-subagent\b|\bspawn_subagent\b|\bcheck_subagent\b/i.test(recentText);
+    const wantSubagent = !o.leanTools && (msgs.length >= 6 || SUBAGENT_RE.test(recentText) || /\bathena-subagent\b|\bspawn_subagent\b|\bcheck_subagent\b/i.test(recentText));
     const wantFsExtra = msgs.length >= 4 || FS_EXTRA_RE.test(recentText);
+    const wantPlan = !o.leanTools && (msgs.length >= 4 || PLAN_RE.test(recentText));
 
     return allTools.filter((t) => {
       const name = t && t.function && t.function.name ? String(t.function.name) : '';
       if (!name) return false;
       if (CORE_TOOLS.has(name)) return true;
       if (name === 'browser') return wantBrowser;
+      if (name === 'update_plan') return wantPlan;
       if (name === 'spawn_subagent' || name === 'check_subagent' || name === 'delegate_research') return wantSubagent;
       if (name === 'patch_file' || name === 'revert_file' || name === 'delete_file' || name === 'move_file') return wantFsExtra;
-      return true;
+      return !o.leanTools;
     });
   }
 
@@ -131,7 +162,11 @@
   function normalizePayload(payload, entry, providerKey) {
     if (!payload || typeof payload !== 'object') return payload;
     delete payload.temperature;
-    if (Array.isArray(payload.tools) && payload.tools.length > 0 && providerKey !== 'pollinations') {
+    const prof = getModelProfile(entry, providerKey);
+    if (typeof payload.max_tokens !== 'number') {
+      payload.max_tokens = prof.maxTokens;
+    }
+    if (Array.isArray(payload.tools) && payload.tools.length > 0 && prof.parallelTools) {
       if (payload.parallel_tool_calls === undefined) {
         payload.parallel_tool_calls = true;
       }
@@ -186,6 +221,7 @@
   }
 
   const api = {
+    getModelProfile,
     selectToolSchemas,
     supportsAnthropicCacheControl,
     applyPromptCaching,

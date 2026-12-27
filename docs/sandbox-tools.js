@@ -113,9 +113,14 @@
       const normNeedle = needle.replace(/\r\n/g, '\n');
       const first = normOrig.indexOf(normNeedle);
       if (first < 0) {
+        let conseil = '';
+        if (root && root.AthenaGuardrails && typeof root.AthenaGuardrails.findClosestPatchContext === 'function') {
+          conseil = root.AthenaGuardrails.findClosestPatchContext(normOrig, normNeedle, 10);
+        }
         return {
           ok: false,
-          erreur: 'Bloc OLD introuvable dans ' + p + '. Relis le fichier avant de patcher.',
+          erreur: 'Bloc OLD introuvable dans ' + p + '. Relis le fichier avant de patcher.'
+            + (conseil ? ('\n' + conseil) : ''),
         };
       }
       const second = normOrig.indexOf(normNeedle, first + 1);
@@ -340,7 +345,12 @@
       }
     }
 
-    return { ok: erreurs.length === 0, erreurs };
+    const feedback = (!erreurs.length)
+      ? ''
+      : ((root && root.AthenaGuardrails && typeof root.AthenaGuardrails.formatSyntaxFeedback === 'function')
+        ? root.AthenaGuardrails.formatSyntaxFeedback(p, code, erreurs)
+        : erreurs.join('\n'));
+    return { ok: erreurs.length === 0, erreurs, feedback };
   }
 
   /* ---------- Exécution sandboxée dans le navigateur ---------- */

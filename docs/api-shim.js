@@ -207,7 +207,6 @@
   try { window.__athenaOrModelsBody = orModelsBody; } catch (eEmb) {}
 
   var PROVIDERS = {
-    pollinations: { base: 'https://text.pollinations.ai/openai', free: true, label: 'pollinations · gratuit', sse: true },
     groq:         { base: 'https://api.groq.com/openai/v1', label: 'groq · clé API', sse: true },
     openrouter:   { base: 'https://openrouter.ai/api/v1', label: 'openrouter · clé API', sse: true, extra: function () { return { 'HTTP-Referer': location.origin, 'X-Title': 'Athéna' }; } },
     openai:       { base: 'https://api.openai.com/v1', label: 'openai · clé API', sse: true },
@@ -227,8 +226,8 @@
       sse: true,
       payload: function (entry) {
         return entry && entry.efforts
-          ? { max_tokens: 32768, seed: 0, reasoning_effort: effortNvidia(entry) }
-          : { max_tokens: 32768, seed: 0 };
+          ? { max_tokens: 24576, seed: 0, reasoning_effort: effortNvidia(entry) }
+          : { max_tokens: 24576, seed: 0 };
       },
     },
   };
@@ -238,26 +237,23 @@
      et remplace entièrement ces entrées de secours par les vrais modèles actifs,
      fenêtres de contexte, efforts et capacités FC retournés par l'API. */
   var MODELS = [
-    { provider: 'pollinations', model: 'openai-fast', name: 'openai-fast (gratuit)', ctx: 131072 },
-    { provider: 'pollinations', model: 'openai', name: 'openai (gratuit)', ctx: 131072 },
-    { provider: 'groq', model: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b · groq', fc: true, ctx: 131072 },
-    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free', name: 'gemma-4-31b free · openrouter', fc: true, ctx: 262144, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'medium', payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
-    { provider: 'openrouter', model: 'qwen/qwen3.8-27b:free', name: 'qwen3.8-27b free · openrouter', chat: false },
-    { provider: 'openrouter', model: 'openrouter/free', name: 'free models router · openrouter', fc: true, ctx: 32768 },
-    { provider: 'openai', model: 'gpt-4o-mini', name: 'gpt-4o-mini · openai', fc: true, ctx: 128000 },
-    { provider: 'deepseek', model: 'deepseek-chat', name: 'deepseek-chat · deepseek', fc: true, ctx: 131072 },
-    { provider: 'mistral', model: 'mistral-small-latest', name: 'mistral-small · mistral', fc: true, ctx: 131072 },
-    { provider: 'together', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', name: 'llama-3.3-70b · together', fc: true, ctx: 131072 },
-    { provider: 'gemini', model: 'gemini-2.0-flash', name: 'gemini-2.0-flash · gemini', fc: true, ctx: 1048576 },
-    { provider: 'zai', model: 'glm-4.5-air', name: 'glm-4.5-air · zai', fc: true, ctx: 131072 },
-    { provider: 'cerebras', model: 'llama-3.3-70b', name: 'llama-3.3-70b · cerebras', fc: true, ctx: 131072 },
-    { provider: 'nebius', model: 'meta-llama/Llama-3.3-70B-Instruct', name: 'llama-3.3-70b · nebius', fc: true, ctx: 131072 },
-    { provider: 'xai', model: 'grok-3-mini', name: 'grok-3-mini · xai', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 131072 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'nemotron-3.5-lightning · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', name: 'nemotron-3.5-super 120b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro', name: 'kimi-k3.1-pro · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'qwen/qwen4-35b-a3b', name: 'qwen4-35b-a3b · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 262144 },
-    { provider: 'nvidia', model: 'deepseek-ai/deepseek-v4.1-flash', name: 'deepseek-v4.1-flash · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 131072 },
+    { provider: 'groq', model: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b', fc: true, ctx: 131072 },
+    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free', name: 'gemma-4-31b (free)', fc: true, ctx: 262144, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'medium', payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
+    { provider: 'openrouter', model: 'openrouter/free', name: 'free models router', fc: true, ctx: 32768 },
+    { provider: 'openai', model: 'gpt-4o-mini', name: 'gpt-4o-mini', fc: true, ctx: 128000 },
+    { provider: 'deepseek', model: 'deepseek-chat', name: 'deepseek-chat', fc: true, ctx: 131072 },
+    { provider: 'mistral', model: 'mistral-small-latest', name: 'mistral-small', fc: true, ctx: 131072 },
+    { provider: 'together', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', name: 'llama-3.3-70b', fc: true, ctx: 131072 },
+    { provider: 'gemini', model: 'gemini-2.0-flash', name: 'gemini-2.0-flash', fc: true, ctx: 1048576 },
+    { provider: 'zai', model: 'glm-4.5-air', name: 'glm-4.5-air', fc: true, ctx: 131072 },
+    { provider: 'cerebras', model: 'llama-3.3-70b', name: 'llama-3.3-70b', fc: true, ctx: 131072 },
+    { provider: 'nebius', model: 'meta-llama/Llama-3.3-70B-Instruct', name: 'llama-3.3-70b', fc: true, ctx: 131072 },
+    { provider: 'xai', model: 'grok-3-mini', name: 'grok-3-mini', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 131072 },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'nemotron-3.5-lightning-30b', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', name: 'nemotron-3.5-super-vl-120b', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'nemotron-3-nano-omni-30b', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'medium', ctx: 262144 },
+    { provider: 'nvidia', model: 'qwen/qwen4-35b-a3b', name: 'qwen4-35b-a3b', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 262144 },
+    { provider: 'nvidia', model: 'thinkingmachines/inkling-2-mini', name: 'inkling-2-mini', fc: true, ctx: 131072 },
   ];
 
   function keyFor(provider) {
@@ -684,8 +680,6 @@
      length » → la borne est abaissée seule, voir.ctxRefuse). */
   var LIMITE_DEFAUT = 262144;
   var LIMITES_CONTEXTE = {
-    'pollinations:openai-fast': 131072,
-    'pollinations:openai': 131072,
     'openai:gpt-4o-mini': 128000,
     'deepseek:deepseek-chat': 131072,
     'mistral:mistral-small-latest': 131072,
@@ -1372,6 +1366,31 @@
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'update_plan',
+        description: 'Déclare ou met à jour la liste ordonnée des étapes d\'une tâche complexe (suivi interne plan -> action -> vérification).',
+        parameters: {
+          type: 'object',
+          properties: {
+            steps: {
+              type: 'array',
+              description: 'Étapes ordonnées avec title et status (pending, in_progress, done, skipped)',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'skipped'] },
+                },
+                required: ['title', 'status'],
+              },
+            },
+          },
+          required: ['steps'],
+        },
+      },
+    },
   ];
   /* catalogue() recrée les entries À CHAQUE tour : le drapeau d'auto-guérison
      doit vivre ICI (module), sinon le provider rejette tools à chaque tour.
@@ -1385,9 +1404,13 @@
     if (entry && entry.fc && !entry._toolsIgnore && !outilsIgnores[entry.id]
         && c && !c.tools) {
       var listeOutils = OUTILS_SCHEMA;
-      if (opts && typeof window !== 'undefined' && window.AthenaProviderAdapters
+      if (typeof window !== 'undefined' && window.AthenaProviderAdapters
           && typeof window.AthenaProviderAdapters.selectToolSchemas === 'function') {
-        listeOutils = window.AthenaProviderAdapters.selectToolSchemas(OUTILS_SCHEMA, c.messages || [], opts);
+        var profF = typeof window.AthenaProviderAdapters.getModelProfile === 'function'
+          ? window.AthenaProviderAdapters.getModelProfile(entry, entry.providerKey || '')
+          : null;
+        var mergedOpts = Object.assign({}, opts || {}, profF && profF.leanTools ? { leanTools: true } : {});
+        listeOutils = window.AthenaProviderAdapters.selectToolSchemas(OUTILS_SCHEMA, c.messages || [], mergedOpts);
       }
       if (listeOutils && listeOutils.length) {
         c.tools = listeOutils;
@@ -1440,17 +1463,40 @@
   var EST_WIN_HOTE = (typeof navigator !== 'undefined' && /Win/i.test(navigator.userAgent || navigator.platform || ''));
 
   /* Traduction en blocs : EXACTEMENT le même objet texte que la voie historique
-     — le parseur chat-demo, l'exécuteur et la mémoire n'ont rien à savoir. */
+     — le parseur chat-demo, l'exécuteur et la mémoire n'ont rien à savoir.
+     Axe A : auto-réparation JSON + validation stricte (aucun appel invalide n'est avalé en silence). */
   function toolCallsVersBlocs(appels) {
     var morceaux = [];
+    var gr = (typeof window !== 'undefined' && window.AthenaGuardrails) ? window.AthenaGuardrails : null;
     for (var iB = 0; iB < (appels || []).length; iB++) {
       var a = appels[iB];
       if (!a || !a.name) continue;
+      var nom = String(a.name).trim();
       var obj = null;
-      try { obj = JSON.parse(a.args || '{}'); } catch (eTC) { obj = null; }
-      if (!obj) continue; /* arguments illisibles → rien à exécuter (repli) */
-      var nom = String(a.name);
-      if (nom === 'exec') {
+      if (gr && typeof gr.parseAndValidateToolArgs === 'function') {
+        var val = gr.parseAndValidateToolArgs(nom, a.args != null ? a.args : (a.function && a.function.arguments));
+        if (!val.ok || !val.args) {
+          morceaux.push('```athena-tool-error\n' + val.error + '\n```');
+          continue;
+        }
+        obj = val.args;
+      } else {
+        try { obj = JSON.parse(a.args || '{}'); } catch (eTC) { obj = null; }
+        if (!obj) {
+          morceaux.push('```athena-tool-error\n[ERREUR OUTIL ' + nom + '] Arguments JSON invalides. Corrige le format JSON et réessaie.\n```');
+          continue;
+        }
+      }
+      if (nom === 'update_plan') {
+        var stList = Array.isArray(obj.steps) ? obj.steps : [];
+        if (stList.length) {
+          var lignesPlan = stList.map(function (s) {
+            var mark = (s && s.status === 'done') ? '[x]' : ((s && s.status === 'in_progress') ? '[-]' : '[ ]');
+            return '- ' + mark + ' ' + String((s && s.title) || '').trim();
+          });
+          morceaux.push('```athena-plan\n' + lignesPlan.join('\n') + '\n```');
+        }
+      } else if (nom === 'exec') {
         if (obj.commande) {
           var cmdT = String(obj.commande);
           var fE = cloturePour(cmdT);
@@ -2066,8 +2112,11 @@
          cut 50 % → 0 %, chars ×2. On injecte donc 16384 quand ni l'entrée
          ni le provider payload ne fixe de plafond. Pollinations est exempt :
          son relais /api/relais conserve son propre défaut 8192. */
-      if (typeof c.max_tokens !== 'number' && pk !== 'pollinations') {
-        c.max_tokens = 32768;
+      if (typeof c.max_tokens !== 'number') {
+        var profTok = (typeof window !== 'undefined' && window.AthenaProviderAdapters && typeof window.AthenaProviderAdapters.getModelProfile === 'function')
+          ? window.AthenaProviderAdapters.getModelProfile(entry, pk)
+          : null;
+        c.max_tokens = (profTok && profTok.maxTokens) ? profTok.maxTokens : 24576;
       }
       /* v20261007 (§8.5-1, effort transmis) : l'effort du HUD n'arrivait
          JAMAIS chez openrouter (reasoning: null en trace) - seul NVIDIA
@@ -2115,7 +2164,7 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
          final d'usage QUE si stream_options.include_usage est demandé ;
          sans lui la trace reste usage:null et la part « flemme » invisible.
          Même exemption que max_tokens (pollinations a son propre relais). */
-      if (enFlux && pk !== 'pollinations' && !c.stream_options) {
+      if (enFlux && !c.stream_options) {
         c.stream_options = { include_usage: true };
       }
       /* Température retirée de toutes les requêtes API : chaque modèle garde
@@ -2157,6 +2206,11 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
     var m = (d && d.error && d.error.message) || t.slice(0, 180) || ('HTTP ' + r.status);
     var err = new Error(entry.provider + ' ' + r.status + ' : ' + m);
     err.status = r.status;
+    if (r.status === 404 && entry && entry.providerKey && entry.model
+        && typeof window !== 'undefined' && window.AthenaDiscovery
+        && typeof window.AthenaDiscovery.marquerModeleIndisponible === 'function') {
+      try { window.AthenaDiscovery.marquerModeleIndisponible(entry.providerKey, entry.model); } catch (_) {}
+    }
     /* v1.2 (pleine puissance) : le provider peut REFUSER un contexte que
        nous pensions accepter (fenêtre réelle < notre estimation). On
        marque l'erreur pour que l'appelant re-compresse au lieu d'abandonner
@@ -2264,7 +2318,15 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
       if (c && Array.isArray(c.tool_calls) && c.tool_calls.length) {
         try { entry._toolCalls = c.tool_calls; } catch (_) {}
       }
-      var blocsNT = toolCallsVersBlocs(c && c.tool_calls);
+      var callsExtraNS = [];
+      if (txt && typeof window !== 'undefined' && window.AthenaGuardrails && typeof window.AthenaGuardrails.extractFallbackToolCalls === 'function') {
+        var recNS = window.AthenaGuardrails.extractFallbackToolCalls(String(txt));
+        if (recNS.calls && recNS.calls.length) {
+          txt = recNS.cleanedText;
+          callsExtraNS = recNS.calls;
+        }
+      }
+      var blocsNT = toolCallsVersBlocs((c && c.tool_calls ? c.tool_calls : []).concat(callsExtraNS));
       if (blocsNT) txt = (txt ? String(txt) + '\n\n' : '') + blocsNT;
       return txt ? String(txt) : '';
     }
@@ -2484,6 +2546,15 @@ if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entr
         var remThink = thinkSplitter.flush();
         if (remThink.reasoning) pensee += remThink.reasoning;
         if (remThink.content) { annoncerFinPensee(); contenu += remThink.content; }
+      }
+      if (contenu && typeof window !== 'undefined' && window.AthenaGuardrails && typeof window.AthenaGuardrails.extractFallbackToolCalls === 'function') {
+        var recSSE = window.AthenaGuardrails.extractFallbackToolCalls(contenu);
+        if (recSSE.calls && recSSE.calls.length) {
+          contenu = recSSE.cleanedText;
+          for (var irs = 0; irs < recSSE.calls.length; irs++) {
+            appelsNT.push({ id: 'call_xml_' + Date.now().toString(36) + '_' + irs, name: recSSE.calls[irs].name, args: recSSE.calls[irs].args });
+          }
+        }
       }
       var tcNatifs = formaterToolCallsNatifs(appelsNT);
       if (tcNatifs.length) {
@@ -2832,16 +2903,15 @@ function saturation(err) {
          cran par requête : les modèles réellement fonctionnels circulent,
          les morts (score négatif) restent derrière. */
       candidats = tournerEgaux(candidats);
-      var orPremier = null, pollPremier = null, autrePremier = null, nvPremier = null;
+      var orPremier = null, autrePremier = null, nvPremier = null;
       for (var k = 0; k < candidats.length; k++) {
         var ce = candidats[k];
         var estOrFree = ce.providerKey === 'openrouter' && OR_FREE.indexOf(ce.model) >= 0;
         if (estOrFree && !orPremier) orPremier = ce;
-        else if (!estOrFree && ce.providerKey === 'pollinations' && !pollPremier) pollPremier = ce;
         else if (!estOrFree && ce.providerKey === 'nvidia' && !nvPremier) nvPremier = ce;
         else if (!estOrFree && !autrePremier) autrePremier = ce;
       }
-      var ordre = [orPremier, pollPremier, autrePremier, nvPremier].filter(Boolean);
+      var ordre = [orPremier, autrePremier, nvPremier].filter(Boolean);
       /* v20261004 : la préférence statique ne prime plus sur la RÉALITÉ —
          un modèle à -1 (dernier échec) part après un modèle jamais essayé
          ou validé, même s'il est « théoriquement » le plus fiable. */
@@ -3149,6 +3219,23 @@ function saturation(err) {
       repoMap = window.AthenaHarness.filtrerRepoMap(repoMap, derniereReqUser, wmActifs, 18);
     }
     var premiereEntreeFC = Boolean(plan && plan.chaine && plan.chaine[0] && plan.chaine[0].fc && ((outilsDemandes && !body.subagent) || allowSubTools));
+    var autoCtxPack = '';
+    if (typeof window !== 'undefined' && window.AthenaGuardrails && typeof window.AthenaGuardrails.buildAutoContextPack === 'function') {
+      var topFilesPack = [];
+      if (repoMap) {
+        var rmLines = String(repoMap).split(/\r?\n/);
+        for (var irm = 0; irm < rmLines.length && topFilesPack.length < 8; irm++) {
+          var mt = rmLines[irm].match(/^-\s+([^\s\[]+)/);
+          if (mt) topFilesPack.push(mt[1]);
+        }
+      }
+      autoCtxPack = window.AthenaGuardrails.buildAutoContextPack({
+        os: EST_WIN_HOTE ? 'Windows' : 'Linux/macOS',
+        shell: EST_WIN_HOTE ? 'PowerShell 5.1 (utilise `;`, pas `&&`, et Get-Command/Remove-Item)' : 'POSIX sh/bash',
+        cwd: dossierProjet || '',
+        topFiles: topFilesPack,
+      });
+    }
     var consignes = staticSysteme;
     if (typeof window !== 'undefined' && window.AthenaPromptBuilder && typeof window.AthenaPromptBuilder.buildSystemPrompt === 'function') {
       var built = window.AthenaPromptBuilder.buildSystemPrompt({
@@ -3156,6 +3243,7 @@ function saturation(err) {
         nativeTools: premiereEntreeFC,
         needBrowser: needNav,
         cwd: dossierProjet,
+        autoContextPack: autoCtxPack,
         repoMap: repoMap,
         projectMemory: projMemTxt,
         workingMemory: wmTxt,

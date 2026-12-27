@@ -14,6 +14,7 @@
   "include": [
     "docs/store.js",
     "docs/athena-api.js",
+    "docs/harness-guardrails.js",
     "docs/harness-pruner.js",
     "docs/file-viewer.js",
     "docs/agent-working.js",

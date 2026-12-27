@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227h" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227h" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227j" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227j" />
   <style>
     :root {
       --font-geist-sans: "Inter", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -178,16 +178,8 @@
 
         <div id="msgs" class="msgs" role="log" aria-live="polite" aria-label="Fil de discussion"></div>
 
-        <!-- Composeur Pill (minimal & rétractable) + Barre basse contextuelle -->
+        <!-- Composeur Pill + Barre basse contextuelle -->
         <form id="form" class="composeur">
-          <button
-            id="btn-retract-composeur"
-            type="button"
-            class="composeur-retract-handle"
-            aria-expanded="true"
-            title="Rétracter / déployer la barre de saisie (Alt+Z)"
-            aria-label="Rétracter ou déployer la barre de saisie"
-          ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
           <div class="composeur-carte composeur-pill" data-layout="pill">
             <div id="file-preview" class="file-preview" aria-live="polite"></div>
             <div class="composeur-pill-ligne">
@@ -221,7 +213,7 @@
                   <!-- Menu unifié Modèle + Effort (Figma) -->
                   <div class="hud-reglages-wrap hud-reglages-bas">
                     <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Modèle & Effort">
-                      <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">auto</span></span>
+                      <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">Modèle</span></span>
                       <span id="effort-actif-nom" class="reglage-val" hidden>medium</span>
                       <span class="modele-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
                     </button>
@@ -459,35 +451,36 @@
       </aside>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261227h"></script>
-    <script src="./store.js?v=20261227h"></script>
-    <script src="./athena-api.js?v=20261227h"></script>
-    <script src="./keys.js?v=20261227h"></script>
-    <script src="./completion-engine.js?v=20261227h"></script>
-    <script src="./sandbox-tools.js?v=20261227h"></script>
-    <script src="./harness-pruner.js?v=20261227h"></script>
-    <script src="./sse-parser.js?v=20261227h"></script>
-    <script src="./provider-adapters.js?v=20261227h"></script>
-    <script src="./provider-discovery.js?v=20261227h"></script>
-    <script src="./system-prompt-builder.js?v=20261227h"></script>
-    <script src="./agent-loop.js?v=20261227h"></script>
-    <script src="./browser-stream.js?v=20261227h"></script>
-    <script src="./api-shim.js?v=20261227h"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261227h"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227h"></script>
-    <script src="./file-viewer.js?v=20261227h"></script>
-    <script src="./agent-working.js?v=20261227h"></script>
-    <script src="./modals-ui.js?v=20261227h"></script>
-    <script src="./chat-export.js?v=20261227h"></script>
-    <script src="./skills-mcp-ui.js?v=20261227h"></script>
-    <script src="./conversation-store.js?v=20261227h"></script>
-    <script src="./chat-demo.js?v=20261227h"></script>
-    <script src="./browser-panel.js?v=20261227h"></script>
-    <script src="./ux-plus.js?v=20261227h"></script>
-    <script src="./git-memory.js?v=20261227h"></script>
-    <script src="./pty-terminal.js?v=20261227h"></script>
-    <script src="./button-guard.js?v=20261227h"></script>
-    <script src="./orchestrator.js?v=20261227h"></script>
+    <script src="./tauri-bridge.js?v=20261227j"></script>
+    <script src="./store.js?v=20261227j"></script>
+    <script src="./athena-api.js?v=20261227j"></script>
+    <script src="./keys.js?v=20261227j"></script>
+    <script src="./completion-engine.js?v=20261227j"></script>
+    <script src="./harness-guardrails.js?v=20261227j"></script>
+    <script src="./sandbox-tools.js?v=20261227j"></script>
+    <script src="./harness-pruner.js?v=20261227j"></script>
+    <script src="./sse-parser.js?v=20261227j"></script>
+    <script src="./provider-adapters.js?v=20261227j"></script>
+    <script src="./provider-discovery.js?v=20261227j"></script>
+    <script src="./system-prompt-builder.js?v=20261227j"></script>
+    <script src="./agent-loop.js?v=20261227j"></script>
+    <script src="./browser-stream.js?v=20261227j"></script>
+    <script src="./api-shim.js?v=20261227j"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261227j"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227j"></script>
+    <script src="./file-viewer.js?v=20261227j"></script>
+    <script src="./agent-working.js?v=20261227j"></script>
+    <script src="./modals-ui.js?v=20261227j"></script>
+    <script src="./chat-export.js?v=20261227j"></script>
+    <script src="./skills-mcp-ui.js?v=20261227j"></script>
+    <script src="./conversation-store.js?v=20261227j"></script>
+    <script src="./chat-demo.js?v=20261227j"></script>
+    <script src="./browser-panel.js?v=20261227j"></script>
+    <script src="./ux-plus.js?v=20261227j"></script>
+    <script src="./git-memory.js?v=20261227j"></script>
+    <script src="./pty-terminal.js?v=20261227j"></script>
+    <script src="./button-guard.js?v=20261227j"></script>
+    <script src="./orchestrator.js?v=20261227j"></script>
   </div>
 </body>
 </html>

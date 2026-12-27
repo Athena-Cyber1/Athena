@@ -13,9 +13,9 @@
 
   const NATIVE_FC_DIRECTIVE =
     'Tu es Athéna, assistant d\'ingénierie autonome. Utilise tes outils natifs (function calling) directement — '
-    + 'préfère `edit_file` à `write_file` pour modifier un fichier existant, regroupe les lectures indépendantes en parallèle, '
-    + 'délègue les recherches ou revues complexes via `spawn_subagent`, vérifie toujours tes modifications avant de conclure, '
-    + 'et réponds dans la langue de l\'utilisateur de façon complète et vérifiée.';
+    + 'lis toujours un fichier (`read_file`) avant de le modifier, préfère `edit_file` à `write_file` sur un fichier existant, '
+    + 'regroupe les lectures indépendantes en parallèle, délègue les recherches ou revues complexes via `spawn_subagent`, '
+    + 'vérifie toujours tes modifications avant de conclure, et réponds dans la langue de l\'utilisateur de façon complète et vérifiée.';
 
   /**
    * @typedef {Object} PromptBuildInput
@@ -23,6 +23,7 @@
    * @property {boolean} [nativeTools]
    * @property {boolean} [needBrowser]
    * @property {string} [cwd]
+   * @property {string} [autoContextPack]
    * @property {string} [repoMap]
    * @property {string} [projectMemory]
    * @property {string} [workingMemory]
@@ -48,6 +49,11 @@
     const cwd = String(o.cwd || '').trim();
     if (cwd) {
       staticParts.push('PROJET ACTIF : ' + cwd + ' (tous les chemins relatifs opèrent dans ce dossier).');
+    }
+
+    const ctxPack = String(o.autoContextPack || '').trim();
+    if (ctxPack) {
+      staticParts.push(ctxPack.slice(0, 1200));
     }
 
     const projMem = String(o.projectMemory || '').trim();

@@ -2835,6 +2835,12 @@ function creerBlocCode(langage, code, paramsExtra) {
      ou consultation (```athena-subagent-check id="..." wait=true).
      Affichage ultra-sobre 1 ligne : zéro conversation du sous-agent dans le chat principal. */
   const langLowerSA = (langage || '').toLowerCase();
+  if (langLowerSA === 'athena-tool-error') {
+    pre.classList.add('tool-error-bloc');
+    pre.hidden = true;
+    pre.appendChild(codeEl);
+    return pre;
+  }
   if (langLowerSA === 'athena-subagent' || langLowerSA === 'athena-subagent-check') {
     pre.classList.add('subagent-bloc', 'subagent-pill');
     if (langLowerSA === 'athena-subagent-check') pre.dataset.subagentCheck = '1';
@@ -2918,6 +2924,14 @@ function creerBlocCode(langage, code, paramsExtra) {
     tiroir.appendChild(tiroirInner);
     pre.appendChild(tiroir);
     const basculerOutil = () => {
+      if (estSA) {
+        const pSa = lireParamsBloc(paramsExtra || '');
+        const cibleSa = (pre.dataset && pre.dataset.subagentId) || (pSa.id || pSa.role || 'assistant');
+        if (window.AthenaOrchestrator && typeof window.AthenaOrchestrator.openSubagentsPanel === 'function') {
+          window.AthenaOrchestrator.openSubagentsPanel(cibleSa, code);
+        }
+        return;
+      }
       const ouvert = pre.classList.toggle('deplie');
       tete.setAttribute('aria-expanded', ouvert ? 'true' : 'false');
     };
@@ -3536,13 +3550,17 @@ async function lireFluxExec(corpsFlux, terminal) {
 /* Finalisation commune (flux ou JSON) : trace repliable + persistance. */
 function conclureExec(codeEl, brut, d, auto, convoId) {
   const preTerm = codeEl && codeEl.closest ? codeEl.closest('pre') : null;
-  if (preTerm && preTerm.classList && preTerm.classList.contains('sh-term')) {
+  if (preTerm && preTerm.classList && (preTerm.classList.contains('sh-term') || preTerm.classList.contains('exec-bloc'))) {
     const zone = obtenirZoneSortieOutil(preTerm);
     const ok = d && d.ok !== false && (d.code == null || d.code === 0);
     const txt = [d && d.stdout, d && d.stderr].filter(Boolean).join('\n')
       || (ok ? '(sortie vide — code 0)' : '(échec)');
     zone.textContent = couperTeteQueue(txt, 8000);
     zone.className = 'exec-sortie' + (ok ? '' : ' err');
+    preTerm.classList.remove('en-cours');
+    preTerm.classList.add('deplie');
+    const teteT = preTerm.querySelector(':scope > .code-tete');
+    if (teteT) teteT.setAttribute('aria-expanded', 'true');
   } else {
     const ancienneZone = preTerm?.querySelector('.exec-sortie');
     if (ancienneZone) ancienneZone.remove();
@@ -3809,6 +3827,14 @@ async function lancerCommandeLocale(commande, bouton, codeEl, opts) {
        flux qui cale laisse le bouton sur '…' pour toujours. */
     const BORNE_FLUX_MS = 90000;
   try {
+    /* Axe A — Pre-Flight Linter shell avant exécution */
+    if (typeof window !== 'undefined' && window.AthenaGuardrails && typeof window.AthenaGuardrails.lintShellCommand === 'function') {
+      const estWin = /Win/i.test((navigator && (navigator.userAgent || navigator.platform)) || '');
+      const lintRes = window.AthenaGuardrails.lintShellCommand(brut, estWin);
+      if (lintRes && lintRes.severity === 'block') {
+        return echec('[PRE-FLIGHT] ' + lintRes.hint);
+      }
+    }
     /* En mode manuel (!auto), on sonde confirme:false pour obtenir le nonce
        et afficher la modale. En mode auto, on évite le double-exec (en mode
        --auto, confirme:false exécuterait déjà la commande) : on envoie
@@ -4067,6 +4093,9 @@ async function lancerLectureLocale(texte, bouton, codeEl, opts) {
       const fichier = p.fichier || p.chemin || p.path || p.file;
       if (!fichier) {
         return finir({ commande, lecture: true, type, ok: false, code: null, stdout: '', stderr: 'athena-read : argument fichier="chemin" manquant (optionnel debut= fin= max=)', duree_ms: Date.now() - debut, meta: {} });
+      }
+      if (typeof window !== 'undefined' && window.AthenaGuardrails && typeof window.AthenaGuardrails.markFileRead === 'function') {
+        try { window.AthenaGuardrails.markFileRead(convoId, fichier); } catch (_) {}
       }
       const cwdActifR = dossierActif();
       urlL = '/api/read?chemin=' + encodeURIComponent(fichier)
@@ -4512,6 +4541,7 @@ async function lancerSousAgent(texte, bouton, codeEl, opts) {
   const majPilule = (item) => {
     if (!item) return;
     subId = item.id || subId;
+    if (pre && subId) pre.dataset.subagentId = subId;
     attacherBtnInspecter();
     const nbO = Array.isArray(item.steps) ? item.steps.length : 0;
     const sec = ((item.duree_ms || 0) / 1000).toFixed(1) + ' s';
@@ -4635,7 +4665,7 @@ async function lancerSousAgent(texte, bouton, codeEl, opts) {
 
 function autoExecBlocs(bulleEl, opts) {
   const secOnly = Boolean(opts && (opts.lectureSeule || opts.securiseUniquement));
-  const sel = secOnly ? '.read-bloc, .run-bloc, .subagent-bloc' : '.exec-bloc, .nav-bloc, .read-bloc, .run-bloc, .subagent-bloc';
+  const sel = secOnly ? '.read-bloc, .run-bloc, .subagent-bloc, .tool-error-bloc' : '.exec-bloc, .nav-bloc, .read-bloc, .run-bloc, .subagent-bloc, .tool-error-bloc';
   const blocs = bulleEl ? [...bulleEl.querySelectorAll(sel)] : [];
   if (!blocs.length) return Promise.resolve([]);
   const convo = conversationOuverte();
@@ -4644,6 +4674,13 @@ function autoExecBlocs(bulleEl, opts) {
     const resultats = [];
     const eligibles = [];
     for (const pre of blocs) {
+      if (pre.classList.contains('tool-error-bloc')) {
+        if (pre.dataset.execAuto === '1') continue;
+        pre.dataset.execAuto = '1';
+        const msgErr = (pre.textContent || '').trim() || '[ERREUR OUTIL] Arguments invalides.';
+        resultats.push({ commande: 'tool_validation', ok: false, code: 1, stdout: '', stderr: msgErr, duree_ms: 0 });
+        continue;
+      }
       const codeEl = pre.querySelector('code');
       const bouton = pre.querySelector('.code-exec');
       if (!codeEl || !bouton || pre.dataset.execAuto === '1') continue;
@@ -4756,8 +4793,15 @@ function couperTeteQueue(t, n) {
     + t.slice(-moitie);
 }
 function corpsPourModele(d, repete, limiteOutil) {
-  const sortie = String((d && d.stdout) || '');
-  const err = String((d && d.stderr) || '');
+  const sortieBrute = String((d && d.stdout) || '');
+  const errBrute = String((d && d.stderr) || '');
+  const gr = (typeof window !== 'undefined' && window.AthenaGuardrails) ? window.AthenaGuardrails : null;
+  const sortie = (gr && typeof gr.middleTruncateLines === 'function')
+    ? gr.middleTruncateLines(sortieBrute, 25, 45)
+    : sortieBrute;
+  const err = (gr && typeof gr.middleTruncateLines === 'function')
+    ? gr.middleTruncateLines(errBrute, 15, 30)
+    : errBrute;
   const maxS = (typeof limiteOutil === 'number' && limiteOutil >= 2000) ? limiteOutil : MAX_SORTIE_EXEC_MODELE;
   const coupe = (t) => (t.length > maxS ? couperTeteQueue(t, maxS) : t);
   if (d && d.sousAgent) {
@@ -4822,6 +4866,10 @@ function corpsPourModele(d, repete, limiteOutil) {
   corps.push('duree_ms : ' + ((d && d.duree_ms) == null ? 'n/c' : d.duree_ms));
   if (sortie.trim()) corps.push('stdout :\n' + coupe(sortie));
   if (err.trim()) corps.push('stderr :\n' + coupe(err));
+  if (d && d.ok === false && err.trim() && gr && typeof gr.inferErrorNextHint === 'function') {
+    const nextHint = gr.inferErrorNextHint(err, String((d && d.commande) || ''));
+    if (nextHint) corps.push(nextHint);
+  }
   if (!sortie.trim() && !err.trim()) corps.push('(aucune sortie)');
   /* §8.7-5 (vérification après effet) : après une écriture, le harnais a
      RE-LU le fichier sur disque — la preuve vient de l'outil, jamais du
@@ -5112,12 +5160,17 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
     ? ('=== RÉSULTATS DE CE TOUR (' + nbCourant + ' actions — ce sont ceux qui comptent) ===')
     : '=== RÉSULTAT DE TA DERNIÈRE COMMANDE (c\'est celui-là qui compte) ===';
   let alerteStagnation = '';
+  let ancreRecence = '';
   let toolResultsNatifs = null;
   if (typeof window !== 'undefined' && window.AthenaHarness) {
     try {
       if (typeof window.AthenaHarness.enregistrerResultatsTour === 'function') {
         const diagStag = window.AthenaHarness.enregistrerResultatsTour(convo.id, resultats);
         if (diagStag && diagStag.alerte) alerteStagnation = '\n\n' + diagStag.alerte;
+        if (typeof window.AthenaGuardrails !== 'undefined' && typeof window.AthenaGuardrails.buildRecencyAnchor === 'function') {
+          const anc = window.AthenaGuardrails.buildRecencyAnchor(diagStag && diagStag.memoire, rounds, []);
+          if (anc) ancreRecence = '\n\n' + anc;
+        }
       }
       const dernierAssist = convo.messages[convo.messages.length - 1];
       if (dernierAssist && dernierAssist.role === 'assistant' && Array.isArray(dernierAssist.tool_calls) && dernierAssist.tool_calls.length
@@ -5132,6 +5185,7 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
       + 'elles étaient : ' + convo._cmdExecutees.slice(0, anciens).map((c) => c.slice(0, 90)).join(' | ') + '.'
       : '') + '\n\n'
     + titreCourant + '\n' + (courantBlocs.join('\n\n') || '(aucun)')
+    + ancreRecence
     + (precedents.length
       ? '\n\n=== RÉSULTATS DES TOURS PRÉCÉDENTS (contexte) ===\n'
         + precedents.join('\n\n')
@@ -7286,14 +7340,41 @@ function bulle(role, contenu, outil, meta, options) {
     const corps = document.createElement('div');
     corps.className = 'md';
     corps.appendChild(formater(contenu));
+    /* Ré-hydratation des résultats sauvegardés (stdout/stderr) dans les blocs shell/outils
+       pour que le résultat des commandes shell reste toujours visible après rechargement. */
+    if (meta && Array.isArray(meta.traces) && meta.traces.length) {
+      const pres = [...corps.querySelectorAll('pre.outil-ligne:not(.subagent-bloc)')];
+      const utilises = new Set();
+      meta.traces.forEach((tr) => {
+        if (!tr || typeof tr !== 'object') return;
+        const cmdTr = String(tr.commande || '').trim();
+        let cible = pres.find((p) => {
+          if (utilises.has(p)) return false;
+          const cTxt = String((p.querySelector('code') && p.querySelector('code').textContent) || '').trim();
+          return cTxt && (cTxt === cmdTr || cmdTr.includes(cTxt) || cTxt.includes(cmdTr));
+        });
+        if (!cible) cible = pres.find((p) => !utilises.has(p));
+        if (!cible) return;
+        utilises.add(cible);
+        const zone = obtenirZoneSortieOutil(cible);
+        const ok = tr.ok !== false && (tr.code == null || tr.code === 0);
+        const txt = [tr.stdout, tr.stderr].filter(Boolean).join('\n')
+          || (ok ? '(sortie vide — code 0)' : '(échec)');
+        if (zone) {
+          zone.textContent = couperTeteQueue(txt, 8000);
+          zone.className = 'exec-sortie' + (ok ? '' : ' err');
+        }
+        if (cible.classList.contains('sh-term') || cible.classList.contains('exec-bloc')) {
+          cible.classList.add('deplie');
+          const teteC = cible.querySelector(':scope > .code-tete');
+          if (teteC) teteC.setAttribute('aria-expanded', 'true');
+        }
+      });
+    }
     regrouperOutilsDansConteneur(corps);
     b.appendChild(corps);
   } else {
     b.textContent = contenu; // un message TAPÉ n'est pas du Markdown
-  }
-  if (meta && Array.isArray(meta.traces) && meta.traces.length) {
-    /* Supprimé : les blocs outils portent déjà leur propre sortie sans doublon « Exécuté N commandes ». */
-
   }
   /* v9.5 : fichiers joints du message (affichés, pas cousus dans le texte) */
   if (meta && meta.attachments && meta.attachments.length) {
@@ -9193,36 +9274,6 @@ function fusionnerGroupesOutilsSuite(suiteBox) {
   }
 }
 
-/* Composeur rétractable (Alt+Z) */
-(function initComposeurRetractable() {
-  const btnRetract = document.getElementById('btn-retract-composeur');
-  const formEl = document.getElementById('form');
-
-  const appliquerRetractComposeur = (retracte) => {
-    if (!formEl) return;
-    const on = Boolean(retracte);
-    formEl.classList.toggle('composeur-retracte', on);
-    if (btnRetract) btnRetract.setAttribute('aria-expanded', on ? 'false' : 'true');
-  };
-
-  if (btnRetract) {
-    btnRetract.addEventListener('click', () => {
-      const next = !(formEl && formEl.classList.contains('composeur-retracte'));
-      appliquerRetractComposeur(next);
-    });
-  }
-  if (saisieEl && formEl) {
-    saisieEl.addEventListener('focus', () => {
-      if (formEl.classList.contains('composeur-retracte')) appliquerRetractComposeur(false);
-    });
-  }
-  window.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      if (btnRetract) btnRetract.click();
-    }
-  });
-})();
 gererCompteEl.addEventListener('click', () => {
   menuCompteEl.hidden = true;
   ouvrirCompteEl.setAttribute('aria-expanded', 'false');
@@ -9495,19 +9546,11 @@ try {
    compression réelle part à 95 % de 262144. */
 const LIMITE_DEFAUT_CTX = 262144;
 const LIMITES_CTX = {
-  'pollinations:openai-fast': 131072, 'pollinations:openai': 131072,
   'openrouter:google/gemma-4-31b-it:free': 262144, 'openrouter:google/gemma-4-26b-a4b-it:free': 262144,
-  'openrouter:qwen/qwen3.8-27b:free': 262144,
   'openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': 262144,
-  'openrouter:nvidia/nemotron-3-ultra-550b-a55b:free': 1048576,
   'openrouter:nvidia/nemotron-3-super-120b-a12b:free': 262144,
   'openrouter:nvidia/nemotron-3.5-lightning:free': 1048576,
-  'openrouter:nvidia/nemotron-3.5-content-safety:free': 131072,
-  'openrouter:poolside/laguna-s-2.1:free': 262144, 'openrouter:poolside/laguna-xs-2.1:free': 262144,
-  'openrouter:cohere/north-mini-code:free': 262144,
-  'openrouter:inclusionai/ling-3.0-flash-sante:free': 262144, 'openrouter:inclusionai/ling-3.0-flash-fin:free': 262144,
-  'openrouter:dots-studio/dots-3-note-preview:free': 524288, 'openrouter:liquid/lfm-2.5-2.6b:free': 65536,
-  'openrouter:stealth/space-bunny-alpha': 1048576, 'openrouter:openrouter/free': 32768,
+  'openrouter:openrouter/free': 32768,
 };
 let modeleChoisi = null;
 let hudCharge = false;
@@ -9517,21 +9560,17 @@ try {
   if (brut && typeof brut.id === 'string' && brut.id !== 'auto'
       && /^[A-Za-z0-9._:/\-]+$/.test(brut.id) && brut.id.length <= 120
       && typeof brut.name === 'string') {
-    /* v20260928 : tokenrouter retiré (quota épuisé) — un vieux choix
-       mémorisé ne doit plus être rejoué (403 à chaque message). */
-    if (!brut.id.startsWith('tokenrouter:')) {
-      /* v1.2 (anti-bâclage, item 15) : le drapeau local est conservé pour
-         la jauge de contexte (num_ctx du modèle local). */
+    if (!brut.id.startsWith('tokenrouter:') && !brut.id.startsWith('pollinations:')) {
       modeleChoisi = { id: brut.id, name: brut.name.slice(0, 80), local: brut.local === true };
     } else {
       try { localStorage.removeItem(CLE_MODELE); } catch {}
     }
   }
-} catch { /* stockage optionnel — « auto » par défaut */ }
+} catch { /* stockage optionnel */ }
 
 function majBadgeModele() {
     const el = document.getElementById('modele-actif-nom');
-    if (el) el.textContent = modeleChoisi ? modeleChoisi.name : 'auto';
+    if (el) el.textContent = modeleChoisi ? modeleChoisi.name : 'Modèle';
     majBadgeContexte();
     majBadgeEffort();
   }
@@ -9582,10 +9621,11 @@ function itemModeleHud(m, selectionCourante) {
   infos.className = 'hud-item-infos';
   const nom = document.createElement('span');
   nom.className = 'hud-item-nom';
-  nom.textContent = m.name || m.id;
+  const nomPropre = String(m.name || m.id).replace(/\s*·\s*(nvidia|openrouter|openai|groq|deepseek|mistral|together|gemini|zai|cerebras|nebius|xai|anthropic)\s*$/i, '').trim();
+  nom.textContent = nomPropre || m.name || m.id;
   const provider = document.createElement('span');
   provider.className = 'hud-item-provider';
-  provider.textContent = m.provider || '';
+  provider.textContent = m.contextWindow ? formatK(m.contextWindow) + ' ctx' : (m.provider || '');
   infos.append(nom, provider);
   item.append(point, infos);
   const radio = document.createElement('span');
@@ -9594,20 +9634,10 @@ function itemModeleHud(m, selectionCourante) {
   item.appendChild(radio);
   item.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (!m.up && !m.pause) return; /* mort / clé manquante : rien à tenter */
-    /* « auto » = retour à la cascade par défaut : on RETIRE la sélection
-       (aucun model_id envoyé) plutôt que de stocker un pseudo-modèle. */
-    if (m.id === 'auto') {
-      modeleChoisi = null;
-      try { localStorage.removeItem(CLE_MODELE); } catch { /* stockage optionnel */ }
-    } else {
-      modeleChoisi = { id: m.id, name: m.name || m.id, local: m.local === true };
-      try { localStorage.setItem(CLE_MODELE, JSON.stringify(modeleChoisi)); } catch { /* stockage optionnel */ }
-    }
-    /* Effort cas par cas : effort mémorisé du modèle, sinon recommandation,
-       sinon maintien du réglage courant (auto : défaut global). PROTECTEUR :
-       une exception ici ne doit jamais empêcher majBadgeModele/fermerHud. */
-    try { appliquerEffortModele(); } catch { /* effort best-effort */ }
+    if (!m.up && !m.pause) return;
+    modeleChoisi = { id: m.id, name: nomPropre || m.name || m.id, local: m.local === true };
+    try { localStorage.setItem(CLE_MODELE, JSON.stringify(modeleChoisi)); } catch {}
+    try { appliquerEffortModele(); } catch {}
     majBadgeModele();
     const panM = document.getElementById('hud-modeles');
     if (panM) {
@@ -9676,18 +9706,37 @@ function sectionPliable(panneau, cle, nom, replieParDefaut = false) {
   return corps;
 }
 
+const LABELS_FOURNISSEURS = {
+  nvidia: 'NVIDIA',
+  openrouter: 'OpenRouter',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Google Gemini',
+  groq: 'Groq',
+  deepseek: 'DeepSeek',
+  mistral: 'Mistral',
+  xai: 'xAI',
+  together: 'Together',
+  cerebras: 'Cerebras',
+  nebius: 'Nebius',
+  zai: 'Z.AI',
+  local: 'Local',
+};
+
 function rendreHud(modeles, dispo) {
   const panneau = document.getElementById('hud-modeles');
   if (!panneau) return;
   panneau.replaceChildren();
-  /* v1.2 (anti-bâclage, item 11) : mémorise les efforts par modèle pour
-     le grisage du sélecteur d'effort. */
   effortsConnus = {};
   effortsDefautConnus = {};
   contextesConnus = {};
   modeleLeaderAuto = null;
-  (Array.isArray(modeles) ? modeles : []).forEach((m) => {
-    if (!m || typeof m.id !== 'string') return;
+  const bruts = (Array.isArray(modeles) ? modeles : []).filter((m) => {
+    if (!m || typeof m.id !== 'string') return false;
+    if (m.id === 'auto' || m.id.startsWith('pollinations:') || m.providerKey === 'pollinations') return false;
+    return true;
+  });
+  bruts.forEach((m) => {
     effortsConnus[m.id] = Array.isArray(m.efforts) && m.efforts.length ? m.efforts.slice() : null;
     if (typeof m.effortDefaut === 'string' && m.effortDefaut) effortsDefautConnus[m.id] = m.effortDefaut;
     if (typeof m.contextWindow === 'number' && m.contextWindow > 0) contextesConnus[m.id] = m.contextWindow;
@@ -9696,9 +9745,26 @@ function rendreHud(modeles, dispo) {
     }
   });
   catalogueEffortsCharge = true;
+
+  const visible = (m) => m.chat !== false || (modeleChoisi && m.id === modeleChoisi.id);
+  const cloud = bruts.filter((m) => !m.local && visible(m));
+  const locaux = bruts.filter((m) => m.local && visible(m));
+  const cloudDispo = cloud.filter((m) => m.up || m.pause);
+  const cloudIndispo = cloud.filter((m) => !m.up && !m.pause);
+
+  /* Pas d'option "auto" : sélectionne automatiquement le premier modèle disponible
+     si aucun modèle valide n'est encore choisi. */
+  const dispoTous = cloudDispo.concat(locaux);
+  if ((!modeleChoisi || !dispoTous.some((m) => m.id === modeleChoisi.id)) && dispoTous.length) {
+    const premier = dispoTous[0];
+    const nomClean = String(premier.name || premier.id).replace(/\s*·\s*(nvidia|openrouter|openai|groq|deepseek|mistral|together|gemini|zai|cerebras|nebius|xai|anthropic)\s*$/i, '').trim();
+    modeleChoisi = { id: premier.id, name: nomClean || premier.name || premier.id, local: premier.local === true };
+    try { localStorage.setItem(CLE_MODELE, JSON.stringify(modeleChoisi)); } catch {}
+    majBadgeModele();
+  }
   try { appliquerEffortModele(); } catch { majBadgeEffort(); }
   try { majBadgeContexte(); } catch {}
-  const selectionCourante = modeleChoisi ? modeleChoisi.id : 'auto';
+  const selectionCourante = modeleChoisi ? modeleChoisi.id : '';
 
   /* Barre de recherche shadcn Model Selector */
   const searchWrap = document.createElement('div');
@@ -9711,33 +9777,51 @@ function rendreHud(modeles, dispo) {
   searchInput.addEventListener('click', (ev) => ev.stopPropagation());
   searchInput.addEventListener('input', () => {
     const q = searchInput.value.trim().toLowerCase();
-    panneau.querySelectorAll('.hud-item:not(.hud-cles-lien)').forEach((btn) => {
-      const txt = (btn.textContent || '').toLowerCase();
-      btn.hidden = Boolean(q && !txt.includes(q));
+    panneau.querySelectorAll('.hud-section-corps').forEach((corps) => {
+      let visibles = 0;
+      corps.querySelectorAll('.hud-item:not(.hud-cles-lien)').forEach((btn) => {
+        const txt = (btn.textContent || '').toLowerCase();
+        const cache = Boolean(q && !txt.includes(q));
+        btn.hidden = cache;
+        if (!cache) visibles++;
+      });
+      const titreBtn = corps.previousElementSibling;
+      if (titreBtn && titreBtn.classList.contains('hud-section-titre')) {
+        titreBtn.hidden = Boolean(q && visibles === 0);
+        if (q && visibles > 0) {
+          corps.hidden = false;
+          titreBtn.setAttribute('aria-expanded', 'true');
+        }
+      }
     });
   });
   searchWrap.append(icoSvg('search'), searchInput);
   panneau.appendChild(searchWrap);
 
-  const corpsActif = sectionPliable(panneau, 'actif', 'Auto');
-  corpsActif.appendChild(itemModeleHud({ id: 'auto', name: 'Auto', provider: 'Meilleur modèle disponible', up: true, local: false, active: false }, selectionCourante));
+  /* Classement strict par fournisseur (NVIDIA, OpenRouter, OpenAI, Groq, etc.) */
+  const groupes = new Map();
+  for (const m of cloudDispo) {
+    const pk = String(m.providerKey || (m.id.includes(':') ? m.id.split(':')[0] : 'autre')).toLowerCase();
+    if (!groupes.has(pk)) groupes.set(pk, []);
+    groupes.get(pk).push(m);
+  }
+  if (locaux.length) groupes.set('local', locaux);
 
-  /* chat:false (garde, traduction) = jamais un modèle de conversation —
-     retirés du HUD (sélection morte = réponse « flemmard » instantanée).
-     Un ancien choix mémorisé reste visible (sinon sélection fantôme). */
-  const visible = (m) => m.chat !== false || (modeleChoisi && m.id === modeleChoisi.id);
-  const cloud = modeles.filter((m) => !m.local && visible(m));
-  const cloudDispo = cloud.filter((m) => m.up || m.pause || m.id === selectionCourante);
-  const cloudIndispo = cloud.filter((m) => !m.up && !m.pause && m.id !== selectionCourante);
-  const locaux = modeles.filter((m) => m.local && visible(m));
-  if (cloudDispo.length) {
-    const corpsCloud = sectionPliable(panneau, 'cloud', 'Disponibles');
-    for (const m of cloudDispo) corpsCloud.appendChild(itemModeleHud(m, selectionCourante));
+  const ordreFournisseurs = ['nvidia', 'openrouter', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek', 'mistral', 'xai', 'together', 'cerebras', 'nebius', 'zai', 'local'];
+  const clesTriees = [...groupes.keys()].sort((a, b) => {
+    const ia = ordreFournisseurs.indexOf(a);
+    const ib = ordreFournisseurs.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+
+  for (const pk of clesTriees) {
+    const items = groupes.get(pk) || [];
+    if (!items.length) continue;
+    const labelProv = LABELS_FOURNISSEURS[pk] || (pk.charAt(0).toUpperCase() + pk.slice(1));
+    const corpsProv = sectionPliable(panneau, 'prov_' + pk, labelProv + ' (' + items.length + ')');
+    for (const m of items) corpsProv.appendChild(itemModeleHud(m, selectionCourante));
   }
-  if (locaux.length) {
-    const corpsLocal = sectionPliable(panneau, 'local', 'Local');
-    for (const m of locaux) corpsLocal.appendChild(itemModeleHud(m, selectionCourante));
-  }
+
   /* Les modèles sans clé ne polluent plus la liste ; bouton discret pour configurer les clés. */
   if (cloudIndispo.length) {
     const btnCles = document.createElement('button');
@@ -9747,12 +9831,12 @@ function rendreHud(modeles, dispo) {
     btnCles.addEventListener('click', (ev) => { ev.stopPropagation(); fermerHud(); afficherParametres('Clés'); });
     panneau.appendChild(btnCles);
   }
-  if (!cloud.length && !locaux.length) {
+  if (!clesTriees.length) {
     const vide = document.createElement('p');
     vide.className = 'hud-vide';
     vide.textContent = dispo
-      ? 'Aucun modèle détecté pour le moment.'
-      : 'Liste momentanément indisponible — la cascade par défaut reste active.';
+      ? 'Aucun modèle actif — configure une clé API dans les paramètres.'
+      : 'Liste momentanément indisponible.';
     panneau.appendChild(vide);
   }
 

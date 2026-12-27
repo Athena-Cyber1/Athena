@@ -9,21 +9,80 @@
 (function (root) {
   'use strict';
 
-  const CACHE_KEY = 'athena_dyn_catalog_v1';
+  const CACHE_KEY = 'athena_dyn_catalog_v2';
   const CACHE_TTL_MS = 15 * 60 * 1000;
   const MAX_MODELS_PER_PROVIDER = 160;
+  const IND_CACHE_KEY = 'athena_indispo_models_v1';
 
-  const RE_NON_CHAT = /(?:^|[\/:_-])(embed|embedding|whisper|tts|speech|audio|transcribe|dall-e|imagen|flux|sdxl|stable-diffusion|midjourney|sora|veo|video|moderation|rerank|bge-|e5-|nemotron-parse|content-safety|llama-guard|shieldgemma|omni-moderation|realtime|computer-use|vision-preview-only|aqa|text-bison|chat-bison|code-gecko)/i;
+  const RE_NON_CHAT = /(?:^|[\/:_-])(embed|embedding|embedqa|nemoretriever|nvclip|whisper|tts|speech|audio|transcribe|dall-e|imagen|flux|sdxl|stable-diffusion|midjourney|sora|veo|video|video-detector|moderation|rerank|bge-|e5-|nemotron-parse|content-safety|llama-guard|nemoguard|safety-guard|shieldgemma|omni-moderation|topic-control|realtime|computer-use|vision-preview-only|aqa|text-bison|chat-bison|code-gecko|gliner|riva-translate|decision-|decider|starcoder2|ising-calibration|cosmos-reason|arctic-embed)/i;
+
+  /* Modèles NVIDIA annoncés par /v1/models mais 404 ou inaccessibles en /chat/completions
+     (vérifiés en direct sur integrate.api.nvidia.com) + auto-éviction session sur 404. */
+  const NVIDIA_INDISPO_CONNUS = new Set([
+    'google/gemma-3-12b-it',
+    'google/gemma-3-4b-it',
+    'nvidia/cosmos-reason2-8b',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+    'deepseek-ai/deepseek-v4.1-flash',
+    'minimaxai/minimax-m3.1-flash',
+    'moonshotai/kimi-k3.1-pro',
+    'nvidia/nemotron-3.5-bolt-e4b',
+    'poolside/laguna-xs-2.1',
+    'stepfun-ai/step-5-preview',
+    'thinkingmachines/inkling-2-small',
+    'z-ai/glm-5.3-flash',
+  ]);
+
+  /** @returns {Record<string, number>} */
+  function lireIndisposSession() {
+    if (typeof localStorage === 'undefined') return {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(IND_CACHE_KEY) || '{}');
+      return (raw && typeof raw === 'object') ? raw : {};
+    } catch (_) { return {}; }
+  }
+
+  /**
+   * Évince automatiquement un modèle qui a renvoyé 404 / introuvable côté fournisseur.
+   * @param {string} pk
+   * @param {string} modelId
+   */
+  function marquerModeleIndisponible(pk, modelId) {
+    const key = String(pk || '') + ':' + String(modelId || '');
+    if (!pk || !modelId) return;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const cur = lireIndisposSession();
+        cur[key] = Date.now() + 24 * 3600 * 1000;
+        localStorage.setItem(IND_CACHE_KEY, JSON.stringify(cur));
+      } catch (_) {}
+    }
+  }
+
+  /**
+   * @param {string} pk
+   * @param {string} modelId
+   * @returns {boolean}
+   */
+  function estModeleEvince(pk, modelId) {
+    const id = String(modelId || '').trim();
+    if (pk === 'nvidia' && NVIDIA_INDISPO_CONNUS.has(id)) return true;
+    const cur = lireIndisposSession();
+    const exp = cur[String(pk || '') + ':' + id];
+    return Boolean(exp && exp > Date.now());
+  }
 
   /**
    * @param {string} id
    * @param {any} raw
+   * @param {string} [pk]
    * @returns {boolean}
    */
-  function estModeleChat(id, raw) {
+  function estModeleChat(id, raw, pk) {
     const s = String(id || '').trim();
     if (!s || s.length > 140) return false;
     if (RE_NON_CHAT.test(s)) return false;
+    if (pk && estModeleEvince(pk, s)) return false;
     if (raw && raw.architecture && typeof raw.architecture.modality === 'string') {
       const mod = raw.architecture.modality.toLowerCase();
       if (mod.indexOf('->text') < 0 && mod.indexOf('text') < 0) return false;
@@ -135,7 +194,7 @@
     if (pk === 'gemini' && modelId.indexOf('models/') === 0) {
       modelId = modelId.slice('models/'.length);
     }
-    if (!estModeleChat(modelId, raw)) return null;
+    if (!estModeleChat(modelId, raw, pk)) return null;
 
     const ctx = infererContexte(modelId, raw, pk);
     const ef = infererEfforts(modelId, raw, pk);
@@ -196,7 +255,7 @@
     const keys = Object.keys(providers || {}).sort();
     for (let i = 0; i < keys.length; i++) {
       const pk = keys[i];
-      if (pk === 'tokenrouter' || pk === 'pollinations') continue;
+      if (pk === 'tokenrouter') continue;
       const p = providers[pk];
       const k = keyFor(pk) || '';
       const b = baseFor(p) || '';
@@ -290,7 +349,7 @@
     const pks = Object.keys(opts.providers || {});
     for (let i = 0; i < pks.length; i++) {
       const pk = pks[i];
-      if (pk === 'tokenrouter' || pk === 'pollinations') continue;
+      if (pk === 'tokenrouter') continue;
       const p = opts.providers[pk];
       const key = opts.keyFor(pk);
       const base = opts.baseFor(p);
@@ -349,7 +408,10 @@
 
   const api = {
     CACHE_KEY,
+    NVIDIA_INDISPO_CONNUS,
     estModeleChat,
+    estModeleEvince,
+    marquerModeleIndisponible,
     infererContexte,
     infererEfforts,
     infererFC,

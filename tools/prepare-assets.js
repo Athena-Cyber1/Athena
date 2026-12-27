@@ -31,6 +31,7 @@ copy("docs/skills-mcp-ui.js", "public/skills-mcp-ui.js");
 copy("docs/conversation-store.js", "public/conversation-store.js");
 copy("docs/browser-panel.js", "public/browser-panel.js");
 copy("docs/browser-stream.js", "public/browser-stream.js");
+copy("docs/harness-guardrails.js", "public/harness-guardrails.js");
 copy("docs/harness-pruner.js", "public/harness-pruner.js");
 copy("docs/sse-parser.js", "public/sse-parser.js");
 copy("docs/provider-adapters.js", "public/provider-adapters.js");
