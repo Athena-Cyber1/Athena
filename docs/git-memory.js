@@ -88,6 +88,75 @@
   }
 
   function openMemoryModal() {
+    const body = document.getElementById('rside-code-body');
+    const crumb = document.getElementById('rside-code-crumb');
+    const w = /** @type {any} */ (window);
+    if (body && typeof w.ouvrirSidebarDroite === 'function') {
+      w.ouvrirSidebarDroite('code:ATHENA.md');
+      if (crumb) { crumb.textContent = 'Mémoire projet  ›  ATHENA.md'; crumb.title = memState.chemin || 'ATHENA.md'; }
+      ['rside-code-find-btn', 'rside-code-dl', 'rside-code-preview', 'rside-code-copy', 'rside-code-pick', 'rside-code-revert', 'rside-code-comment'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.hidden = true;
+      });
+      body.classList.remove('is-md-preview');
+      body.replaceChildren();
+
+      const wrap = document.createElement('div');
+      wrap.className = 'rside-memory-editor';
+
+      const hint = document.createElement('p');
+      hint.className = 'athena-modal-hint';
+      hint.textContent = 'Règles & conventions injectées automatiquement dans le contexte des modèles pour ce projet.';
+
+      const presets = document.createElement('div');
+      presets.className = 'rside-memory-presets';
+      [
+        ['+ Stack', '\n## Stack\n- Langage / framework :\n- Commandes build/test :\n'],
+        ['+ Conventions', '\n## Conventions\n- Style de code :\n- Fichiers clés :\n'],
+        ['+ Règles', '\n## Règles strictes\n- Toujours vérifier avant de conclure\n'],
+      ].forEach(([lbl, tpl]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ui-button';
+        b.dataset.variant = 'ghost';
+        b.dataset.size = 'sm';
+        b.textContent = lbl;
+        b.addEventListener('click', () => { ta.value = (ta.value.trimEnd() + '\n' + tpl.trim() + '\n').trimStart(); ta.focus(); });
+        presets.appendChild(b);
+      });
+
+      const ta = document.createElement('textarea');
+      ta.className = 'rside-memory-ta';
+      ta.spellcheck = false;
+      ta.placeholder = '# ATHENA.md — Instructions projet\n- Architecture :\n- Conventions :\n- Tests :';
+      ta.value = memState.contenu || '';
+
+      const foot = document.createElement('div');
+      foot.className = 'rside-memory-foot';
+      const status = document.createElement('span');
+      status.className = 'athena-modal-status';
+      status.textContent = memState.chemin || 'ATHENA.md';
+      const btnSave = document.createElement('button');
+      btnSave.type = 'button';
+      btnSave.className = 'ui-button';
+      btnSave.dataset.variant = 'primary';
+      btnSave.dataset.size = 'sm';
+      btnSave.textContent = 'Enregistrer ATHENA.md';
+      btnSave.addEventListener('click', async () => {
+        btnSave.disabled = true;
+        btnSave.textContent = 'Enregistrement…';
+        const ok = await saveMemory(ta.value);
+        btnSave.disabled = false;
+        btnSave.textContent = ok ? 'Enregistré' : 'Sauvé (local)';
+        setTimeout(() => { btnSave.textContent = 'Enregistrer ATHENA.md'; }, 1400);
+      });
+      foot.append(status, btnSave);
+      wrap.append(hint, presets, ta, foot);
+      body.appendChild(wrap);
+      setTimeout(() => { try { ta.focus(); } catch (_) {} }, 20);
+      return;
+    }
+
     const existing = document.getElementById('athena-memory-modal');
     if (existing) existing.remove();
 

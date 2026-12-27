@@ -963,52 +963,7 @@ async function choisirDossierConversation() {
   appliquerDossierConversation(choisi);
 }
 
-/* Ouvre directement un fichier HTML/SVG (créé par un modèle ou depuis un bloc de code)
-   dans le navigateur Chromium intégré (sidebar droite). */
-async function ouvrirFichierDansNavigateur(chemin, contenu) {
-  const nom = String(chemin || 'apercu.html').trim();
-  let cheminAbs = '';
-  try {
-    const cible = /^code.(html?|svg)$/i.test(nom) ? ('_athena_' + nom) : nom;
-    const d = dossierActif();
-    const r = await fetch('/api/write', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chemin: cible,
-        contenu: String(contenu || ''),
-        confirme: true,
-        ecraser: true,
-        ...(d ? { dossier: d } : {}),
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok && j && j.chemin) cheminAbs = String(j.chemin);
-  } catch (_) {}
-
-  if (cheminAbs) {
-    const fileUrl = 'file:///' + cheminAbs.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (typeof ouvrirHudNavigateur === 'function') ouvrirHudNavigateur();
-    try {
-      const rb = await fetch('/api/browser', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'ouvrir', arg: fileUrl, confirme: true }),
-      });
-      const jb = await rb.json().catch(() => ({}));
-      if (rb.ok && jb && jb.ok) {
-        if (typeof hnavUrl !== 'undefined') hnavUrl = jb.url || fileUrl;
-        if (typeof hnavEtat !== 'undefined') hnavEtat = 'pret';
-        if (typeof rendreHudNavigateur === 'function') rendreHudNavigateur();
-        return;
-      }
-    } catch (_) {}
-  }
-  if (typeof ouvrirCodeDansSidebar === 'function') {
-    ouvrirCodeDansSidebar({ nom: nomBaseFichier(nom), chemin: nom, contenu: String(contenu || '') });
-  }
-}
-
+/* Ouvre directement un fichier dans la vue Code / Aperçu HTML intégré. */
 function conversationOuverte() {
   return conversations.find((c) => c.id === idConversation) || conversations[0];
 }
@@ -1977,6 +1932,9 @@ function enregistrerPreference(cle, valeur) {
   appliquerPreferences();
 }
 function creerLigneOption(titre, description, controle) {
+  if (window.AthenaSettingsUI && typeof window.AthenaSettingsUI.creerLigneOption === 'function') {
+    return window.AthenaSettingsUI.creerLigneOption(titre, description, controle);
+  }
   const ligne = document.createElement('label');
   ligne.className = 'setting-row';
   const copy = document.createElement('span');
@@ -1989,8 +1947,10 @@ function creerLigneOption(titre, description, controle) {
   ligne.append(copy, controle);
   return ligne;
 }
-/* v20260926l : choix du thème Sombre/Clair (toute la page). */
 function creerChoixTheme() {
+  if (window.AthenaSettingsUI && typeof window.AthenaSettingsUI.creerChoixTheme === 'function') {
+    return window.AthenaSettingsUI.creerChoixTheme(preferences, enregistrerPreference);
+  }
   const sel = document.createElement('select');
   sel.className = 'bui-select';
   sel.setAttribute('aria-label', 'Thème de l’interface');
@@ -2005,23 +1965,10 @@ function creerChoixTheme() {
   return creerLigneOption('Thème', 'Sombre ou clair, sur toute la page.', sel);
 }
 function creerChoixPolice() {
-  const sel = document.createElement('select');
-  sel.className = 'bui-select';
-  sel.setAttribute('aria-label', 'Police d’écriture');
-  [
-    ['figtree', 'Figtree (Sans-serif)'],
-    ['newsreader', 'Newsreader (Serif éditorial)'],
-    ['spectral', 'Spectral (Serif fluide)'],
-    ['literata', 'Literata (Serif lecture)'],
-  ].forEach(([val, lbl]) => {
-    const opt = document.createElement('option');
-    opt.value = val;
-    opt.textContent = lbl;
-    sel.appendChild(opt);
-  });
-  sel.value = ['figtree', 'newsreader', 'spectral', 'literata'].includes(preferences.font) ? preferences.font : 'figtree';
-  sel.addEventListener('change', () => enregistrerPreference('font', sel.value));
-  return creerLigneOption('Police', 'Newsreader, Figtree, Spectral ou Literata.', sel);
+  if (window.AthenaSettingsUI && typeof window.AthenaSettingsUI.creerChoixPolice === 'function') {
+    return window.AthenaSettingsUI.creerChoixPolice(preferences, enregistrerPreference);
+  }
+  return creerChoixTheme();
 }
 function creerInterrupteur(cle, titre, description) {
   const wrap = document.createElement('span');
@@ -4220,45 +4167,16 @@ function majPlan(lignes) {
     if (hud) {
       hud.hidden = planEtapes.length === 0;
       const liste = hud.querySelector('.plan-liste');
-      let faites = 0;
       if (liste) {
-        liste.classList.add('ui-progress__list');
         liste.replaceChildren();
         for (const etape of planEtapes) {
           const li = document.createElement('li');
           const t = etape.trim();
-          const faite = /^\[(x|X|v|✓)\]/.test(t);
-          if (faite) faites++;
-          if (faite) li.className = 'fait';
-          li.dataset.state = faite ? 'done' : 'pending';
-          const chk = document.createElement('span');
-          chk.className = 'ui-progress__check';
-          chk.appendChild(icoSvg('check'));
-          const lbl = document.createElement('span');
-          lbl.className = 'ui-progress__label';
-          lbl.textContent = t.replace(/^\[(x|X|v|✓| )\]\s*/, '');
-          li.append(chk, lbl);
+          if (/^\[(x|X|v|✓)\]/.test(t)) li.className = 'fait';
+          li.textContent = t.replace(/^\[(x|X|v|✓|-| )\]\s*/, '');
           liste.appendChild(li);
         }
       }
-      const corpsPlan = document.getElementById('plan-corps');
-      if (corpsPlan && planEtapes.length > 0) {
-        let barre = corpsPlan.querySelector('.ui-progress__bar');
-        if (!barre) {
-          barre = document.createElement('div');
-          barre.className = 'ui-progress__bar';
-          const fill = document.createElement('div');
-          fill.className = 'ui-progress__fill';
-          barre.appendChild(fill);
-          corpsPlan.insertBefore(barre, corpsPlan.firstChild);
-        }
-        const ratio = planEtapes.length ? (faites / planEtapes.length) : 0;
-        const fill = barre.querySelector('.ui-progress__fill');
-        if (fill) fill.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
-        corpsPlan.toggleAttribute('data-complete', faites === planEtapes.length && planEtapes.length > 0);
-      }
-      const suivi = document.getElementById('plan-suivi');
-      if (suivi) suivi.textContent = faites + '/' + planEtapes.length;
     }
   } catch (_) {}
 }
@@ -8162,11 +8080,21 @@ if (dernierTracer) { try { dernierTracer = null; } catch (_) {} }
             .then((resFich) => autoExecBlocs(conteneurTour).then((resExec) => [resFich, resExec]))
             .then(([resFich, resExec]) => {
               const allRes = [...resFich, ...resExec];
-              if (!allRes.length && conteneurTour && conteneurTour.querySelector && conteneurTour.querySelector('.plan-bloc')) {
+              const aPlanBloc = Boolean(conteneurTour && conteneurTour.querySelector && conteneurTour.querySelector('.plan-bloc'));
+              if (!allRes.length && aPlanBloc) {
                 const restePlan = planActif().some((l) => /^\[(?:-| )\]/.test(String(l).trim()));
                 if (restePlan) {
                   allRes.push({ ok: true, commande: 'update_plan', stdout: 'Plan mis à jour. Poursuis l\'étape en cours.' });
                 }
+              } else if (allRes.length && !aPlanBloc && planActif().length && window.AthenaPlanUI && typeof window.AthenaPlanUI.autoAdvance === 'function') {
+                const okRun = allRes.every((r) => r && r.ok !== false);
+                if (okRun) {
+                  const nextL = window.AthenaPlanUI.autoAdvance();
+                  if (nextL.length) planEtapes = nextL;
+                }
+              } else if (!allRes.length && !aPlanBloc && planActif().length && window.AthenaPlanUI && typeof window.AthenaPlanUI.markAllDone === 'function') {
+                const doneL = window.AthenaPlanUI.markAllDone();
+                if (doneL.length) planEtapes = doneL;
               }
               enchainerApresExec(convo, allRes, bAssist);
               relancerSiPromesse(convo, conteneurTour);
@@ -8773,9 +8701,9 @@ function ouvrirCodeDansSidebar(f) {
       formater,
       icoSvg,
       copierTexte,
-      ouvrirFichierDansNavigateur,
       tousLesFichiersEspace,
       dossierActif,
+      notifier,
     });
   }
 }
@@ -8831,6 +8759,7 @@ function ouvrirSidebarDroite(onglet) {
   rsideRendreBarreOnglets();
   if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
 }
+try { window.ouvrirSidebarDroite = ouvrirSidebarDroite; } catch (_) {}
 
 function fermerSidebarDroite() {
   const rside = document.getElementById('sidebar-droite');

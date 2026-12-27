@@ -1,10 +1,10 @@
 // @ts-check
 /* ============================================================================
  * Athéna — Live Plan Checklist UI (docs/plan-ui.js)
- * Reproduit fidèlement le design de la checklist d'étapes :
  * - done        : cercle + coche fine muette + texte muet
  * - in_progress : grille animée 2×2 points + texte blanc gras
- * - pending     : cercle vide fin + texte blanc net
+ * - pending     : cercle vide fin + texte net
+ * - Repliable en 1 ligne (étape active + compteur N/M) et auto-sync harnais.
  * ============================================================================ */
 (function (root) {
   'use strict';
@@ -15,6 +15,9 @@
    */
 
   let lastFingerprint = '';
+  let collapsed = false;
+  /** @type {PlanStep[]} */
+  let currentSteps = [];
 
   /**
    * Parse des lignes texte (`[x] ...`, `[-] ...`, `[ ] ...`) ou objets `{title, status}`
@@ -58,14 +61,7 @@
     return out;
   }
 
-  /**
-   * Crée l'icône SVG/DOM correspondant exactement au screen :
-   * - done        : cercle fin + coche
-   * - in_progress : grille 2×2 points animés
-   * - pending     : cercle fin vide
-   * @param {PlanStepStatus} status
-   * @returns {HTMLElement}
-   */
+  /** @param {PlanStepStatus} status @returns {HTMLElement} */
   function createStatusIcon(status) {
     const wrap = document.createElement('span');
     wrap.className = 'athena-plan-ico status-' + status;
@@ -102,11 +98,7 @@
     return wrap;
   }
 
-  /**
-   * Retourne ou crée la carte Live Plan (#athena-plan-card) ancrée proprement
-   * juste au-dessus du composeur (#form).
-   * @returns {HTMLElement | null}
-   */
+  /** @returns {HTMLElement | null} */
   function ensureCard() {
     if (typeof document === 'undefined') return null;
     let card = document.getElementById('athena-plan-card');
@@ -126,6 +118,25 @@
     return card;
   }
 
+  /** @param {HTMLElement} card */
+  function ensureToggle(card) {
+    let btn = /** @type {HTMLButtonElement | null} */ (card.querySelector('.athena-plan-toggle'));
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'athena-plan-toggle';
+      btn.setAttribute('aria-label', 'Replier ou déplier le plan');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        collapsed = !collapsed;
+        lastFingerprint = '';
+        renderPlan(currentSteps);
+      });
+      card.appendChild(btn);
+    }
+    return btn;
+  }
+
   /**
    * Met à jour la carte Live Plan sans scintillement (empreinte JSON).
    * @param {Array<string | { title?: string, status?: string }>} rawSteps
@@ -133,24 +144,38 @@
    */
   function renderPlan(rawSteps) {
     const steps = normalizeSteps(rawSteps);
+    currentSteps = steps;
     const card = ensureCard();
     if (!card) return steps;
     if (!steps.length) {
       lastFingerprint = '';
+      collapsed = false;
       card.hidden = true;
+      card.classList.remove('is-collapsed');
       const listEl = card.querySelector('.athena-plan-list');
       if (listEl) listEl.replaceChildren();
       return steps;
     }
-    const fp = steps.map((s) => s.status + ':' + s.title).join('|');
+    const fp = (collapsed ? 'C|' : 'E|') + steps.map((s) => s.status + ':' + s.title).join('|');
     if (fp === lastFingerprint && !card.hidden) return steps;
     lastFingerprint = fp;
 
     const listEl = card.querySelector('.athena-plan-list');
     if (!listEl) return steps;
+    const doneCount = steps.filter((s) => s.status === 'done').length;
+    const toggleBtn = ensureToggle(card);
+    toggleBtn.textContent = doneCount + '/' + steps.length;
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    card.classList.toggle('is-collapsed', collapsed);
+
+    const visibleSteps = collapsed
+      ? [steps.find((s) => s.status === 'in_progress') || steps.find((s) => s.status === 'pending') || steps[steps.length - 1]]
+      : steps;
+
     const frag = document.createDocumentFragment();
-    for (let i = 0; i < steps.length; i++) {
-      const st = steps[i];
+    for (let i = 0; i < visibleSteps.length; i++) {
+      const st = visibleSteps[i];
+      if (!st) continue;
       const li = document.createElement('li');
       li.className = 'athena-plan-step status-' + st.status;
       const ico = createStatusIcon(st.status);
@@ -163,6 +188,38 @@
     listEl.replaceChildren(frag);
     card.hidden = false;
     return steps;
+  }
+
+  /**
+   * Auto-sync harnais : fait avancer l'étape `in_progress` → `done` (et active la suivante)
+   * si le modèle enchaîne des outils sans ré-émettre un `update_plan` intermédiaire.
+   * @returns {string[]}
+   */
+  function autoAdvance() {
+    if (!currentSteps.length) return [];
+    const copy = currentSteps.map((s) => ({ title: s.title, status: s.status }));
+    const activeIdx = copy.findIndex((s) => s.status === 'in_progress');
+    if (activeIdx >= 0) {
+      copy[activeIdx].status = 'done';
+      const nextIdx = copy.findIndex((s, i) => i > activeIdx && s.status === 'pending');
+      if (nextIdx >= 0) copy[nextIdx].status = 'in_progress';
+    } else {
+      const firstPend = copy.findIndex((s) => s.status === 'pending');
+      if (firstPend >= 0) copy[firstPend].status = 'in_progress';
+    }
+    renderPlan(copy);
+    return toPromptLines(copy);
+  }
+
+  /**
+   * Marque toutes les étapes restantes `done` lorsque le tour final vérifié est terminé.
+   * @returns {string[]}
+   */
+  function markAllDone() {
+    if (!currentSteps.length) return [];
+    const copy = currentSteps.map((s) => ({ title: s.title, status: /** @type {PlanStepStatus} */ (s.status === 'skipped' ? 'skipped' : 'done') }));
+    renderPlan(copy);
+    return toPromptLines(copy);
   }
 
   function clearPlan() {
@@ -184,6 +241,8 @@
   const api = {
     normalizeSteps,
     renderPlan,
+    autoAdvance,
+    markAllDone,
     clearPlan,
     toPromptLines,
   };

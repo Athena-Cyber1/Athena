@@ -178,9 +178,69 @@
       return null;
     }
 
+    async function lireAssetBinaireDataUrl(cheminCible) {
+      if (!cheminCible) return null;
+      var norm = cheminCible.replace(/\\/g, '/').replace(/^\.\//, '');
+      try {
+        if (typeof deps.tousLesFichiersEspace === 'function') {
+          var liste = deps.tousLesFichiersEspace() || [];
+          for (var i = 0; i < liste.length; i++) {
+            var it = liste[i];
+            if (!it || !it.data_url) continue;
+            var p = String(it.chemin || it.nom || '').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (p === norm || p.endsWith('/' + norm)) return String(it.data_url);
+          }
+        }
+      } catch (_) {}
+      try {
+        var cwd = typeof deps.dossierActif === 'function' ? String(deps.dossierActif() || '') : '';
+        var url = '/api/read-raw?chemin=' + encodeURIComponent(norm) + (cwd ? '&cwd=' + encodeURIComponent(cwd) : '');
+        var resp = await fetch(url);
+        if (resp && resp.ok) {
+          var d = await resp.json();
+          if (d && typeof d.data_url === 'string') return d.data_url;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function resoudreCssImports(cssTxt, cheminCss, profondeur) {
+      if (!cssTxt || (profondeur || 0) > 3) return cssTxt;
+      var impRe = /@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?\s*;/gi;
+      var matches = [];
+      var m;
+      while ((m = impRe.exec(cssTxt)) !== null) matches.push({ full: m[0], href: m[1] });
+      var outCss = cssTxt;
+      for (var i = 0; i < matches.length; i++) {
+        var cSub = resoudreCheminRelatif(cheminCss, matches[i].href);
+        if (!cSub) continue;
+        var subTxt = await lireAssetLocal(cSub);
+        if (subTxt != null) {
+          var subResolved = await resoudreCssImports(subTxt, cSub, (profondeur || 0) + 1);
+          outCss = outCss.replace(matches[i].full, '/* @import ' + cSub + ' */\n' + subResolved);
+        }
+      }
+      return outCss;
+    }
+
+    var BRIDGE_SCRIPT = '<script data-athena-bridge="1">'
+      + '(function(){'
+      + 'function post(t,d){try{window.parent.postMessage(Object.assign({type:t},d||{}),"*");}catch(_){}}'
+      + 'window.addEventListener("error",function(e){post("athena:preview-error",{msg:String(e.message||"Erreur JS"),line:e.lineno||0});});'
+      + 'window.addEventListener("unhandledrejection",function(e){post("athena:preview-error",{msg:String((e.reason&&e.reason.message)||e.reason||"Promise rejetée"),line:0});});'
+      + 'var origErr=console.error;console.error=function(){try{post("athena:preview-error",{msg:Array.from(arguments).map(String).join(" ").slice(0,260),line:0});}catch(_){}if(origErr)origErr.apply(console,arguments);};'
+      + 'var picking=false,hl=null;'
+      + 'function cssPath(el){if(!el||el.nodeType!==1)return "";if(el.id)return "#"+el.id;var p=[];var cur=el;while(cur&&cur.nodeType===1&&p.length<4){var tag=cur.tagName.toLowerCase();var cls=(cur.className&&typeof cur.className==="string")?cur.className.trim().split(/\\s+/).filter(Boolean).slice(0,2).join("."):"";p.unshift(tag+(cls?"."+cls:""));if(cur.id){p[0]="#"+cur.id;break;}cur=cur.parentElement;}return p.join(" > ");}'
+      + 'function clearHl(){if(hl){hl.style.outline="";hl=null;}}'
+      + 'window.addEventListener("message",function(ev){if(ev&&ev.data&&ev.data.type==="athena:set-picker"){picking=!!ev.data.active;document.documentElement.style.cursor=picking?"crosshair":"";if(!picking)clearHl();}});'
+      + 'document.addEventListener("mouseover",function(e){if(!picking)return;clearHl();if(e.target&&e.target.style){hl=e.target;hl.style.outline="2px solid #79c0ff";}},true);'
+      + 'document.addEventListener("click",function(e){if(!picking)return;e.preventDefault();e.stopPropagation();picking=false;document.documentElement.style.cursor="";clearHl();var t=e.target;post("athena:preview-pick",{selector:cssPath(t),text:String((t&&t.innerText)||"").trim().slice(0,140)});},true);'
+      + '})();'
+      + '<\\/script>';
+
     async function assemblerHtmlComplet(htmlBrut, cheminHtml) {
       var out = String(htmlBrut || '');
-      /* 1. Inlining des feuilles de style <link rel="stylesheet" href="..."> locales */
+      /* 1. Inlining des feuilles de style <link rel="stylesheet" href="..."> + @import */
       var linkRe = /<link\b[^>]*rel\s*=\s*["']?stylesheet["']?[^>]*href\s*=\s*["']([^"']+)["'][^>]*>|<link\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*rel\s*=\s*["']?stylesheet["']?[^>]*>/gi;
       var linkMatches = [];
       var lm;
@@ -192,10 +252,24 @@
         if (!cCss) continue;
         var txtCss = await lireAssetLocal(cCss);
         if (txtCss != null) {
+          txtCss = await resoudreCssImports(txtCss, cCss, 0);
           out = out.replace(linkMatches[il].full, '<style data-inlined="' + cCss.replace(/"/g, '') + '">\n' + txtCss + '\n</style>');
         }
       }
-      /* 2. Inlining des scripts <script ... src="..."></script> locaux */
+      /* 2. Inlining des images locales <img ... src="..."> */
+      var imgRe = /<img\b([^>]*?)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>/gi;
+      var imgMatches = [];
+      var im;
+      while ((im = imgRe.exec(out)) !== null) imgMatches.push({ full: im[0], before: im[1] || '', src: im[2], after: im[3] || '' });
+      for (var ii = 0; ii < imgMatches.length; ii++) {
+        var cImg = resoudreCheminRelatif(cheminHtml, imgMatches[ii].src);
+        if (!cImg) continue;
+        var dataU = await lireAssetBinaireDataUrl(cImg);
+        if (dataU) {
+          out = out.replace(imgMatches[ii].full, '<img' + imgMatches[ii].before + 'src="' + dataU + '"' + imgMatches[ii].after + '>');
+        }
+      }
+      /* 3. Inlining des scripts <script ... src="..."></script> locaux */
       var scriptRe = /<script\b([^>]*?)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi;
       var scriptMatches = [];
       var sm;
@@ -212,6 +286,10 @@
           out = out.replace(scriptMatches[is].full, '<script' + (isMod ? ' type="module"' : '') + ' data-inlined="' + cJs.replace(/"/g, '') + '">\n' + safeJs + '\n</script>');
         }
       }
+      /* 4. Pont erreurs console + sélecteur d'élément visuel pour commentaires */
+      if (/<\/head>/i.test(out)) out = out.replace(/<\/head>/i, BRIDGE_SCRIPT + '\n</head>');
+      else if (/<\/body>/i.test(out)) out = out.replace(/<\/body>/i, BRIDGE_SCRIPT + '\n</body>');
+      else out = BRIDGE_SCRIPT + '\n' + out;
       return out;
     }
 
@@ -421,11 +499,70 @@
       if (estHtml && modeApercu) {
         renderToken += 1;
         var htmlTok = renderToken;
+        var previewWrap = document.createElement('div');
+        previewWrap.className = 'rside-preview-wrap';
+        var errBar = document.createElement('div');
+        errBar.className = 'rside-preview-errbar';
+        errBar.hidden = true;
         var htmlFrame = document.createElement('iframe');
         htmlFrame.className = 'rside-pdf-frame';
         htmlFrame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals');
         htmlFrame.setAttribute('title', f.nom || 'Aperçu HTML');
-        body.appendChild(htmlFrame);
+        previewWrap.append(errBar, htmlFrame);
+        body.appendChild(previewWrap);
+
+        var prevHandler = /** @type {any} */ (window).__athenaPreviewMsgHandler;
+        if (prevHandler) window.removeEventListener('message', prevHandler);
+        var onPreviewMsg = function (ev) {
+          if (!htmlFrame.isConnected || !ev || !ev.data) return;
+          if (ev.data.type === 'athena:preview-error') {
+            var msg = String(ev.data.msg || 'Erreur JS') + (ev.data.line ? (' (L' + ev.data.line + ')') : '');
+            errBar.hidden = false;
+            errBar.replaceChildren();
+            var sp = document.createElement('span');
+            sp.className = 'rside-preview-errtxt';
+            sp.textContent = msg;
+            var fixBtn = document.createElement('button');
+            fixBtn.type = 'button';
+            fixBtn.className = 'ui-button';
+            fixBtn.dataset.variant = 'secondary';
+            fixBtn.dataset.size = 'sm';
+            fixBtn.textContent = 'Corriger';
+            fixBtn.addEventListener('click', function () {
+              var cApi = /** @type {any} */ (window).AthenaComments;
+              if (cApi && typeof cApi.addComment === 'function') {
+                cApi.addComment({ source: 'preview', target: chemin + ' (erreur console)', excerpt: msg, text: 'Corrige cette erreur détectée dans l’aperçu HTML : ' + msg });
+              }
+            });
+            errBar.append(sp, fixBtn);
+          } else if (ev.data.type === 'athena:preview-pick') {
+            var pickBtnEl = document.getElementById('rside-code-pick');
+            if (pickBtnEl) pickBtnEl.classList.remove('actif');
+            var cApi2 = /** @type {any} */ (window).AthenaComments;
+            if (cApi2 && typeof cApi2.openCommentModal === 'function') {
+              cApi2.openCommentModal({
+                anchor: pickBtnEl,
+                source: 'preview',
+                target: chemin + ' · ' + String(ev.data.selector || 'élément'),
+                excerpt: String(ev.data.text || ''),
+              });
+            }
+          }
+        };
+        /** @type {any} */ (window).__athenaPreviewMsgHandler = onPreviewMsg;
+        window.addEventListener('message', onPreviewMsg);
+
+        var pickBtn = document.getElementById('rside-code-pick');
+        if (pickBtn) {
+          pickBtn.hidden = false;
+          pickBtn.classList.remove('actif');
+          pickBtn.onclick = function () {
+            var on = !pickBtn.classList.contains('actif');
+            pickBtn.classList.toggle('actif', on);
+            try { if (htmlFrame.contentWindow) htmlFrame.contentWindow.postMessage({ type: 'athena:set-picker', active: on }, '*'); } catch (_) {}
+          };
+        }
+
         assemblerHtmlComplet(contenu, chemin).then(function (htmlFinal) {
           if (htmlTok !== renderToken || !htmlFrame.isConnected) return;
           htmlFrame.srcdoc = htmlFinal;
@@ -434,6 +571,9 @@
           htmlFrame.srcdoc = contenu;
         });
         return;
+      } else {
+        var pickBtnOff = document.getElementById('rside-code-pick');
+        if (pickBtnOff) { pickBtnOff.hidden = true; pickBtnOff.classList.remove('actif'); }
       }
 
       if (estMarkdown && modeApercu && typeof deps.formater === 'function') {
@@ -510,7 +650,37 @@
       };
     }
 
+    var revertBtn = document.getElementById('rside-code-revert');
+    if (revertBtn) {
+      revertBtn.hidden = estMedia || estBinary || !chemin;
+      revertBtn.onclick = async function () {
+        revertBtn.setAttribute('disabled', 'true');
+        try {
+          var cwdRev = typeof deps.dossierActif === 'function' ? String(deps.dossierActif() || '') : '';
+          var rRev = await fetch('/api/checkpoint-revert', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chemin: chemin, cwd: cwdRev || undefined }),
+          });
+          var jRev = await rRev.json().catch(function () { return {}; });
+          if (rRev.ok && jRev && jRev.ok) {
+            if (typeof jRev.contenu === 'string') { contenu = jRev.contenu; f.contenu = contenu; rendreVue(); }
+            if (typeof deps.notifier === 'function') deps.notifier('Modifications annulées : ' + chemin);
+          } else if (typeof deps.notifier === 'function') {
+            deps.notifier((jRev && jRev.erreur) || 'Aucun checkpoint disponible pour ce fichier.');
+          }
+        } catch (_) {
+          if (typeof deps.notifier === 'function') deps.notifier('Impossible d’annuler : checkpoint indisponible.');
+        } finally {
+          revertBtn.removeAttribute('disabled');
+        }
+      };
+    }
+
     var commentBtn = document.getElementById('rside-code-comment');
+    if (findBtn) findBtn.hidden = estMedia || estPdf || estBinary;
+    if (dlBtn) dlBtn.hidden = false;
+    if (commentBtn) commentBtn.hidden = false;
     if (commentBtn) {
       commentBtn.onclick = function () {
         var cApi = /** @type {any} */ (window).AthenaComments;

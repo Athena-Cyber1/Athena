@@ -56,6 +56,8 @@ copy("docs/api-transport.js", "public/api-transport.js");
 copy("docs/api-tools.js", "public/api-tools.js");
 copy("docs/plan-ui.js", "public/plan-ui.js");
 copy("docs/comments-ui.js", "public/comments-ui.js");
+copy("docs/markdown-utils.js", "public/markdown-utils.js");
+copy("docs/settings-ui.js", "public/settings-ui.js");
 copy("docs/api-shim.js", "public/api-shim.js");
 copy("docs/keys.js", "public/keys.js"); // v20260928 : sinon localhost sert une vieille clé.
 copy("docs/index.html", "public/_index.html");
