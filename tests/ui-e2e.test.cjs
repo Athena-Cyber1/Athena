@@ -118,7 +118,18 @@ http.get(`http://127.0.0.1:${port}/json`, (res) => {
           check(over <= 1, 'Zéro débordement horizontal (overflowX=' + over + 'px)');
 
           // 8. Core modules loaded
-          check(Boolean(window.AthenaDiscovery && window.AthenaOrchestrator && window.AthenaConvoStore && window.AthenaGuardrails && window.AthenaHarnessV2 && window.AthenaToolUI && window.AthenaApiTools && window.AthenaHudModels), 'Modules clés chargés (Discovery, Orchestrator, ConvoStore, Guardrails, HarnessV2, ToolUI, ApiTools, HudModels)');
+          check(Boolean(window.AthenaDiscovery && window.AthenaOrchestrator && window.AthenaConvoStore && window.AthenaGuardrails && window.AthenaHarnessV2 && window.AthenaToolUI && window.AthenaApiTools && window.AthenaApiRegistry && window.AthenaApiPrompts && window.AthenaApiCompaction && window.AthenaApiTransport && window.AthenaPlanUI && window.AthenaHudModels), 'Modules clés chargés (Registry, Prompts, Compaction, Transport, PlanUI, Discovery, Orchestrator, ConvoStore, Guardrails, HarnessV2, ToolUI, ApiTools, HudModels)');
+
+          // 9. Live Plan Checklist UI (render + dots + clear)
+          let planUiOk = false;
+          if (window.AthenaPlanUI && typeof window.AthenaPlanUI.renderPlan === 'function') {
+            window.AthenaPlanUI.renderPlan(['[x] Étape 1', '[-] Étape 2', '[ ] Étape 3']);
+            const pc = document.getElementById('athena-plan-card');
+            planUiOk = Boolean(pc && !pc.hidden && pc.querySelectorAll('.athena-plan-step').length === 3 && pc.querySelectorAll('.athena-plan-dot').length === 4);
+            window.AthenaPlanUI.clearPlan();
+            planUiOk = planUiOk && Boolean(pc && pc.hidden);
+          }
+          check(planUiOk, 'Live Plan Checklist UI (#athena-plan-card) rendu & nettoyage OK');
 
           return out;
         }).toString() + ')()';

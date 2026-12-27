@@ -19,6 +19,7 @@
     'write_file',
     'edit_file',
     'run_file',
+    'update_plan',
   ]);
 
   const FS_EXTRA_RE = /\b(supprim|effac|delet|remov|renom|deplac|déplac|move|mv\b|annul|revert|rollback|patch|diff)\b/i;

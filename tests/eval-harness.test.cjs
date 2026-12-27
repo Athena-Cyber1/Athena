@@ -799,6 +799,60 @@ async function runEval(name, fn) {
     return `L2(1-6) + ${parts.length} partiels CSS modulaires OK`;
   });
 
+  // 23. Modular api-shim (Registry, Prompts, Compaction, Transport) + Unrestricted Prompt + Live Plan Checklist UI
+  await runEval('23. Modular api-shim, Unrestricted Prompt & Live Plan Checklist UI', () => {
+    const reg = require(path.join(ROOT, 'docs', 'api-registry.js'));
+    const prm = require(path.join(ROOT, 'docs', 'api-prompts.js'));
+    const cmp = require(path.join(ROOT, 'docs', 'api-compaction.js'));
+    const trp = require(path.join(ROOT, 'docs', 'api-transport.js'));
+    const pb = require(path.join(ROOT, 'docs', 'system-prompt-builder.js'));
+    const pa = require(path.join(ROOT, 'docs', 'provider-adapters.js'));
+    const toolsMod = require(path.join(ROOT, 'docs', 'api-tools.js'));
+    const planUi = require(path.join(ROOT, 'docs', 'plan-ui.js'));
+
+    // Modularity: api-shim.js trimmed >55% (3770L -> ~1550L) via 5 dedicated modules
+    const shimLines = fs.readFileSync(path.join(ROOT, 'docs', 'api-shim.js'), 'utf8').split(/\r?\n/).length;
+    assert.ok(shimLines < 1700, 'api-shim.js modulaire < 1700 lignes (got ' + shimLines + ')');
+
+    // Unrestricted prompt & update_plan always exposed
+    assert.ok(!/réserve\s+`?spawn_subagent`?/i.test(pb.NATIVE_FC_DIRECTIVE), 'aucune bride artificielle sur spawn_subagent');
+    assert.ok(pb.NATIVE_FC_DIRECTIVE.includes('update_plan'), 'directive FC mentionne update_plan');
+    assert.ok(prm.ATHENA_SYSTEM_GENERAL.includes('update_plan'), 'prompt général mentionne update_plan');
+    const selectedTools = pa.selectToolSchemas(toolsMod.OUTILS_SCHEMA, [{ role: 'user', content: 'salut' }], { toolsNeeded: true });
+    assert.ok(selectedTools.some((t) => t.function && t.function.name === 'update_plan'), 'update_plan toujours inclus dans CORE_TOOLS');
+
+    // Registry, Compaction, Transport helpers
+    assert.strictEqual(prm.langueDemande([{ role: 'user', content: 'Hello, explain how TCP works' }]), 'anglais');
+    assert.strictEqual(cmp.jetonsEstimes([{ content: '123456' }]), 6);
+    assert.ok(trp.delaiBackoff(0, false) >= 2000 && trp.delaiBackoff(0, true) >= 500);
+    assert.ok(Array.isArray(reg.OR_TRIO) && reg.OR_TRIO.length >= 2);
+
+    // Live Plan Checklist UI rendering (done / in_progress / pending)
+    const dom = new JSDOM('<!doctype html><html><body><main><form id="form"></form></main></body></html>');
+    const prevDoc = global.document;
+    global.document = dom.window.document;
+    try {
+      const steps = planUi.renderPlan([
+        '[x] Deep audit CSS, JS monoliths & flicker bugs',
+        '[-] Modularize CSS & split large JS modules',
+        '[ ] Verify doctor, bench, Rust, E2E CDP & push',
+      ]);
+      assert.strictEqual(steps.length, 3);
+      assert.strictEqual(steps[0].status, 'done');
+      assert.strictEqual(steps[1].status, 'in_progress');
+      assert.strictEqual(steps[2].status, 'pending');
+      const card = dom.window.document.getElementById('athena-plan-card');
+      assert.ok(card && card.hidden === false, 'carte Live Plan visible');
+      assert.strictEqual(card.querySelectorAll('.athena-plan-step').length, 3);
+      assert.strictEqual(card.querySelectorAll('.athena-plan-dot').length, 4, 'grille 2x2 points animés pour in_progress');
+      planUi.clearPlan();
+      assert.strictEqual(card.hidden, true, 'clearPlan masque proprement la carte');
+    } finally {
+      global.document = prevDoc;
+    }
+    return `api-shim=${shimLines}L + 4 modules + update_plan CORE + Live Plan Checklist UI OK`;
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);

@@ -111,6 +111,10 @@ this.status = init.status || 200;
     appels.push(typeof input === 'string' ? input : (input && input.url) || '');
     return Promise.reject(new Error('reseau interdit dans ce test'));
   });
+  w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-registry.js'), 'utf8'));
+  w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-prompts.js'), 'utf8'));
+  w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-compaction.js'), 'utf8'));
+  w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-transport.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-tools.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-shim.js'), 'utf8'));
   return { w, appels };
@@ -337,6 +341,10 @@ w5.fetch = (u, opts) => {
   if (opts && typeof opts.body === 'string') corpsVus.push(opts.body);
   return Promise.reject(new Error('reseau interdit dans ce test'));
 };
+w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-registry.js'), 'utf8'));
+w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-prompts.js'), 'utf8'));
+w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-compaction.js'), 'utf8'));
+w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-transport.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-tools.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-shim.js'), 'utf8'));
 

@@ -49,7 +49,12 @@ copy("docs/git-memory.js", "public/git-memory.js");
 copy("docs/pty-terminal.js", "public/pty-terminal.js");
 copy("docs/button-guard.js", "public/button-guard.js");
 copy("docs/orchestrator.js", "public/orchestrator.js");
+copy("docs/api-registry.js", "public/api-registry.js");
+copy("docs/api-prompts.js", "public/api-prompts.js");
+copy("docs/api-compaction.js", "public/api-compaction.js");
+copy("docs/api-transport.js", "public/api-transport.js");
 copy("docs/api-tools.js", "public/api-tools.js");
+copy("docs/plan-ui.js", "public/plan-ui.js");
 copy("docs/api-shim.js", "public/api-shim.js");
 copy("docs/keys.js", "public/keys.js"); // v20260928 : sinon localhost sert une vieille clé.
 copy("docs/index.html", "public/_index.html");

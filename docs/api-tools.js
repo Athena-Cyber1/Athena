@@ -13,7 +13,7 @@
       type: 'function',
       function: {
         name: 'exec',
-        description: 'Exécute une commande shell sur le poste (PowerShell/bash). À réserver aux actions qui réclament vraiment le shell.',
+        description: 'Exécute une commande shell sur le poste (PowerShell/bash) pour lancer un programme, compiler, tester ou diagnostiquer.',
         parameters: {
           type: 'object',
           properties: { commande: { type: 'string', description: 'Commande shell exacte à exécuter' } },
@@ -280,7 +280,7 @@
       type: 'function',
       function: {
         name: 'update_plan',
-        description: 'Déclare ou met à jour la liste ordonnée des étapes d\'une tâche complexe (suivi interne plan -> action -> vérification).',
+        description: 'Affiche et met à jour la checklist d\'étapes en direct dans l\'interface (pending, in_progress, done) pour toute tâche en 3+ étapes.',
         parameters: {
           type: 'object',
           properties: {

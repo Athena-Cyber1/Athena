@@ -4222,10 +4222,18 @@ function majPlan(lignes) {
   planEtapes = (Array.isArray(lignes) ? lignes : [])
     .map((l) => String(l).replace(/\s+$/, ''))
     .filter((l) => l.trim()).slice(0, 12);
+  if (typeof window !== 'undefined' && window.AthenaPlanUI && typeof window.AthenaPlanUI.toPromptLines === 'function') {
+    planEtapes = window.AthenaPlanUI.toPromptLines(planEtapes);
+  }
   try { window.__athenaPlan = planEtapes.slice(); } catch (_) {}
   try {
     const cv = conversationOuverte();
     if (cv) { cv._plan = planEtapes.slice(); cv.maj = Date.now(); }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window.AthenaPlanUI && typeof window.AthenaPlanUI.renderPlan === 'function') {
+      window.AthenaPlanUI.renderPlan(planEtapes);
+    }
   } catch (_) {}
   try {
     const hud = document.getElementById('hud-plan');
@@ -4281,6 +4289,8 @@ function majPlanActivite() {
   try {
     const hud = document.getElementById('hud-plan');
     if (hud) hud.classList.toggle('occupe', occupe === true);
+    const card = document.getElementById('athena-plan-card');
+    if (card) card.classList.toggle('occupe', occupe === true);
   } catch (_) {}
 }
 /* Repliage : l'utilisateur garde son choix pendant la session. */
@@ -5190,7 +5200,7 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
         const diagStag = window.AthenaHarness.enregistrerResultatsTour(convo.id, resultats);
         if (diagStag && diagStag.alerte) alerteStagnation = '\n\n' + diagStag.alerte;
         if (typeof window.AthenaGuardrails !== 'undefined' && typeof window.AthenaGuardrails.buildRecencyAnchor === 'function') {
-          const anc = window.AthenaGuardrails.buildRecencyAnchor(diagStag && diagStag.memoire, rounds, []);
+          const anc = window.AthenaGuardrails.buildRecencyAnchor(diagStag && diagStag.memoire, rounds, planActif());
           if (anc) ancreRecence = '\n\n' + anc;
         }
       }
