@@ -9,8 +9,8 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:3020 http://localhost:3020 http://127.0.0.1:3010 http://localhost:3010; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227d" />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227d" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227f" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227f" />
   <style>
     :root {
       --font-geist-sans: "Inter", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -424,60 +424,62 @@
           </div>
           <div id="navigateur-corps" class="navigateur-corps" tabindex="0"></div>
         </div>
-      </aside>
 
-      <!-- HUD Interpréteur HTML -->
-      <div id="interpreteur" class="interpreteur" hidden role="region" aria-labelledby="interpreteur-nom">
-        <div id="interpreteur-bord" class="interpreteur-bord" role="separator" aria-orientation="vertical" title="Glisser pour redimensionner le HUD"></div>
-        <div class="interpreteur-tete">
-          <span class="interpreteur-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" /><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" /></svg></span>
-          <span id="interpreteur-nom" class="interpreteur-nom">sans-titre.html</span>
-          <div class="interpreteur-actions">
-            <button id="interpreteur-toggle" class="btn-interpreteur ui-button" data-variant="ghost" data-size="sm" type="button" aria-pressed="true" title="Afficher ou masquer le code source">Code</button>
-            <button id="interpreteur-exe" class="btn-interpreteur btn-interpreteur-plein ui-button" data-variant="primary" data-size="sm" type="button" title="Exécuter le code (Ctrl+Entrée)">Exécuter</button>
-            <button id="interpreteur-fermer" class="btn-interpreteur ui-button" data-variant="ghost" data-size="sm" data-icon-only="true" type="button" title="Fermer l’interpréteur (Échap)" aria-label="Fermer l’interpréteur">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        <!-- Vue 6 : Inspecteur dédié d'un sous-agent isolé -->
+        <div id="rside-subagent-view" class="rside-vue rside-subagent-view" hidden role="tabpanel" aria-label="Inspecteur sous-agent">
+          <div class="rside-sa-head">
+            <button id="rside-sa-back" type="button" class="rside-ico-btn" title="Retour au menu" aria-label="Retour au menu">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <div class="rside-sa-head-info">
+              <span id="rside-sa-title" class="rside-sa-title">Sous-agent</span>
+              <span id="rside-sa-meta" class="rside-sa-meta">En cours</span>
+            </div>
+            <button id="rside-sa-stop" type="button" class="rside-ico-btn" title="Arrêter le sous-agent" aria-label="Arrêter le sous-agent" hidden>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
             </button>
           </div>
+          <div id="rside-sa-body" class="rside-sa-body"></div>
+          <form id="rside-sa-form" class="rside-sa-form">
+            <input id="rside-sa-input" type="text" class="rside-sa-input" autocomplete="off"
+                   placeholder="Envoyer une instruction à ce sous-agent…" aria-label="Instruction de suivi pour le sous-agent" />
+            <button id="rside-sa-send" type="submit" class="rside-ico-btn" title="Envoyer au sous-agent" aria-label="Envoyer au sous-agent">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></svg>
+            </button>
+          </form>
         </div>
-        <div id="interpreteur-corps" class="interpreteur-corps">
-          <textarea id="interpreteur-code" class="interpreteur-code" spellcheck="false" aria-label="Code HTML à interpréter"></textarea>
-          <div id="interpreteur-split" class="interpreteur-split" role="separator" aria-orientation="vertical" title="Glisser pour ajuster la largeur du code et du rendu"></div>
-          <div class="interpreteur-apercu">
-            <iframe id="interpreteur-cadre" class="interpreteur-cadre" title="Rendu de l’interpréteur" sandbox="allow-scripts allow-modals allow-popups"></iframe>
-          </div>
-        </div>
-      </div>
+      </aside>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261227d"></script>
-    <script src="./store.js?v=20261227d"></script>
-    <script src="./athena-api.js?v=20261227d"></script>
-    <script src="./keys.js?v=20261227d"></script>
-    <script src="./completion-engine.js?v=20261227d"></script>
-    <script src="./sandbox-tools.js?v=20261227d"></script>
-    <script src="./harness-pruner.js?v=20261227d"></script>
-    <script src="./sse-parser.js?v=20261227d"></script>
-    <script src="./provider-adapters.js?v=20261227d"></script>
-    <script src="./system-prompt-builder.js?v=20261227d"></script>
-    <script src="./agent-loop.js?v=20261227d"></script>
-    <script src="./browser-stream.js?v=20261227d"></script>
-    <script src="./api-shim.js?v=20261227d"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261227d"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227d"></script>
-    <script src="./file-viewer.js?v=20261227d"></script>
-    <script src="./agent-working.js?v=20261227d"></script>
-    <script src="./modals-ui.js?v=20261227d"></script>
-    <script src="./chat-export.js?v=20261227d"></script>
-    <script src="./skills-mcp-ui.js?v=20261227d"></script>
-    <script src="./conversation-store.js?v=20261227d"></script>
-    <script src="./chat-demo.js?v=20261227d"></script>
-    <script src="./browser-panel.js?v=20261227d"></script>
-    <script src="./ux-plus.js?v=20261227d"></script>
-    <script src="./git-memory.js?v=20261227d"></script>
-    <script src="./pty-terminal.js?v=20261227d"></script>
-    <script src="./button-guard.js?v=20261227d"></script>
-    <script src="./orchestrator.js?v=20261227d"></script>
+    <script src="./tauri-bridge.js?v=20261227f"></script>
+    <script src="./store.js?v=20261227f"></script>
+    <script src="./athena-api.js?v=20261227f"></script>
+    <script src="./keys.js?v=20261227f"></script>
+    <script src="./completion-engine.js?v=20261227f"></script>
+    <script src="./sandbox-tools.js?v=20261227f"></script>
+    <script src="./harness-pruner.js?v=20261227f"></script>
+    <script src="./sse-parser.js?v=20261227f"></script>
+    <script src="./provider-adapters.js?v=20261227f"></script>
+    <script src="./provider-discovery.js?v=20261227f"></script>
+    <script src="./system-prompt-builder.js?v=20261227f"></script>
+    <script src="./agent-loop.js?v=20261227f"></script>
+    <script src="./browser-stream.js?v=20261227f"></script>
+    <script src="./api-shim.js?v=20261227f"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261227f"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227f"></script>
+    <script src="./file-viewer.js?v=20261227f"></script>
+    <script src="./agent-working.js?v=20261227f"></script>
+    <script src="./modals-ui.js?v=20261227f"></script>
+    <script src="./chat-export.js?v=20261227f"></script>
+    <script src="./skills-mcp-ui.js?v=20261227f"></script>
+    <script src="./conversation-store.js?v=20261227f"></script>
+    <script src="./chat-demo.js?v=20261227f"></script>
+    <script src="./browser-panel.js?v=20261227f"></script>
+    <script src="./ux-plus.js?v=20261227f"></script>
+    <script src="./git-memory.js?v=20261227f"></script>
+    <script src="./pty-terminal.js?v=20261227f"></script>
+    <script src="./button-guard.js?v=20261227f"></script>
+    <script src="./orchestrator.js?v=20261227f"></script>
   </div>
 </body>
 </html>

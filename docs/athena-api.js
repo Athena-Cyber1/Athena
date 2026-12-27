@@ -201,16 +201,6 @@
       });
     },
 
-    /** @param {{ cwd?: string, diff?: boolean, fichier?: string }} [opts] */
-    git: function (opts) {
-      var o = opts || {};
-      return requestJson('/api/git' + qs({
-        cwd: o.cwd || dossierCourant(),
-        diff: o.diff ? '1' : undefined,
-        fichier: o.fichier,
-      }));
-    },
-
     /** @param {{ cwd?: string, contenu?: string }} [opts] */
     memory: function (opts) {
       var o = opts || {};

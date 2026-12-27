@@ -54,6 +54,7 @@ tests/bench-jsdom-baseline.json
 /public/harness-pruner.js
 /public/sse-parser.js
 /public/provider-adapters.js
+/public/provider-discovery.js
 /public/system-prompt-builder.js
 /public/agent-loop.js
 /public/store.js

@@ -579,6 +579,107 @@ async function runEval(name, fn) {
     return `condenser ${bigTurn.length}→${condensed.length} chars, store pruning + FTS OK`;
   });
 
+  // 17. Dynamic Live Provider Discovery (OpenRouter + Groq /models -> live ctx, efforts, fc, filtering)
+  await runEval('17. Dynamic Live Provider Discovery (ANY API key -> models, ctx, efforts, fc)', async () => {
+    const D = require(path.join(ROOT, 'docs', 'provider-discovery.js'));
+    const fakeFetch = async (url) => {
+      if (url.includes('openrouter.ai')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              { id: 'anthropic/claude-sonnet-4', name: 'Anthropic: Claude Sonnet 4', context_length: 200000, supported_parameters: ['tools', 'reasoning'], pricing: { prompt: '0.000003', completion: '0.000015' }, architecture: { modality: 'text+image->text' } },
+              { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B', context_length: 131072, supported_parameters: ['tools'], pricing: { prompt: '0', completion: '0' }, architecture: { modality: 'text->text' } },
+              { id: 'openai/text-embedding-3-large', name: 'Embedding', context_length: 8192, architecture: { modality: 'text->embeddings' } },
+            ],
+          }),
+        };
+      }
+      if (url.includes('api.groq.com')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              { id: 'deepseek-r1-distill-llama-70b', context_window: 131072 },
+              { id: 'whisper-large-v3', context_window: 0 },
+            ],
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    const res = await D.decouvrirTousModeles({
+      providers: {
+        openrouter: { base: 'https://openrouter.ai/api/v1' },
+        groq: { base: 'https://api.groq.com/openai/v1' },
+        openai: { base: 'https://api.openai.com/v1' },
+      },
+      keyFor: (pk) => (pk === 'openrouter' ? 'sk-or-test' : (pk === 'groq' ? 'gsk_test' : '')),
+      baseFor: (p) => p.base || '',
+      realFetch: fakeFetch,
+      force: true,
+    });
+    assert.strictEqual(res.byProvider.openrouter.length, 2, 'embedding doit être filtré sur OpenRouter');
+    const claude = res.byProvider.openrouter.find((m) => m.model === 'anthropic/claude-sonnet-4');
+    assert.ok(claude && claude.ctx === 200000 && claude.fc === true && Array.isArray(claude.efforts), 'Claude Sonnet 4 live ctx/fc/efforts');
+    const llama = res.byProvider.openrouter.find((m) => m.model.includes('llama-3.3-70b'));
+    assert.ok(llama && llama.free === true && llama.efforts === null, 'Llama 3.3 free + non-raisonneur');
+    assert.strictEqual(res.byProvider.groq.length, 1, 'whisper doit être filtré sur Groq');
+    assert.ok(Array.isArray(res.byProvider.groq[0].efforts), 'deepseek-r1 Groq doit activer efforts');
+    assert.strictEqual(res.byProvider.openai, undefined, 'provider sans clé ne doit pas être interrogé');
+    return `OpenRouter(2 live, 1 filtré) + Groq(1 live, 1 filtré) + ctx/fc/efforts OK`;
+  });
+
+  // 18. Autonomous Multi-Turn Subagents (isolated tools, async mode, checkSubagent, no recursion)
+  await runEval('18. Autonomous Multi-Turn Subagents (isolated tools, async, no recursion)', async () => {
+    const adapters = require(path.join(ROOT, 'docs', 'provider-adapters.js'));
+    const allTools = ['exec', 'read_file', 'grep', 'list_dir', 'write_file', 'edit_file', 'run_file', 'spawn_subagent', 'check_subagent']
+      .map((name) => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } }));
+    const ro = adapters.selectToolSchemas(allTools, [], { toolsNeeded: true, subagentToolsMode: 'readonly' });
+    assert.deepStrictEqual(ro.map((t) => t.function.name).sort(), ['grep', 'list_dir', 'read_file']);
+    const full = adapters.selectToolSchemas(allTools, [], { toolsNeeded: true, subagentToolsMode: 'full' });
+    assert.ok(!full.some((t) => t.function.name === 'spawn_subagent'), 'un sous-agent ne doit jamais pouvoir spawner récursivement');
+
+    const dom = new JSDOM('<!doctype html><html><body><div id="rside-agents-list"></div><span id="rside-agents-count">0</span><div id="rside-tasks-list"></div><span id="rside-tasks-count">0</span><button id="btn-sidebar-droite" type="button"></button></body></html>', { url: 'http://localhost:3000/', runScripts: 'dangerously' });
+    const w = dom.window;
+    let chatTurn = 0;
+    let readCalls = 0;
+    w.fetch = async (url) => {
+      if (String(url).startsWith('/api/read')) {
+        readCalls++;
+        return { ok: true, status: 200, json: async () => ({ ok: true, texte: '1: const SECRET = 42;' }) };
+      }
+      chatTurn++;
+      const enc = new TextEncoder();
+      const lines = chatTurn === 1
+        ? [JSON.stringify({ type: 'final', reponse: '', tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"fichier":"app.js"}' } }] }) + '\n']
+        : [JSON.stringify({ type: 'final', reponse: 'Rapport vérifié : SECRET=42 trouvé dans app.js.' }) + '\n'];
+      let idx = 0;
+      return {
+        ok: true,
+        status: 200,
+        body: {
+          getReader: () => ({
+            read: async () => idx < lines.length
+              ? { done: false, value: enc.encode(lines[idx++]) }
+              : { done: true, value: undefined },
+          }),
+        },
+      };
+    };
+    w.eval(fs.readFileSync(path.join(ROOT, 'docs', 'orchestrator.js'), 'utf8'));
+    const asyncItem = w.AthenaOrchestrator.spawnSubagentAsync('research', 'Inspecte app.js', { fromModel: true });
+    assert.ok(asyncItem && asyncItem.id && asyncItem.status === 'running', 'mode async doit retourner immédiatement running');
+    const checked = await w.AthenaOrchestrator.checkSubagent(asyncItem.id, true);
+    assert.strictEqual(checked.ok, true);
+    assert.strictEqual(readCalls, 1, 'le sous-agent a réellement exécuté read_file en isolation');
+    assert.strictEqual(chatTurn, 2, 'mini-boucle 2 tours exécutée');
+    assert.ok(checked.stdout.includes('SECRET=42'), 'rapport final transmis à l\'orchestrateur');
+    return `async non-bloquant + mini-boucle 2 tours + read_file isolé + 0 récursion OK`;
+  });
+
   const passed = results.filter((r) => r.ok).length;
   const total = results.length;
   const totalMs = results.reduce((s, r) => s + r.ms, 0);

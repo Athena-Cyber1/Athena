@@ -207,154 +207,57 @@
   try { window.__athenaOrModelsBody = orModelsBody; } catch (eEmb) {}
 
   var PROVIDERS = {
-    /* v20260926b (direct) : pollinations et openrouter parlent SSE OpenAI
-       standard comme nvidia → sse:true pour la frappe EN DIRECT aussi sur
-       les chemins de repli (sinon l'UI joue le repli machine à écrire). */
     pollinations: { base: 'https://text.pollinations.ai/openai', free: true, label: 'pollinations · gratuit', sse: true },
-    groq:         { base: 'https://api.groq.com/openai/v1', label: 'groq · clé API' },
+    groq:         { base: 'https://api.groq.com/openai/v1', label: 'groq · clé API', sse: true },
     openrouter:   { base: 'https://openrouter.ai/api/v1', label: 'openrouter · clé API', sse: true, extra: function () { return { 'HTTP-Referer': location.origin, 'X-Title': 'Athéna' }; } },
-    openai:       { base: 'https://api.openai.com/v1', label: 'openai · clé API' },
-    deepseek:     { base: 'https://api.deepseek.com/v1', label: 'deepseek · clé API' },
-    mistral:      { base: 'https://api.mistral.ai/v1', label: 'mistral · clé API' },
-    together:     { base: 'https://api.together.xyz/v1', label: 'together · clé API' },
-    gemini:       { base: 'https://generativelanguage.googleapis.com/v1beta/openai', label: 'gemini · clé API' },
-    zai:          { base: 'https://open.bigmodel.cn/api/paas/v4', label: 'zhipu zai · clé API' },
-    cerebras:     { base: 'https://api.cerebras.ai/v1', label: 'cerebras · clé API' },
-    nebius:      { base: 'https://api.studio.nebius.ai/v1', label: 'nebius · clé API' },
-    xai:          { base: 'https://api.x.ai/v1', label: 'xai · clé API' },
-    /* tokenrouter : amont 403 sur Origin navigateur → base = URL du
-       proxy Cloudflare Worker (stockée dans keys.js: tokenrouter_proxy). */
+    openai:       { base: 'https://api.openai.com/v1', label: 'openai · clé API', sse: true },
+    deepseek:     { base: 'https://api.deepseek.com/v1', label: 'deepseek · clé API', sse: true },
+    mistral:      { base: 'https://api.mistral.ai/v1', label: 'mistral · clé API', sse: true },
+    together:     { base: 'https://api.together.xyz/v1', label: 'together · clé API', sse: true },
+    gemini:       { base: 'https://generativelanguage.googleapis.com/v1beta/openai', label: 'gemini · clé API', sse: true },
+    zai:          { base: 'https://open.bigmodel.cn/api/paas/v4', label: 'zhipu zai · clé API', sse: true },
+    cerebras:     { base: 'https://api.cerebras.ai/v1', label: 'cerebras · clé API', sse: true },
+    nebius:       { base: 'https://api.studio.nebius.ai/v1', label: 'nebius · clé API', sse: true },
+    xai:          { base: 'https://api.x.ai/v1', label: 'xai · clé API', sse: true },
     tokenrouter:  { baseKey: 'tokenrouter_proxy', label: 'tokenrouter · proxy CF', viaProxy: true },
-    /* NVIDIA : integrate.api.nvidia.com ne renvoie AUCUN en-tête CORS →
-       base = URL du proxy Worker (keys.js: nvidia_proxy, monture /nvidia/v1).
-       sse: la réponse amont arrive en flux SSE (delta.reasoning_content
-       puis delta.content) — agrégée ici, diffusée à l'UI en progress.
-         payload: cadrage NVIDIA par défaut (temperature 1, seed 0,
-         max_tokens 32768, reasoning_effort = effort HUD) — une entry MODELS
-         peut le surcharger via son propre `payload` (voir plus bas). */
     nvidia:       {
       baseKey: 'nvidia_proxy',
       label: 'nvidia · proxy CF',
-      viaProxy: true, // v20260928 : la clé vit dans le Worker (secret),
-      sse: true,      // le client n'envoie rien — plus de clé visible.
+      viaProxy: true,
+      sse: true,
       payload: function (entry) {
-        /* reasoning_effort = effort choisi dans le HUD (athena_effort),
-           replié sur l'échelon admis par CE modèle (voir effortNvidia).
-           v20261001 : max_tokens 16384 → 32768 — 16 384 coupait les réponses
-           longues (finish_reason 'length') alors que la fenêtre de sortie
-           réelle des modèles NVIDIA free est 32 768. */
-        return { max_tokens: 32768, seed: 0, reasoning_effort: effortNvidia(entry) };
+        return entry && entry.efforts
+          ? { max_tokens: 32768, seed: 0, reasoning_effort: effortNvidia(entry) }
+          : { max_tokens: 32768, seed: 0 };
       },
     },
   };
 
+  /* Graines minimales hors-ligne uniquement : dès qu'un fournisseur dispose
+     d'une clé API (ou proxy), AthenaDiscovery interroge `/models` en direct
+     et remplace entièrement ces entrées de secours par les vrais modèles actifs,
+     fenêtres de contexte, efforts et capacités FC retournés par l'API. */
   var MODELS = [
-    { provider: 'pollinations', model: 'openai-fast', name: 'openai-fast (gratuit)' },
-    { provider: 'pollinations', model: 'openai', name: 'openai (gratuit)' },
-    { provider: 'groq', model: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b · groq' },
-    { provider: 'groq', model: 'llama-3.1-8b-instant', name: 'llama-3.1-8b · groq' },
-    /* openrouter : les ids « :free » fonctionnent avec 0 crédit sur un
-       compte gratuit (sans carte) — catalogue vérifié via /models public.
-       Trio prioritare d'abord (un seul endpoint chacun → cascade models[]
-       côté OpenRouter si l'un est rate-limité). */
-    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free', name: 'gemma-4-31b free · openrouter', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
-    /* v20261007 : qwen3.8-27b:free RETIRÉ de la grille gratuite openrouter
-       (404 « unavailable for free », vérifié en direct) — sorti d'OR_TRIO,
-       chat:false (plus de repli ni d'item HUD). Le fc porté par cette entrée
-       est REPORTÉ sur gemma-4-31b (leader du trio, vivant). */
-    { provider: 'openrouter', model: 'qwen/qwen3.8-27b:free', name: 'qwen3.8-27b free · openrouter', chat: false, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    /* v20261001 (perf) : modèle RAISONNEUR sans déclaration `efforts` →
-       watchdogs « non-raisonnement » (10 s premier octet / 30 s en-têtes) le
-       tuaient au démarrage (raisonnement = TTFB long) et le bouton effort du
-       HUD était sans effet. Déclaration + payload reasoning = mêmes bunnies :
-       l'échelle HUD s'applique réellement, watchdogs alignés. */
-    { provider: 'openrouter', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', name: 'nemotron-3-nano free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    { provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'nemotron-3-ultra 550b free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free', name: 'gemma-4-26b free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
-    { provider: 'openrouter', model: 'nvidia/nemotron-3-super-120b-a12b:free', name: 'nemotron-3-super free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free', name: 'nemotron-3.5-lightning free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
-    { provider: 'openrouter', model: 'poolside/laguna-s-2.1:free', name: 'laguna-s free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
-    { provider: 'openrouter', model: 'poolside/laguna-xs-2.1:free', name: 'laguna-xs free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
-    { provider: 'openrouter', model: 'cohere/north-mini-code:free', name: 'north-mini-code free · openrouter' },
-    { provider: 'openrouter', model: 'inclusionai/ling-3.0-flash-sante:free', name: 'ling-3.0-flash-sante free · openrouter' },
-    { provider: 'openrouter', model: 'inclusionai/ling-3.0-flash-fin:free', name: 'ling-3.0-flash-fin free · openrouter' },
-    { provider: 'openrouter', model: 'dots-studio/dots-3-note-preview:free', name: 'dots-3-note free · openrouter' },
-    { provider: 'openrouter', model: 'liquid/lfm-2.5-2.6b:free', name: 'lfm-2.5-2.6b free · openrouter' },
-    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-content-safety:free', name: 'nemotron-3.5-safety free · openrouter', chat: false },
-    { provider: 'openrouter', model: 'openrouter/free', name: 'free models router · openrouter' },
-    /* v20261005 (free day) : rafraîchissement du catalogue 100 % gratuit
-       (pricing 0/0 vérifié via /models public).
-       - ling-3.1-flash : MoE 560B (25B actifs), raisonnement inclus,
-         262 K ctx / 32 K sortie, SANS suffixe :free (comme le bunny) :
-         appel direct. Échelle admise low/medium/high/max (xhigh non
-         vérifié — effortNvidia rabote au plus proche admis).
-       - apodex-1.1-mini:free : rapide (~1,5 s), low→max tous vérifiés
-         en direct (reasoning eff effectif : reasoning_tokens > 0).
-       - inkling:free et inkling-small:free : 403 « agentic harnesses
-         only » sur appel API nu → NON ajoutés. */
-    { provider: 'openrouter', model: 'inclusionai/ling-3.1-flash', name: 'ling-3.1-flash free · openrouter', efforts: ['low', 'medium', 'high', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    { provider: 'openrouter', model: 'apodex/apodex-1.1-mini:free', name: 'apodex-1.1-mini free · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    /* v20260928 : space-bunny-alpha — gratuit (pricing 0) mais SANS suffixe
-       :free (modèle furtif) : appel direct, pas de cascade models[]. Son
-       raisonnement interne ne doit jamais devenir la réponse visible.
-       v1.2 : effort de raisonnement SUIT le bouton effort du HUD (low par
-       défaut via repli) — en max permanent, le raisonnement mange tout
-       le budget et content revient vide. */
-    /* v1.2 (pleine puissance) : le payload Bunny portait max_tokens
-       (2000 → 64000 selon l'effort). C'ETAIT la borne la plus agressive de
-       toutes et elle mutilait les réponses : à l'effort « low », 2000 jetons,
-       soit une coupure en pleine phrase. Le plafond de sortie est désormais
-       délégué au provider — on ne garde que l'effort de raisonnement, dont la
-       valeur est un VRAI réglage de puissance (et non une troncature). */
-    { provider: 'openrouter', model: 'stealth/space-bunny-alpha', name: 'space-bunny alpha · openrouter', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], payload: function (entry) { return { reasoning: { effort: effortNvidia(entry), exclude: false } }; } },
-    { provider: 'openai', model: 'gpt-4o-mini', name: 'gpt-4o-mini · openai' },
-    { provider: 'deepseek', model: 'deepseek-chat', name: 'deepseek-chat' },
-    { provider: 'mistral', model: 'mistral-small-latest', name: 'mistral-small · mistral' },
-    { provider: 'together', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', name: 'llama-3.3-70b · together' },
-    { provider: 'gemini', model: 'gemini-2.0-flash', name: 'gemini-2.0-flash' },
-    { provider: 'zai', model: 'glm-4.5-air', name: 'glm-4.5-air · zai' },
-    { provider: 'cerebras', model: 'llama-3.3-70b', name: 'llama-3.3-70b · cerebras' },
-    { provider: 'nebius', model: 'meta-llama/Llama-3.3-70B-Instruct', name: 'llama-3.3-70b · nebius' },
-    { provider: 'xai', model: 'grok-3-mini', name: 'grok-3-mini · xai' },
-    /* NVIDIA — TOUTES les IA gratuites de build.nvidia.com UTILISABLES en
-       chat, vérifiées le 2026-09-26 : 82 modèles listés via GET /v1/models,
-       17 répondent sur /v1/chat/completions (65 → 404 « not found for
-       account », 500/503 ou timeout). FAQ officielle NVIDIA : free tier
-       40 RPM par modèle, AUCUN billing par token → 0 €.
-       kimi-k3 en tête (modèle de référence : effort « max », 16 384 tok).
-        Les entrées sans `payload` héritent du cadrage PROVIDERS.nvidia ;
-        `payload` local remplace le cadrage pour les modèles qui refusent
-        reasoning_effort ou plafonnent sous 16 384 tokens.
-        `efforts` = liste des reasoning_effort admis par l'amont POUR CE
-        modèle (défaut : toute l'échelle HUD). kimi-k3 = low/high/max :
-        « medium » y renvoie 400 (vérifié en direct) → repli automatique.
-        Exclu : nvidia/nemotron-parse-2.0 (répond en ~2 M d'événements SSE
-       sans texte lisible → inutilisable en discussion). */
-    /* v20261004 (ordre nvidia) : les deux modèles qui ont RÉPONDU en direct
-       (1,6-1,8 s mesurés le 2026-10-04) passent en tête — kimi/glm-5.3/gemma
-       timeout tous côté Worker CF (524 à 125 s) et coûtaient 18-45 s chacun
-       à chaque cascade. Les scores de session corrigent l'ordre ensuite.
-       v20261004b (choix HUD honoré) : audit en direct 2026-10-04 —
-       `mort:true` = 524/timeout côté Worker → grisé au HUD (impossible à
-       choisir) et sorti de la cascade ; `chat:false` = spécialisé, choisi à
-       la main mais jamais proposé en auto. Les 8 autres répondent en
-       0,9-4,7 s → ce sont eux qui TOURNENT (plus « toujours diffusiongemma »). */
+    { provider: 'pollinations', model: 'openai-fast', name: 'openai-fast (gratuit)', ctx: 131072 },
+    { provider: 'pollinations', model: 'openai', name: 'openai (gratuit)', ctx: 131072 },
+    { provider: 'groq', model: 'llama-3.3-70b-versatile', name: 'llama-3.3-70b · groq', fc: true, ctx: 131072 },
+    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free', name: 'gemma-4-31b free · openrouter', fc: true, ctx: 262144, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'medium', payload: function (entry) { return { reasoning: { enabled: effortNvidia(entry) !== 'low' } }; } },
+    { provider: 'openrouter', model: 'qwen/qwen3.8-27b:free', name: 'qwen3.8-27b free · openrouter', chat: false },
+    { provider: 'openrouter', model: 'openrouter/free', name: 'free models router · openrouter', fc: true, ctx: 32768 },
+    { provider: 'openai', model: 'gpt-4o-mini', name: 'gpt-4o-mini · openai', fc: true, ctx: 128000 },
+    { provider: 'deepseek', model: 'deepseek-chat', name: 'deepseek-chat · deepseek', fc: true, ctx: 131072 },
+    { provider: 'mistral', model: 'mistral-small-latest', name: 'mistral-small · mistral', fc: true, ctx: 131072 },
+    { provider: 'together', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', name: 'llama-3.3-70b · together', fc: true, ctx: 131072 },
+    { provider: 'gemini', model: 'gemini-2.0-flash', name: 'gemini-2.0-flash · gemini', fc: true, ctx: 1048576 },
+    { provider: 'zai', model: 'glm-4.5-air', name: 'glm-4.5-air · zai', fc: true, ctx: 131072 },
+    { provider: 'cerebras', model: 'llama-3.3-70b', name: 'llama-3.3-70b · cerebras', fc: true, ctx: 131072 },
+    { provider: 'nebius', model: 'meta-llama/Llama-3.3-70B-Instruct', name: 'llama-3.3-70b · nebius', fc: true, ctx: 131072 },
+    { provider: 'xai', model: 'grok-3-mini', name: 'grok-3-mini · xai', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 131072 },
     { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'nemotron-3.5-lightning · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
     { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', name: 'nemotron-3.5-super 120b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'nemotron-3-nano omni · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'nemotron-3-ultra 550b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 1048576 },
     { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro', name: 'kimi-k3.1-pro · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 262144 },
     { provider: 'nvidia', model: 'qwen/qwen4-35b-a3b', name: 'qwen4-35b-a3b · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 262144 },
-    { provider: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'glm-5.3-flash · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 131072 },
-    { provider: 'nvidia', model: 'poolside/laguna-xs-2.1', name: 'laguna-xs-2.1 · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'stepfun-ai/step-5-preview', name: 'step-5-preview · nvidia', fc: true, efforts: ['low', 'medium', 'high'], effortDefaut: 'medium', ctx: 262144 },
-    { provider: 'nvidia', model: 'minimaxai/minimax-m3.1-flash', name: 'minimax-m3.1-flash · nvidia', fc: true, ctx: 262144 },
-    { provider: 'nvidia', model: 'nvidia/ising-calibration-1.5-31b', name: 'ising-calibration-31b · nvidia', ctx: 131072 },
-    { provider: 'nvidia', model: 'google/diffusiongemma-26b-a4b-it', name: 'diffusiongemma-26b · nvidia', ctx: 131072 },
     { provider: 'nvidia', model: 'deepseek-ai/deepseek-v4.1-flash', name: 'deepseek-v4.1-flash · nvidia', fc: true, efforts: ['low', 'high', 'max'], effortDefaut: 'high', ctx: 131072 },
-    { provider: 'nvidia', model: 'meta/muse-glimmer-30b', name: 'muse-glimmer-30b · nvidia', ctx: 131072 },
-    { provider: 'nvidia', model: 'nvidia/nemotron-3-super-120b-a12b', name: 'nemotron-3-super 120b · nvidia', fc: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effortDefaut: 'high', ctx: 262144 },
-    { provider: 'nvidia', model: 'meta/llama-3.2-11b-vision-instruct', name: 'llama-3.2-11b vision · nvidia', ctx: 131072, payload: { max_tokens: 16384, seed: 0 } },
   ];
 
   function keyFor(provider) {
@@ -500,6 +403,19 @@
       var fin = providersEnPause[pk];
       return fin ? Math.max(0, fin - Date.now()) : 0;
     },
+    reset: function (pk) {
+      if (pk) {
+        delete providersEnPause[pk];
+        delete pausesSouples[pk];
+      } else {
+        providersEnPause = {};
+        pausesSouples = {};
+      }
+      sauverPauses();
+      try {
+        if (!pk) localStorage.removeItem(CLE_PAUSES);
+      } catch (e) {}
+    },
   };
   chargerPauses();
   function bloquageAmont(err) {
@@ -618,52 +534,74 @@
     return essai && essai.ctrl ? function () { try { essai.ctrl.abort(); } catch (e) {} } : null;
   }
 
-  /* ---- Modèles tokenrouter : liste dynamique via GET /models -----
-     Le catalogue amont est inconnu à l'avance (300+ modèles) : on le
-     lit depuis le proxy (cache 5 min). Quota épuisé / proxy absent →
-     la liste reste vide et le HUD affiche l'erreur honnête. */
-  var DYN = { ts: 0, models: [], err: '' };
+  /* ---- Découverte dynamique live (/models) pour TOUS les fournisseurs ---- */
+  var DYN = { ts: 0, byProvider: {}, err: '' };
+  try {
+    if (typeof window !== 'undefined' && window.AthenaDiscovery && typeof window.AthenaDiscovery.lireCacheSynchrone === 'function') {
+      DYN.byProvider = window.AthenaDiscovery.lireCacheSynchrone(PROVIDERS, keyFor, baseFor) || {};
+    }
+  } catch (eDyn0) {}
 
-  async function refreshDyn() {
-    /* v20260928 : tokenrouter retiré du catalogue (quota épuisé) — plus
-       d'appel réseau du tout. v20261007 : l'ancien corps (34 lignes sous
-       `if (false)`) a été SUPPRIMÉ — il était mort depuis des mois, et sa
-       présence masquait le fait que `DYN` ne peut jamais être alimenté par le
-       réseau (donc `DYN.models` reste vide et `catalogue()` ne lit que le
-       catalogue statique). Si un jour une liste dynamique est réactivée,
-       c'est ICI qu'elle se branche, pas dans un bloc mort. */
-    DYN = { ts: Date.now(), models: [], err: '' };
+  async function refreshDyn(force) {
+    try {
+      if (typeof window !== 'undefined' && window.AthenaDiscovery && typeof window.AthenaDiscovery.decouvrirTousModeles === 'function') {
+        var res = await window.AthenaDiscovery.decouvrirTousModeles({
+          providers: PROVIDERS,
+          keyFor: keyFor,
+          baseFor: baseFor,
+          realFetch: realFetch,
+          force: Boolean(force),
+        });
+        DYN = {
+          ts: (res && res.ts) || Date.now(),
+          byProvider: (res && res.byProvider) || {},
+          err: '',
+        };
+        return;
+      }
+    } catch (eDyn) {
+      DYN.err = String((eDyn && eDyn.message) || eDyn);
+    }
+    DYN.ts = Date.now();
   }
 
   function catalogue() {
-    /* v20260928 : tokenrouter exclu (quota épuisé) — filtre définitif,
-       quelle que soit la source (statique, dynamique, localStorage). */
-    var liste = MODELS.concat(DYN.models).filter(function (m) { return m.provider !== 'tokenrouter'; });
+    var byProv = DYN.byProvider || {};
+    /* Pour tout fournisseur découvert en direct via `/models`, on utilise
+       UNIQUEMENT ses vrais modèles actifs live (aucune liste statique obsolète). */
+    var liste = [];
+    Object.keys(byProv).forEach(function (pk) {
+      if (pk === 'tokenrouter') return;
+      var arr = byProv[pk];
+      if (Array.isArray(arr) && arr.length) {
+        for (var i = 0; i < arr.length; i++) liste.push(arr[i]);
+      }
+    });
+    for (var j = 0; j < MODELS.length; j++) {
+      var sm = MODELS[j];
+      if (!sm || sm.provider === 'tokenrouter') continue;
+      if (Array.isArray(byProv[sm.provider]) && byProv[sm.provider].length > 0) continue;
+      liste.push(sm);
+    }
     var cat = liste.map(function (m) {
       var p = PROVIDERS[m.provider];
       var id = m.provider + ':' + m.model;
       var aCle = !!(p && keyFor(m.provider));
       var aBase = !!(p && baseFor(p));
-      /* v20260928 : viaProxy = clé détenue par le Worker (secret serveur) —
-         le modèle est utilisable sans clé cliente (aBase suffit). */
       var up = !!(p && (p.free || (aBase && (aCle || p.viaProxy))));
-      /* v20261004b (choix HUD honoré) : le HUD ne propose que ce qui sert
-         VRAIMENT — modèle mort (audit 2026-10-04) et provider/model en pause
-         (402/403/429 sanctionnés) passent en `down` (grisé) ;
-         un choix périmé mémorisé devient donc « invalide » → cascade auto. */
       var enPause = false;
       if (up && m.mort) up = false;
       if (up && !providerSain(m.provider)) { up = false; enPause = true; }
       if (up && !providerSain(id)) { up = false; enPause = true; }
       var label = p ? p.label : m.provider;
+      if (m.free && m.provider === 'openrouter' && up) {
+        label = 'openrouter · gratuit';
+      } else if (m.provider === 'nvidia' && aCle && up) {
+        label = 'nvidia · clé API';
+      }
       if (m.mort) {
         label = m.provider + ' · indisponible';
       } else if (up === false && enPause) {
-        /* §8.7 : la PAUSE était affichée « proxy non déployé » / « clé
-           manquante » (libellé clé alors que la clé est là) — on dit la
-           vérité : en pause, avec le temps restant. Sélectionnable (le clic
-           est autorisé côté HUD) : le modèle CHOISI tente et reçoit l'erreur
-           honnête du provider. */
         var finPause = Math.max(providersEnPause[m.provider] || 0, providersEnPause[id] || 0);
         var reste = finPause > Date.now() ? Math.ceil((finPause - Date.now()) / 60000) : 0;
         label = m.provider + ' · en pause' + (reste ? ' (~' + reste + ' min)' : '');
@@ -672,21 +610,28 @@
       } else if (!up) {
         label = m.provider + ' · indisponible';
       }
-      var entryObj = { id: id, name: m.name, model: m.model, provider: label, providerKey: m.provider, active: false, local: false, up: up, pause: enPause, payload: m.payload || null, efforts: m.efforts || null, effortDefaut: m.effortDefaut || null, ctx: m.ctx || null, chat: m.chat !== false, fc: Boolean(m.fc) };
+      var entryObj = {
+        id: id,
+        name: m.name,
+        model: m.model,
+        provider: label,
+        providerKey: m.provider,
+        active: false,
+        local: false,
+        up: up,
+        pause: enPause,
+        payload: m.payload || null,
+        efforts: m.efforts || null,
+        effortDefaut: m.effortDefaut || null,
+        ctx: m.ctx || null,
+        chat: m.chat !== false,
+        fc: Boolean(m.fc),
+        free: Boolean(m.free),
+        live: Boolean(m.live),
+      };
       entryObj.contextWindow = limiteModele(entryObj);
       return entryObj;
     });
-    if (DYN.err && keyFor('tokenrouter') && keyFor('tokenrouter_proxy')) {
-      var st = DYN.err.replace(/[\{\}<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
-      cat.push({
-        id: 'tokenrouter:__err__',
-        name: 'tokenrouter (liste indisponible)',
-        provider: 'tokenrouter · ' + st,
-        active: false,
-        local: false,
-        up: false,
-      });
-    }
     return cat;
   }
 
@@ -887,17 +832,13 @@
     var resume = null;
     try {
       var cat = catalogue();
-      /* v1.2 : openrouter d'abord (pollinations est muré anti-robot dans
-         les navigateurs — Turnstile 403 garanti, inutile de l'essayer).
-         §8.6-5 : un PETIT modèle d'abord (job auxiliaire, opencode-style). */
+      /* Choix du modèle de résumé : petit modèle léger si disponible, sinon le
+         modèle actif de la conversation (NVIDIA, OpenRouter, OpenAI, Groq…),
+         sinon n'importe quel modèle disponible — jamais d'abandon silencieux. */
       var eRes = petitPourResume(cat);
+      if (!eRes && entry && entry.up && providerSain(entry.providerKey)) eRes = entry;
       for (var i = 0; !eRes && i < cat.length; i++) {
-        if (cat[i].up && cat[i].providerKey === 'openrouter') { eRes = cat[i]; break; }
-      }
-      if (!eRes) {
-        for (var j = 0; j < cat.length; j++) {
-          if (cat[j].up && cat[j].providerKey === 'pollinations') { eRes = cat[j]; break; }
-        }
+        if (cat[i].up && cat[i].chat !== false && providerSain(cat[i].providerKey)) { eRes = cat[i]; break; }
       }
       if (eRes) {
         /* v20261007 : la coupe gardait le DÉBUT du join (les messages les
@@ -1403,15 +1344,31 @@
       type: 'function',
       function: {
         name: 'spawn_subagent',
-        description: 'Délègue une sous-tâche précise à un sous-agent isolé (rôle : research, coder, reviewer, tester, architect ou personnalisé) exécutable en parallèle sans polluer ton contexte principal.',
+        description: 'Délègue une sous-tâche précise à un sous-agent autonome isolé doté de ses propres outils (lecture seule pour research/reviewer/architect ; édition/exécution pour coder/tester). En mode async, retourne immédiatement un subagent_id pour que tu puisses continuer ton travail en parallèle.',
         parameters: {
           type: 'object',
           properties: {
-            role: { type: 'string', description: 'Rôle du sous-agent (ex. research, coder, reviewer, tester, architect)' },
+            role: { type: 'string', description: 'Rôle : research, coder, reviewer, tester, architect ou personnalisé' },
             prompt: { type: 'string', description: 'Mission complète et précise avec le format de retour attendu' },
+            mode: { type: 'string', enum: ['sync', 'async'], description: 'sync (attend le rapport final) ou async (lance en arrière-plan et te laisse continuer immédiatement)' },
             model_id: { type: 'string', description: 'Identifiant de modèle optionnel (hérite du modèle actif par défaut)' },
           },
           required: ['role', 'prompt'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'check_subagent',
+        description: 'Consulte l\'état ou attend le rapport final d\'un ou plusieurs sous-agents lancés en mode async.',
+        parameters: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: 'Identifiant subagent_id (ou "all" pour tous les sous-agents actifs)' },
+            wait: { type: 'boolean', description: 'true pour attendre la fin du sous-agent avant de recevoir son rapport' },
+          },
+          required: ['id'],
         },
       },
     },
@@ -1551,10 +1508,15 @@
         var rSA = String(obj.role || 'assistant').replace(/"/g, "'").replace(/[\r\n]+/g, ' ').trim();
         var pSA = String(obj.prompt || '').trim();
         var mSA = String(obj.model_id || '').replace(/"/g, '').trim();
+        var modeSA = obj.mode === 'async' ? 'async' : 'sync';
         if (pSA) {
           var fSA = cloturePour(pSA);
-          morceaux.push(fSA + 'athena-subagent role="' + rSA + '"' + (mSA ? (' model="' + mSA + '"') : '') + '\n' + pSA + '\n' + fSA);
+          morceaux.push(fSA + 'athena-subagent role="' + rSA + '" mode="' + modeSA + '"' + (mSA ? (' model="' + mSA + '"') : '') + '\n' + pSA + '\n' + fSA);
         }
+      } else if (nom === 'check_subagent') {
+        var idSA = String(obj.id || 'all').replace(/"/g, '').trim();
+        var wSA = obj.wait === true ? ' wait=true' : '';
+        morceaux.push('```athena-subagent-check id="' + idSA + '"' + wSA + '\n```');
       } else if (nom === 'revert_file') {
         var rvC = String(obj.chemin || '').replace(/"/g, '').trim();
         if (rvC) morceaux.push('```athena-revert chemin="' + rvC + '"\n```');
@@ -2120,19 +2082,18 @@
          avecRetry). */
 if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entry.id]
     && Array.isArray(entry.efforts)) {
-        var eOR = effortNvidia(entry, et); /* déjà borné aux efforts déclarés */
+        var eOR = effortNvidia(entry, et);
         if (!c.reasoning) {
-          c.reasoning = { effort: eOR };
+          c.reasoning = { effort: eOR, exclude: false };
         } else if (c.reasoning.enabled !== false && typeof c.reasoning.effort !== 'string') {
-          /* §8.5-1 corrigé : les payloads gemma/famille posent DÉJÀ
-             reasoning {enabled:...} — l'ancien garde `!c.reasoning` faisait
-             que le NIVEAU d'effort du HUD n'était JAMAIS transmis (bouton
-             effort sans effet au-delà de low). On COMBINE. */
           c.reasoning.effort = eOR;
           if (c.reasoning.exclude === undefined) c.reasoning.exclude = false;
         }
-        /* effort = low sur gemma-family → payload {enabled:false} : on
-           respecte (raisonnement coupé = choix « rapide » du HUD). */
+      } else if ((pk === 'openai' || pk === 'xai' || pk === 'groq' || pk === 'gemini' || pk === 'cerebras' || pk === 'nvidia')
+          && entry && !entry._effortIgnore && !effortsIgnores[entry.id] && Array.isArray(entry.efforts)) {
+        if (typeof c.reasoning_effort !== 'string') {
+          c.reasoning_effort = effortNvidia(entry, et);
+        }
       }
       /* v20261007 (coût) : CACHE DE PROMPT côté provider. Le prompt système
          (≈ 3 900 jetons, dont ~1 400 d'outils) est RÉPÉTÉ À L'IDENTIQUE à
@@ -2903,6 +2864,41 @@ function saturation(err) {
       chaine.push(parId[modelId]);
       return { chaine: chaine, choisiOk: parId[modelId].up, strict: true };
     }
+    /* Modèle dynamique sélectionné avant rafraîchissement complet (ex. clé OpenRouter/OpenAI/Groq) */
+    if (modelId && modelId.indexOf(':') > 0) {
+      var sepIdx = modelId.indexOf(':');
+      var pkDyn = modelId.slice(0, sepIdx);
+      var slugDyn = modelId.slice(sepIdx + 1);
+      var pDyn = PROVIDERS[pkDyn];
+      if (pDyn && slugDyn && (pDyn.free || (baseFor(pDyn) && (keyFor(pkDyn) || pDyn.viaProxy)))) {
+        var normDyn = (typeof window !== 'undefined' && window.AthenaDiscovery && typeof window.AthenaDiscovery.normaliserModeleProvider === 'function')
+          ? window.AthenaDiscovery.normaliserModeleProvider(pkDyn, { id: slugDyn })
+          : { provider: pkDyn, model: slugDyn, name: slugDyn + ' · ' + pkDyn, ctx: LIMITE_DEFAUT, fc: true, efforts: null, effortDefaut: null, chat: true, live: true };
+        if (normDyn) {
+          var entDyn = {
+            id: modelId,
+            name: normDyn.name,
+            model: slugDyn,
+            provider: pDyn.label,
+            providerKey: pkDyn,
+            active: false,
+            local: false,
+            up: true,
+            pause: false,
+            payload: null,
+            efforts: normDyn.efforts || null,
+            effortDefaut: normDyn.effortDefaut || null,
+            ctx: normDyn.ctx || LIMITE_DEFAUT,
+            contextWindow: normDyn.ctx || LIMITE_DEFAUT,
+            chat: true,
+            fc: Boolean(normDyn.fc),
+            strictChoisi: true,
+          };
+          chaine.push(entDyn);
+          return { chaine: chaine, choisiOk: true, strict: true };
+        }
+      }
+    }
     /* v1.2 (strict) : mode auto = le plus fiable disponible, sans relais —
        ordre : openrouter free avec clé (cascade interne models[] côté
        provider), puis pollinations (gratuit), puis les autres clés, nvidia
@@ -3131,9 +3127,12 @@ function saturation(err) {
       ? window.AthenaHarness.formaterMemoireTravail(convoIdChat) : '';
     var plan = construireChaine(typeof body.model_id === 'string' ? body.model_id : '');
     var needNav = besoinNavigateur(messages);
+    var subToolsMode = body && body.subagent ? String(body.subagent_tools || 'none') : '';
+    var allowSubTools = Boolean(body && body.subagent && (subToolsMode === 'readonly' || subToolsMode === 'full'));
     et._toolsOpts = {
-      toolsNeeded: Boolean(outilsDemandes && !body.subagent),
-      needBrowser: Boolean(needNav),
+      toolsNeeded: Boolean((outilsDemandes && !body.subagent) || allowSubTools),
+      needBrowser: Boolean(needNav && !body.subagent),
+      subagentToolsMode: allowSubTools ? subToolsMode : null,
     };
     var derniereReqUser = '';
     for (var irq = messages.length - 1; irq >= 0; irq--) {
@@ -3149,7 +3148,7 @@ function saturation(err) {
         : [];
       repoMap = window.AthenaHarness.filtrerRepoMap(repoMap, derniereReqUser, wmActifs, 18);
     }
-    var premiereEntreeFC = Boolean(plan && plan.chaine && plan.chaine[0] && plan.chaine[0].fc && outilsDemandes && !body.subagent);
+    var premiereEntreeFC = Boolean(plan && plan.chaine && plan.chaine[0] && plan.chaine[0].fc && ((outilsDemandes && !body.subagent) || allowSubTools));
     var consignes = staticSysteme;
     if (typeof window !== 'undefined' && window.AthenaPromptBuilder && typeof window.AthenaPromptBuilder.buildSystemPrompt === 'function') {
       var built = window.AthenaPromptBuilder.buildSystemPrompt({
@@ -3198,16 +3197,12 @@ function saturation(err) {
        length) — sinon une estimation de limite trop optimiste tuait la
        tâche au lieu de la compresser. */
     var noteCompression = null;
+    var compactionResult = null;
     var compTente = 0;
     async function compression(msgL) {
       noteCompression = null;
+      compactionResult = null;
       try {
-        /* v20261007 : on compresse contre la PLUS PETITE fenêtre de la chaîne,
-           pas contre chaine[0]. En auto, chaine[0] peut valoir 262 144 car.
-           (nemotron) alors qu'un repli est à 32 768 (openrouter/free) :
-           l'erreur « context length » ne survenait qu'AU MOMENT du
-           basculement de modèle, en payant un POST perdu + une compression
-           d'urgence à chaque fois. */
         var eRef = plan.chaine[0];
         for (var ci = 1; ci < plan.chaine.length; ci++) {
           if (limiteModele(plan.chaine[ci]) < limiteModele(eRef)) eRef = plan.chaine[ci];
@@ -3218,12 +3213,27 @@ function saturation(err) {
             && window.AthenaAgentLoop.shouldCompact(jetonsEstimes(travailComp), limiteModele(eRef), 0.75)) {
           var wmObj = (convoIdChat && window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
             ? window.AthenaHarness.lireMemoireTravail(convoIdChat) : null;
-          var semComp = window.AthenaAgentLoop.compactWithCheckpoint(travailComp, wmObj, 6);
-          if (semComp && semComp.compacted) travailComp = semComp.messages;
+          var nonSys75 = travailComp.filter(function (m) { return !m || m.role !== 'system'; });
+          if (nonSys75.length > 6) {
+            var res75 = await resumerHistoriqueReel(nonSys75.slice(0, -6), eRef, wmObj, signal);
+            if (res75 && res75.summary) {
+              var sys75 = travailComp.filter(function (m) { return m && m.role === 'system'; });
+              var rec75 = nonSys75.slice(-6);
+              travailComp = sys75.concat([{ role: 'assistant', content: res75.summary, compacted: true }], rec75);
+              compactionResult = { summary: res75.summary, kept: rec75.length, reduced: nonSys75.length - rec75.length };
+              noteCompression = 'compaction 75 % (' + compactionResult.reduced + ' messages résumés)';
+            } else {
+              var semComp = window.AthenaAgentLoop.compactWithCheckpoint(travailComp, wmObj, 6);
+              if (semComp && semComp.compacted) {
+                travailComp = semComp.messages;
+                noteCompression = 'checkpoint 75 %';
+              }
+            }
+          }
         }
         var comp = await compresserSiPlein(travailComp, eRef, signal);
         messages = comp.messages;
-        noteCompression = comp.note;
+        if (comp.note) noteCompression = comp.note;
         return false;
       } catch (eComp) {
         if (eComp && eComp.name === 'AbortError') throw eComp;
@@ -3542,6 +3552,7 @@ if (err && /timeout|en-têtes jamais reçus|réponse vide/i.test(String((err && 
                  modèles en cascade ; on expose le nombre d'appels réels. */
               llm_appels: chainDiag.length || 1,
               trace_id: (body && body.trace_id) || null,
+              compaction: compactionResult || null,
             });
             try { ctrl.close(); } catch (e) {}
             return;
@@ -3726,6 +3737,111 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     return typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname || '');
   }
 
+  /* Résumé structuré réel via le modèle actif (fonctionne avec NVIDIA, OpenRouter,
+     OpenAI, Groq, Mistral, DeepSeek, Gemini, xAI, Pollinations… — jamais factice). */
+  async function resumerHistoriqueReel(anciens, entryPref, wmObj, signal) {
+    if (!Array.isArray(anciens) || !anciens.length) return null;
+    var cat = catalogue();
+    var eRes = (entryPref && entryPref.up && providerSain(entryPref.providerKey))
+      ? entryPref
+      : petitPourResume(cat);
+    if (!eRes) {
+      for (var i = 0; i < cat.length; i++) {
+        if (cat[i].up && cat[i].chat !== false && providerSain(cat[i].providerKey)) {
+          eRes = cat[i];
+          break;
+        }
+      }
+    }
+    var wmLines = [];
+    if (wmObj && typeof wmObj === 'object') {
+      if (wmObj.objectif) wmLines.push('Objectif : ' + wmObj.objectif);
+      if (Array.isArray(wmObj.fichiers_modifies) && wmObj.fichiers_modifies.length) {
+        wmLines.push('Fichiers modifiés : ' + wmObj.fichiers_modifies.join(', '));
+      }
+      if (wmObj.tests && Array.isArray(wmObj.tests.passes) && wmObj.tests.passes.length) {
+        wmLines.push('Tests réussis : ' + wmObj.tests.passes.slice(-5).join(' ; '));
+      }
+      if (wmObj.tests && Array.isArray(wmObj.tests.echoues) && wmObj.tests.echoues.length) {
+        wmLines.push('Tests échoués : ' + wmObj.tests.echoues.slice(-5).join(' ; '));
+      }
+    }
+    var matiere = anciens.map(function (m) {
+      return (m && m.role ? m.role : '?') + ' : ' + String((m && m.content) || '').slice(0, 6000);
+    }).join('\n');
+    if (matiere.length > MATIERE_RESUME) {
+      var tete = Math.floor(MATIERE_RESUME * 0.3);
+      matiere = matiere.slice(0, tete) + '\n[…]\n' + matiere.slice(-(MATIERE_RESUME - tete));
+    }
+    var resumeTxt = '';
+    if (eRes) {
+      try {
+        var etComp = nouvelEtat();
+        etComp.effort = 'low';
+        var raw = await appelBorne(callModel(eRes, [
+          {
+            role: 'system',
+            content: 'Tu es le compresseur de mémoire d\'Athéna. Produis un résumé structuré, factuel et dense en Markdown (sections : Objectif, Fichiers & modifications, Décisions & faits établis, Vérifications/tests, Reste à faire). Ne perds aucun chemin de fichier, identifiant technique ni décision clé. Réponds UNIQUEMENT par le résumé.',
+          },
+          {
+            role: 'user',
+            content: (wmLines.length ? ('Mémoire de travail :\n' + wmLines.join('\n') + '\n\n') : '')
+              + 'Messages à compacter (' + anciens.length + ') :\n' + matiere,
+          },
+        ], signal, null, etComp), 60000);
+        if (typeof raw === 'string' && raw.trim()) resumeTxt = raw.trim().slice(0, 16000);
+      } catch (eR) {
+        if (eR && eR.name === 'AbortError') throw eR;
+      }
+    }
+    if (!resumeTxt) {
+      var userPrompts = anciens
+        .filter(function (m) { return m && m.role === 'user' && typeof m.content === 'string' && m.content.indexOf('<resultat_') < 0; })
+        .map(function (m) { return '- ' + m.content.replace(/\s+/g, ' ').trim().slice(0, 180); })
+        .slice(-8);
+      resumeTxt = '### Résumé compacté (' + anciens.length + ' messages)\n'
+        + (wmLines.length ? (wmLines.join('\n') + '\n\n') : '')
+        + (userPrompts.length ? ('Demandes précédentes :\n' + userPrompts.join('\n')) : 'Historique antérieur condensé.');
+    }
+    return {
+      summary: '<checkpoint_compaction>\n' + resumeTxt + '\n</checkpoint_compaction>',
+      model: eRes ? (eRes.name || eRes.id) : 'extractif',
+      llm: Boolean(eRes && resumeTxt.indexOf('### Résumé compacté') !== 0),
+    };
+  }
+
+  async function gererCompact(bodyStr, signal) {
+    var b = {};
+    try { b = typeof bodyStr === 'object' ? (bodyStr || {}) : JSON.parse(bodyStr || '{}'); } catch (e) { b = {}; }
+    var msgs = Array.isArray(b.messages) ? b.messages : [];
+    var keepRecent = Math.max(2, Math.min(12, Number(b.keep_recent) || 4));
+    if (msgs.length <= keepRecent) {
+      return json({ ok: false, erreur: 'Historique déjà compact (' + msgs.length + ' messages).' }, 400);
+    }
+    var anciens = msgs.slice(0, -keepRecent);
+    var recents = msgs.slice(-keepRecent);
+    var plan = construireChaine(typeof b.model_id === 'string' ? b.model_id : '');
+    var entryPref = (plan && plan.chaine && plan.chaine[0]) ? plan.chaine[0] : null;
+    var tokAvant = jetonsEstimes(msgs);
+    var res = await resumerHistoriqueReel(anciens, entryPref, b.working_memory || null, signal);
+    if (!res || !res.summary) {
+      return json({ ok: false, erreur: 'Impossible de résumer l\'historique.' }, 500);
+    }
+    var nouveaux = [{ role: 'assistant', content: res.summary, compacted: true }].concat(recents);
+    var tokApres = jetonsEstimes(nouveaux);
+    return json({
+      ok: true,
+      summary: res.summary,
+      messages: nouveaux,
+      reduced: anciens.length,
+      kept: recents.length,
+      tokens_before: tokAvant,
+      tokens_after: tokApres,
+      model: res.model,
+      llm: res.llm,
+    });
+  }
+
   var ROUTES_AGENT_NEXT = {
     '/api/exec': true,
     '/api/run': true,
@@ -3741,7 +3857,6 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
     '/api/batch': true,
     '/api/browser': true,
     '/api/health': true,
-    '/api/git': true,
     '/api/memory': true,
   };
 
@@ -3854,17 +3969,9 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
       if (method === 'POST') return gererPatch(body, signal);
       return json({ erreur: 'méthode' }, 405);
     }
-    if (path === '/api/git') {
-      if (method === 'GET') {
-        var qGit = url.indexOf('?') >= 0 ? url.slice(url.indexOf('?')) : '';
-        try {
-          var rGit = await realFetch(LOCAL_AGENT + '/git' + qGit, initAgent({ method: 'GET' }));
-          return json(await rGit.json(), rGit.status);
-        } catch (eG) {
-          return json({ ok: false, is_repo: false, branch: '', modified_count: 0, files: [] });
-        }
-      }
-      return json({ erreur: 'méthode' }, 405);
+    if (path === '/api/compact') {
+      if (method !== 'POST') return json({ erreur: 'méthode' }, 405);
+      return gererCompact(body, signal);
     }
     if (path === '/api/memory') {
       if (method === 'GET' || method === 'POST') {
@@ -3929,7 +4036,7 @@ if (e2 && /en-têtes jamais reçus|réponse vide/i.test(String((e2 && e2.message
       return json({ erreur: 'méthode' }, 405);
     }
     if (path === '/api/modeles') {
-      await refreshDyn();
+      await refreshDyn(method === 'POST');
       return json({ dispo: true, modeles: catalogue() });
     }
     if (path === '/api/files') {

@@ -24,18 +24,27 @@
   const FS_EXTRA_RE = /\b(supprim|effac|delet|remov|renom|deplac|déplac|move|mv\b|annul|revert|rollback|patch|diff)\b/i;
   const SUBAGENT_RE = /\b(sous[- ]?agent|subagent|délègu|delegat|parall[eè]le|audit|explor|recherch|analys|multi[- ]?fichier|complet|architecture|refactor)\b/i;
 
+  const READONLY_SUBAGENT_TOOLS = new Set(['read_file', 'grep', 'list_dir']);
+  const FULL_SUBAGENT_TOOLS = new Set(['exec', 'read_file', 'grep', 'list_dir', 'write_file', 'edit_file', 'patch_file', 'run_file']);
+
   /**
    * Sélectionne uniquement les schémas d'outils réellement pertinents pour ce tour (Lazy Tool Schemas).
    * Ne mute jamais le tableau d'origine.
    * @param {Array<any>} allTools
    * @param {Array<{ role?: string, content?: any }>} messages
-   * @param {{ toolsNeeded?: boolean, needBrowser?: boolean, fullSchema?: boolean }} [opts]
+   * @param {{ toolsNeeded?: boolean, needBrowser?: boolean, fullSchema?: boolean, subagentToolsMode?: string | null }} [opts]
    * @returns {Array<any>}
    */
   function selectToolSchemas(allTools, messages, opts) {
     if (!Array.isArray(allTools) || !allTools.length) return [];
     const o = opts || {};
     if (o.toolsNeeded === false) return [];
+    if (o.subagentToolsMode === 'readonly') {
+      return allTools.filter((t) => t && t.function && READONLY_SUBAGENT_TOOLS.has(String(t.function.name || '')));
+    }
+    if (o.subagentToolsMode === 'full') {
+      return allTools.filter((t) => t && t.function && FULL_SUBAGENT_TOOLS.has(String(t.function.name || '')));
+    }
     if (o.fullSchema === true) return allTools.slice();
 
     const msgs = Array.isArray(messages) ? messages : [];
@@ -45,7 +54,7 @@
       .join('\n');
 
     const wantBrowser = Boolean(o.needBrowser) || /\bathena-browser\b|\bnavigateur\b|https?:\/\//i.test(recentText);
-    const wantSubagent = msgs.length >= 6 || SUBAGENT_RE.test(recentText) || /\bathena-subagent\b|\bspawn_subagent\b/i.test(recentText);
+    const wantSubagent = msgs.length >= 6 || SUBAGENT_RE.test(recentText) || /\bathena-subagent\b|\bspawn_subagent\b|\bcheck_subagent\b/i.test(recentText);
     const wantFsExtra = msgs.length >= 4 || FS_EXTRA_RE.test(recentText);
 
     return allTools.filter((t) => {
@@ -53,7 +62,7 @@
       if (!name) return false;
       if (CORE_TOOLS.has(name)) return true;
       if (name === 'browser') return wantBrowser;
-      if (name === 'spawn_subagent' || name === 'delegate_research') return wantSubagent;
+      if (name === 'spawn_subagent' || name === 'check_subagent' || name === 'delegate_research') return wantSubagent;
       if (name === 'patch_file' || name === 'revert_file' || name === 'delete_file' || name === 'move_file') return wantFsExtra;
       return true;
     });

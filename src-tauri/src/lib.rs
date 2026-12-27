@@ -1,7 +1,6 @@
 pub mod browser;
 pub mod docs_extract;
 pub mod fs_tools;
-pub mod git;
 pub mod mcp;
 pub mod memory;
 pub mod node_runtime;
@@ -67,8 +66,6 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_kill,
-            git::git_status,
-            git::git_diff,
             memory::memory_read,
             memory::memory_write,
             browser::browser_open,

@@ -79,7 +79,6 @@
     '/api/patch': true,
     '/api/grep': true,
     '/api/folder-pick': true,
-    '/api/git': true,
     '/api/memory': true,
     '/api/mcp': true,
     '/api/browser': true,
@@ -276,14 +275,6 @@
           action: b.action || null,
           dossier: b.dossier || null,
         }));
-      }
-      if (path === '/api/git' && m === 'GET') {
-        if (q.diff === '1' || q.diff === 'true') {
-          var st = await invoke('git_status', { cwd: q.cwd || null });
-          var df = await invoke('git_diff', { cwd: q.cwd || null, fichier: q.fichier || null });
-          return jsonResp(Object.assign({}, st, df));
-        }
-        return jsonResp(await invoke('git_status', { cwd: q.cwd || null }));
       }
       if (path === '/api/browser') {
         if (m === 'GET') {

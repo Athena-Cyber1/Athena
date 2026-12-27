@@ -34,6 +34,7 @@ copy("docs/browser-stream.js", "public/browser-stream.js");
 copy("docs/harness-pruner.js", "public/harness-pruner.js");
 copy("docs/sse-parser.js", "public/sse-parser.js");
 copy("docs/provider-adapters.js", "public/provider-adapters.js");
+copy("docs/provider-discovery.js", "public/provider-discovery.js");
 copy("docs/system-prompt-builder.js", "public/system-prompt-builder.js");
 copy("docs/agent-loop.js", "public/agent-loop.js");
 copy("docs/ux-plus.js", "public/ux-plus.js");

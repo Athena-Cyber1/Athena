@@ -61,11 +61,6 @@ const titreConversationEl = $('titre-conversation');
 const listeFichiersEl = $('liste-fichiers'), panneauFichiersEl = $('panneau-fichiers');
 const zoneFichiersEl = document.querySelector('.zone-fichiers');
 const pageDemoEl = document.querySelector('.page-demo');
-const interpreteurEl = $('interpreteur'), interpreteurNomEl = $('interpreteur-nom');
-const interpreteurCodeEl = $('interpreteur-code'), interpreteurCadreEl = $('interpreteur-cadre');
-const interpreteurExeEl = $('interpreteur-exe'), interpreteurFermerEl = $('interpreteur-fermer');
-const interpreteurCorpsEl = $('interpreteur-corps'), interpreteurSplitEl = $('interpreteur-split'), interpreteurToggleEl = $('interpreteur-toggle');
-const interpreteurBordEl = $('interpreteur-bord');
 const saisieMirrorEl = $('saisie-mirror');
 /* v20261007 (dq) : #nav-artefacts et #nav-code retirés de la barre latérale ;
    leurs références disparaissent avec eux. */
@@ -2131,8 +2126,12 @@ function enregistrerClesApi(cles) {
       }
     });
     localStorage.setItem(CLE_CLES_API, JSON.stringify(obj));
-    /* Efface les pauses fournisseur pour débloquer immédiatement les modèles */
+    /* Efface les pauses fournisseur + cache dynamique pour débloquer et
+       découvrir immédiatement tous les modèles actifs de cette clé API. */
+    try { localStorage.removeItem('athena_pauses_providers'); } catch {}
     try { localStorage.removeItem('athena_pauses_fournisseurs'); } catch {}
+    try { if (window.__athenaPauses && typeof window.__athenaPauses.reset === 'function') window.__athenaPauses.reset(); } catch {}
+    try { if (window.AthenaDiscovery && typeof window.AthenaDiscovery.viderCache === 'function') window.AthenaDiscovery.viderCache(); } catch {}
     return true;
   } catch { return false; }
 }
@@ -2832,16 +2831,20 @@ function creerBlocCode(langage, code, paramsExtra) {
     });
     actionsBloc.insertBefore(runBtn, copier);
   }
-  /* Sous-agent autonome lancé par le modèle (```athena-subagent role="...") */
-  if ((langage || '').toLowerCase() === 'athena-subagent') {
-    pre.classList.add('subagent-bloc');
+  /* Sous-agent autonome lancé par le modèle (```athena-subagent role="..." mode="sync|async")
+     ou consultation (```athena-subagent-check id="..." wait=true).
+     Affichage ultra-sobre 1 ligne : zéro conversation du sous-agent dans le chat principal. */
+  const langLowerSA = (langage || '').toLowerCase();
+  if (langLowerSA === 'athena-subagent' || langLowerSA === 'athena-subagent-check') {
+    pre.classList.add('subagent-bloc', 'subagent-pill');
+    if (langLowerSA === 'athena-subagent-check') pre.dataset.subagentCheck = '1';
     if (paramsExtra) pre.dataset.subagentParams = String(paramsExtra);
     const saBtn = document.createElement('button');
     saBtn.type = 'button';
     saBtn.className = 'code-exec code-subagent ui-button'; saBtn.dataset.variant = 'secondary'; saBtn.dataset.size = 'sm';
     saBtn.title = 'Lancer ce sous-agent';
     saBtn.setAttribute('aria-label', 'Lancer le sous-agent');
-    saBtn.textContent = 'Lancer';
+    saBtn.textContent = langLowerSA === 'athena-subagent-check' ? 'Vérifier' : 'Lancer';
     saBtn.addEventListener('click', async () => {
       const c = conversationOuverte();
       const d = await lancerSousAgent(code, saBtn, codeEl, {});
@@ -2861,6 +2864,7 @@ function creerBlocCode(langage, code, paramsExtra) {
     'athena-run': 'Exécution',
     'athena-browser': 'Navigateur',
     'athena-subagent': 'Sous-agent',
+    'athena-subagent-check': 'Sous-agent',
   };
   const icosOutils = {
     'athena-exec': 'terminal',
@@ -2870,11 +2874,12 @@ function creerBlocCode(langage, code, paramsExtra) {
     'athena-run': 'play',
     'athena-browser': 'globe',
     'athena-subagent': 'bot',
+    'athena-subagent-check': 'bot',
   };
   const estShellCode = LANGS_SHELL.has(langBas);
   if (labelsOutils[langBas] || estShellCode) {
     const estTerm = langBas === 'athena-exec' || langBas === 'athena-run' || estShellCode;
-    const estSA = langBas === 'athena-subagent';
+    const estSA = langBas === 'athena-subagent' || langBas === 'athena-subagent-check';
     pre.classList.add('outil-ligne');
     if (estTerm) {
       pre.classList.add('sh-term', 'deplie');
@@ -4419,37 +4424,77 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
 }
 
 async function lancerSousAgent(texte, bouton, codeEl, opts) {
-  const mission = String(texte || '').trim();
-  if (!mission) return null;
   const pre = (codeEl && codeEl.closest) ? codeEl.closest('pre') : null;
   const params = lireParamsBloc((pre && pre.dataset && pre.dataset.subagentParams) || '');
+  const isCheck = Boolean(pre && pre.dataset && pre.dataset.subagentCheck === '1');
+  const mission = String(texte || '').trim();
+  if (!isCheck && !mission) return null;
   const role = String(params.role || 'assistant').trim();
+  const modeSa = String(params.mode || 'sync').trim().toLowerCase() === 'async' ? 'async' : 'sync';
   const modelId = String(params.model || params.model_id || '').trim() || undefined;
-  const commande = 'athena-subagent role="' + role + '" ' + mission.slice(0, 140);
+  const commande = isCheck
+    ? ('athena-subagent-check id="' + String(params.id || 'all') + '" wait=' + String(params.wait === 'true'))
+    : ('athena-subagent role="' + role + '" mode="' + modeSa + '" ' + mission.slice(0, 140));
   const convoId = idConversation;
   const debut = Date.now();
-  const zone = obtenirZoneSortieOutil(pre) || document.createElement('div');
   const icoEl = pre ? pre.querySelector('.outil-ico') : null;
   const statutEl = pre ? pre.querySelector('.outil-statut') : null;
   const actionsEl = pre ? pre.querySelector('.code-actions') : null;
 
+  /* JAMAIS déplié dans le chat principal : toute la conversation du sous-agent
+     vit dans l'inspecteur dédié #rside-subagent-view de la sidebar droite. */
   if (pre) {
-    pre.classList.add('en-cours', 'deplie');
+    pre.classList.add('en-cours');
+    pre.classList.remove('deplie');
     const tete = pre.querySelector('.code-tete');
-    if (tete) tete.setAttribute('aria-expanded', 'true');
+    if (tete) tete.setAttribute('aria-expanded', 'false');
   }
   if (icoEl) icoEl.replaceChildren(icoSvg('loader'));
   if (statutEl) {
     statutEl.hidden = false;
     statutEl.className = 'outil-statut en-cours subagent-statut';
-    statutEl.textContent = 'En cours…';
+    statutEl.textContent = isCheck ? 'Vérification…' : (modeSa === 'async' ? 'Arrière-plan…' : 'En cours…');
   }
   if (bouton) { bouton.disabled = true; bouton.textContent = '…'; }
 
   let subId = '';
   let btnStopSa = null;
   let btnOpenSa = null;
-  if (actionsEl) {
+
+  const attacherBtnInspecter = () => {
+    if (!actionsEl || !subId || btnOpenSa) return;
+    btnOpenSa = document.createElement('button');
+    btnOpenSa.type = 'button';
+    btnOpenSa.className = 'code-copy subagent-btn-open';
+    btnOpenSa.title = 'Inspecter le sous-agent dans le panneau latéral';
+    btnOpenSa.setAttribute('aria-label', 'Inspecter le sous-agent');
+    btnOpenSa.appendChild(icoSvg('externalLink'));
+    const spOpen = document.createElement('span');
+    spOpen.textContent = 'Inspecter';
+    btnOpenSa.appendChild(spOpen);
+    btnOpenSa.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (window.AthenaOrchestrator && typeof window.AthenaOrchestrator.openSubagentViewer === 'function') {
+        window.AthenaOrchestrator.openSubagentViewer(subId);
+      }
+    });
+    actionsEl.prepend(btnOpenSa);
+    if (pre) {
+      const tete = pre.querySelector('.code-tete');
+      if (tete && !tete.dataset.saClickBound) {
+        tete.dataset.saClickBound = '1';
+        tete.addEventListener('click', (ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+          ev.stopPropagation();
+          if (subId && window.AthenaOrchestrator && typeof window.AthenaOrchestrator.openSubagentViewer === 'function') {
+            window.AthenaOrchestrator.openSubagentViewer(subId);
+          }
+        });
+      }
+    }
+  };
+
+  if (actionsEl && !isCheck) {
     btnStopSa = document.createElement('button');
     btnStopSa.type = 'button';
     btnStopSa.className = 'code-copy subagent-btn-stop';
@@ -4468,40 +4513,48 @@ async function lancerSousAgent(texte, bouton, codeEl, opts) {
     actionsEl.prepend(btnStopSa);
   }
 
-  const finir = (d) => {
-    if (pre) pre.classList.remove('en-cours');
-    if (icoEl) icoEl.replaceChildren(icoSvg('bot'));
-    if (btnStopSa && btnStopSa.parentNode) btnStopSa.remove();
-    if (actionsEl && subId && !btnOpenSa) {
-      btnOpenSa = document.createElement('button');
-      btnOpenSa.type = 'button';
-      btnOpenSa.className = 'code-copy subagent-btn-open';
-      btnOpenSa.title = 'Ouvrir le rapport complet dans le panneau latéral';
-      btnOpenSa.setAttribute('aria-label', 'Ouvrir le rapport du sous-agent');
-      btnOpenSa.appendChild(icoSvg('externalLink'));
-      const spOpen = document.createElement('span');
-      spOpen.textContent = 'Ouvrir';
-      btnOpenSa.appendChild(spOpen);
-      btnOpenSa.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (window.AthenaOrchestrator && typeof window.AthenaOrchestrator.openSubagentViewer === 'function') {
-          window.AthenaOrchestrator.openSubagentViewer(subId);
+  const majPilule = (item) => {
+    if (!item) return;
+    subId = item.id || subId;
+    attacherBtnInspecter();
+    const nbO = Array.isArray(item.steps) ? item.steps.length : 0;
+    const sec = ((item.duree_ms || 0) / 1000).toFixed(1) + ' s';
+    if (item.status === 'running') {
+      if (statutEl) {
+        statutEl.textContent = 'En cours' + (nbO ? (' · ' + nbO + ' outil' + (nbO > 1 ? 's' : '')) : '') + ' · ' + sec;
+      }
+    } else {
+      if (pre) pre.classList.remove('en-cours');
+      if (icoEl) icoEl.replaceChildren(icoSvg('bot'));
+      if (btnStopSa && btnStopSa.parentNode) btnStopSa.remove();
+      if (statutEl) {
+        statutEl.hidden = false;
+        statutEl.className = 'outil-statut subagent-statut' + (item.status === 'done' ? '' : ' err');
+        const etatTxt = item.status === 'done' ? 'Terminé' : (item.status === 'cancelled' ? 'Annulé' : 'Échec');
+        statutEl.textContent = etatTxt + (nbO ? (' · ' + nbO + ' outil' + (nbO > 1 ? 's' : '')) : '') + ' · ' + sec;
+      }
+    }
+  };
+
+  const finir = (d, keepRunning) => {
+    if (!keepRunning) {
+      if (pre) pre.classList.remove('en-cours');
+      if (icoEl) icoEl.replaceChildren(icoSvg('bot'));
+      if (btnStopSa && btnStopSa.parentNode) btnStopSa.remove();
+      if (statutEl) {
+        const sec = ((d.duree_ms || 0) / 1000).toFixed(1) + ' s';
+        statutEl.hidden = false;
+        statutEl.className = 'outil-statut subagent-statut' + (d.ok ? '' : ' err');
+        if (!statutEl.textContent || statutEl.textContent === 'En cours…' || statutEl.textContent === 'Vérification…') {
+          statutEl.textContent = d.ok ? ('Terminé · ' + sec) : ('Échec · ' + sec);
         }
-      });
-      actionsEl.prepend(btnOpenSa);
+      }
     }
-    if (statutEl) {
-      const sec = ((d.duree_ms || 0) / 1000).toFixed(1) + ' s';
-      statutEl.hidden = false;
-      statutEl.className = 'outil-statut subagent-statut' + (d.ok ? '' : ' err');
-      statutEl.textContent = d.ok ? ('Terminé · ' + sec) : ('Échec · ' + sec);
-    }
-    try { zone.textContent = couperTeteQueue(String((d.ok ? d.stdout : (d.stderr || d.stdout)) || '(vide)'), 6000); } catch (_) {}
-    try { zone.className = 'exec-sortie' + (d.ok ? '' : ' err'); } catch (_) {}
+    attacherBtnInspecter();
     try { ajouterTraceActivite(codeEl, d); } catch (_) {}
     try { memoriserTraceActivite(commande, d, convoId); } catch (_) {}
     if (opts && opts.auto && pre) pre.dataset.execAuto = '1';
-    if (bouton) { bouton.disabled = false; bouton.textContent = 'Lancer'; }
+    if (bouton) { bouton.disabled = false; bouton.textContent = isCheck ? 'Vérifier' : 'Lancer'; }
     return d;
   };
 
@@ -4513,29 +4566,66 @@ async function lancerSousAgent(texte, bouton, codeEl, opts) {
   }
 
   try {
+    if (isCheck) {
+      const targetId = String(params.id || 'all').trim();
+      const waitFlag = params.wait === 'true' || params.wait === true;
+      const chk = await window.AthenaOrchestrator.checkSubagent(targetId, waitFlag);
+      return finir({
+        commande,
+        sousAgent: true,
+        role: 'check',
+        ok: Boolean(chk && chk.ok),
+        code: chk && chk.ok ? 0 : 1,
+        stdout: (chk && chk.stdout) || '',
+        stderr: (chk && chk.stderr) || '',
+        duree_ms: Date.now() - debut,
+      });
+    }
+
+    if (modeSa === 'async' && typeof window.AthenaOrchestrator.spawnSubagentAsync === 'function') {
+      const itAsync = window.AthenaOrchestrator.spawnSubagentAsync(role, mission, {
+        fromModel: true,
+        modelId,
+        signal: controleurEnCours ? controleurEnCours.signal : undefined,
+        onUpdate: majPilule,
+      });
+      if (itAsync) {
+        subId = itAsync.id;
+        majPilule(itAsync);
+      }
+      return finir({
+        commande,
+        sousAgent: true,
+        sousAgentAsync: true,
+        role,
+        ok: true,
+        code: 0,
+        stdout: 'Sous-agent lancé en arrière-plan (id=' + subId + ', role=' + role + '). '
+          + 'Tu peux CONTINUER ton travail immédiatement (autres outils, modifications, ou autres sous-agents), '
+          + 'puis appeler check_subagent(id="' + subId + '", wait=true) quand tu veux récupérer son rapport.',
+        stderr: '',
+        duree_ms: Date.now() - debut,
+      }, true);
+    }
+
     const res = await window.AthenaOrchestrator.spawnSubagent(role, mission, {
       fromModel: true,
       modelId,
       signal: controleurEnCours ? controleurEnCours.signal : undefined,
-      onUpdate: (item) => {
-        if (!item) return;
-        subId = item.id || subId;
-        if (statutEl && item.status === 'running') {
-          statutEl.textContent = 'En cours · ' + ((item.duree_ms || 0) / 1000).toFixed(1) + ' s';
-        }
-        if (zone && item.output) {
-          zone.textContent = couperTeteQueue(item.output, 4000);
-        }
-      },
+      onUpdate: majPilule,
     });
+    if (res) majPilule(res);
     const ok = Boolean(res && res.status === 'done');
+    const rapport = (res && typeof window.AthenaOrchestrator.formatReportForParent === 'function')
+      ? window.AthenaOrchestrator.formatReportForParent(res)
+      : ((res && res.output) || '');
     return finir({
       commande,
       sousAgent: true,
       role,
       ok,
       code: ok ? 0 : 1,
-      stdout: (res && res.output) || '',
+      stdout: rapport,
       stderr: ok ? '' : ((res && res.status === 'cancelled') ? 'Sous-agent annulé par l’utilisateur.' : ((res && res.output) || 'Échec du sous-agent')),
       duree_ms: (res && res.duree_ms) || (Date.now() - debut),
     });
@@ -4923,7 +5013,31 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
     notifier('Suite arrêtée — aucune commande supplémentaire.');
     return;
   }
-  if (!convo || !Array.isArray(resultats) || !resultats.length) { deverrouillerChaine(); return; }
+  if (!convo || !Array.isArray(resultats) || !resultats.length) {
+    /* Si l'orchestrateur a des sous-agents async encore actifs en arrière-plan,
+       on attend automatiquement leur fin pour le réveiller avec leurs rapports. */
+    if (convo && !chaineInterrompue && window.AthenaOrchestrator
+        && typeof window.AthenaOrchestrator.hasRunningModelSubagents === 'function'
+        && window.AthenaOrchestrator.hasRunningModelSubagents()) {
+      window.AthenaOrchestrator.waitForRunningModelSubagents().then((finis) => {
+        if (chaineInterrompue || !Array.isArray(finis) || !finis.length) { deverrouillerChaine(); return; }
+        const resWake = finis.map((it) => ({
+          commande: 'athena-subagent role="' + it.role + '" (terminé en arrière-plan)',
+          sousAgent: true,
+          role: it.role,
+          ok: it.status === 'done',
+          code: it.status === 'done' ? 0 : 1,
+          stdout: window.AthenaOrchestrator.formatReportForParent(it),
+          stderr: it.status === 'done' ? '' : (it.output || 'Sous-agent interrompu'),
+          duree_ms: it.duree_ms || 0,
+        }));
+        enchainerApresExec(convo, resWake, bulleSuite);
+      }).catch(() => deverrouillerChaine());
+      return;
+    }
+    deverrouillerChaine();
+    return;
+  }
   /* v1.2 : la chaîne ne s'arrête que sur l'arrêt NATUREL du modèle (une réponse
      sans bloc de commande) — plus de plafond arbitraire qui coupait une tâche
      en cours. ABSOLU_TOURS_EXEC est le seul filet, et il force le verdict
@@ -4976,10 +5090,13 @@ function enchainerApresExec(convo, resultats, bulleSuite) {
   blocs.forEach((b) => convo._fenetreExec.push(b));
   while (convo._fenetreExec.length > FENETRE_EXEC) convo._fenetreExec.shift();
   const anciens = Math.max(0, convo._toursExec - convo._fenetreExec.length);
+  const aSousAgent = resultats.some((d) => d && d.sousAgent);
   const enonce = forceVerdict
     ? 'BUDGET DE CHAÎNE ATTEINT (' + rounds + '/' + ROUNDS_MAX_CHAINE + ' tours, ' + convo._toursExec + ' commandes). '
       + 'Ne lance PLUS aucune commande : RENDS TON VERDICT FINAL COMPLET MAINTENANT (ce qui est fait, vérifié, et ce qui reste éventuel).'
-    : 'Analyse ces résultats. Si d’autres étapes sont nécessaires, enchaîne directement les outils sans bavardage ; sinon rends ta réponse finale complète et vérifiée.';
+    : (aSousAgent
+      ? 'Tes sous-agents ont retourné leur statut/rapport. CONTINUE ton plan : tu peux enchaîner d\'autres outils, modifications, tests ou sous-agents si nécessaire ; rends ta réponse finale uniquement lorsque toute la demande utilisateur est complètement terminée et vérifiée.'
+      : 'Analyse ces résultats. Si d’autres étapes sont nécessaires, enchaîne directement les outils sans bavardage ; sinon rends ta réponse finale complète et vérifiée.');
   /* Audit Harnais : TOUS les résultats du tour courant (1 ou N outils en parallèle)
      sont isolés ensemble — les tours précédents restent séparés en contexte. */
   const nbCourant = Math.min(blocs.length, convo._fenetreExec.length);
@@ -6909,7 +7026,7 @@ async function appelerApi(historique, signal = null, surProgression = null, atta
         if (final.modele_repli) notifier('Le modèle choisi ne répond pas — repli sur le modèle auto.');
         /* v20260926d : final PARTIEL (reponse null) — pas de '(réponse vide)'
            ici, genererReponse reprend la frappe déjà diffusée. */
-        return { ok: true, reponse: final.reponse || (final.partiel ? '' : '(réponse vide)'), outil: final.outil || null, correction: Boolean(final.correction), verification: final.verification || null, rag: final.rag || null, tache: final.tache || null, conversation_id: final.conversation_id || null, raisonnement: final.raisonnement || null, jetonsRecus, partiel: Boolean(final.partiel), tronquee: Boolean(final.tronquee), provider: typeof final.provider === 'string' ? final.provider : null, model: typeof final.model === 'string' ? final.model : null, modele_repli: Boolean(final.modele_repli), usage: final.usage || null, llm_appels: typeof final.llm_appels === 'number' ? final.llm_appels : null, run_id: final.run_id || null, trace_id: final.trace_id || null, tool_calls: Array.isArray(final.tool_calls) ? final.tool_calls : null, meta: metaTour };
+        return { ok: true, reponse: final.reponse || (final.partiel ? '' : '(réponse vide)'), outil: final.outil || null, correction: Boolean(final.correction), verification: final.verification || null, rag: final.rag || null, tache: final.tache || null, conversation_id: final.conversation_id || null, raisonnement: final.raisonnement || null, jetonsRecus, partiel: Boolean(final.partiel), tronquee: Boolean(final.tronquee), provider: typeof final.provider === 'string' ? final.provider : null, model: typeof final.model === 'string' ? final.model : null, modele_repli: Boolean(final.modele_repli), usage: final.usage || null, llm_appels: typeof final.llm_appels === 'number' ? final.llm_appels : null, run_id: final.run_id || null, trace_id: final.trace_id || null, tool_calls: Array.isArray(final.tool_calls) ? final.tool_calls : null, compaction: final.compaction || null, meta: metaTour };
       }
       return { ok: false, erreur: 'Le flux de raisonnement a été interrompu avant la réponse — renvoyez votre message.' };
     }
@@ -7815,6 +7932,10 @@ async function genererReponse(convo, opts) {
          ici était un bug : il est déclaré plus bas dans le bloc `if`, donc
          TDZ → ReferenceError → la boucle exec ne démarrait jamais (le
          défaut exact « la requête s'arrête après une commande »). */
+      if (r.compaction && r.compaction.summary && Array.isArray(convo.messages) && convo.messages.length > (r.compaction.kept || 6)) {
+        const recKeep = convo.messages.slice(-(r.compaction.kept || 6));
+        convo.messages = [{ role: 'assistant', content: String(r.compaction.summary), compacted: true }, ...recKeep];
+      }
       convo.messages.push({ role: 'assistant', content: String(r.reponse || ''), outil: r.outil || null, verification: r.verification || null, rag: r.rag || null, raisonnement: etapesRaisonnement.length ? etapesRaisonnement : null, ...(Array.isArray(r.tool_calls) && r.tool_calls.length ? { tool_calls: r.tool_calls } : {}) });
       convo.maj = Date.now();
       rendreConversations();
@@ -8617,8 +8738,7 @@ function fermerSidebarDroite() {
   if (typeof hnavCaptureVider === 'function') hnavCaptureVider();
   if (rside) rside.hidden = true;
   if (btnToggle) btnToggle.setAttribute('aria-expanded', 'false');
-  const interp = document.getElementById('interpreteur');
-  if (pageDemoEl && (!interp || interp.hidden)) pageDemoEl.classList.remove('hud-ouvert');
+  if (pageDemoEl) pageDemoEl.classList.remove('hud-ouvert');
   if (typeof evaluerAdaptationHud === 'function') evaluerAdaptationHud();
 }
 
@@ -8938,22 +9058,14 @@ function evaluerAdaptationHud() {
   app.classList.toggle('hud-economie', hud > 0 && (window.innerWidth - hud) < 920);
 }
 window.addEventListener('resize', evaluerAdaptationHud);
-function fermerInterpreteur() {
-  if (!interpreteurEl || interpreteurEl.hidden) return;
-  interpreteurEl.hidden = true;
-  if (interpreteurCadreEl) interpreteurCadreEl.srcdoc = '';
-  if (pageDemoEl) pageDemoEl.classList.remove('hud-ouvert');
-  adaptationHudManuelle = false;
-  evaluerAdaptationHud();
-}
-if (interpreteurFermerEl) interpreteurFermerEl.addEventListener('click', fermerInterpreteur);
+function fermerInterpreteur() {}
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (interpreteurEl && !interpreteurEl.hidden) { fermerInterpreteur(); return; }
     const rsideEsc = document.getElementById('sidebar-droite');
     if (rsideEsc && !rsideEsc.hidden) fermerSidebarDroite();
   }
 });
+try { window.athenaRenderMarkdown = formater; } catch (_) {}
 gererCompteEl.addEventListener('click', () => {
   menuCompteEl.hidden = true;
   ouvrirCompteEl.setAttribute('aria-expanded', 'false');
@@ -9981,17 +10093,43 @@ function rendreHudContexte() {
       btnC.className = 'ctx-compact-btn';
       btnC.append(icoSvg('minimize'), document.createTextNode('Compacter'));
       btnC.title = 'Conserver les 4 derniers échanges et résumer l’ancien historique';
-      btnC.addEventListener('click', (ev) => {
+      btnC.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         if (!c || !Array.isArray(c.messages) || c.messages.length <= 4) return;
-        const anciens = c.messages.slice(0, -4);
-        const recents = c.messages.slice(-4);
-        const resumeCourt = '[Contexte compacté : ' + anciens.length + ' messages précédents résumés]';
-        c.messages = [{ role: 'assistant', content: resumeCourt }, ...recents];
-        c.maj = Date.now();
-        try { sauverConversations(); ouvrirConversation(c.id); } catch (_) {}
-        rendreHudContexte();
-        notifier('Historique compacté (' + anciens.length + ' messages réduits).');
+        btnC.disabled = true;
+        btnC.replaceChildren(icoSvg('loader'), document.createTextNode('Compaction…'));
+        try {
+          const wmObj = (window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
+            ? window.AthenaHarness.lireMemoireTravail(c.id) : null;
+          const rComp = await fetch('/api/compact', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messages: c.messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
+              model_id: (modeleChoisi && modeleChoisi.id && modeleChoisi.id !== 'auto') ? modeleChoisi.id : '',
+              working_memory: wmObj,
+              keep_recent: 4,
+            }),
+          });
+          const dComp = await rComp.json().catch(() => null);
+          if (rComp.ok && dComp && dComp.ok && Array.isArray(dComp.messages)) {
+            c.messages = dComp.messages;
+            c.maj = Date.now();
+            try { sauverConversations(); ouvrirConversation(c.id); } catch (_) {}
+            rendreHudContexte();
+            majBadgeContexte();
+            notifier('Historique compacté (' + dComp.reduced + ' messages résumés · '
+              + fmtTok(dComp.tokens_before || 0) + ' → ' + fmtTok(dComp.tokens_after || 0) + ').');
+          } else {
+            notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
+            btnC.disabled = false;
+            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
+          }
+        } catch (errComp) {
+          notifier('Erreur compaction : ' + String((errComp && errComp.message) || errComp));
+          btnC.disabled = false;
+          btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
+        }
       });
       right.appendChild(btnC);
     }

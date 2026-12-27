@@ -14,6 +14,7 @@
     'list', 'athena-list', 'list_dir',
     'research', 'athena-research', 'delegate_research',
     'subagent', 'athena-subagent', 'spawn_subagent',
+    'athena-subagent-check', 'check_subagent',
   ]);
 
   const CODE_EXT_RE = /\.(?:js|cjs|mjs|ts|tsx|jsx|rs|py|go|html|htm|css|scss|json|sql|sh|ps1)$/i;
