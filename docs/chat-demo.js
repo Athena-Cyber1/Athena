@@ -4516,6 +4516,7 @@ async function lancerSousAgent(texte, bouton, codeEl, opts) {
     const res = await window.AthenaOrchestrator.spawnSubagent(role, mission, {
       fromModel: true,
       modelId,
+      signal: controleurEnCours ? controleurEnCours.signal : undefined,
       onUpdate: (item) => {
         if (!item) return;
         subId = item.id || subId;
@@ -6225,9 +6226,9 @@ zone.className = 'diffusion';
         zone.replaceChildren();
         if (limite > 0) zone.appendChild(markdownVersFragment(reponse.slice(0, limite)));
         const queue = dansBloc ? '' : reponse.slice(limite);
-        txtEl = document.createElement('div');   /* v20261007 (dp) : markdown, plus texte brut */
-        txtEl.className = 'diffusion-texte';
-        txtEl.textContent = queue;
+        txtEl = document.createElement('div');
+        txtEl.className = 'md diffusion-texte';
+        if (queue) txtEl.appendChild(formater(completerMarkdownPartiel(queue)));
         zone.append(txtEl);
         zone.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         afficheReponse = reponse;
@@ -6266,58 +6267,41 @@ zone.className = 'diffusion';
   let afficheQueue = '';
   const FENETRE_DIFFUSION = 12000;
   const FENETRE_PENSEE = 6000;
-  /* v20261007 (dp) — RETENIR LA CONSTRUCTION MARKDOWN INACHEVÉE.
-     La queue était injectée en `createTextNode` : pendant la frappe on voyait
-     les **, les |, les ``` et les 1. du dernier passage tels quels (les
-     « résidus de markdown »). On ne rendra la queue en markdown qu'à partir
-     du moment où la construction est complète :
-       - fence ``` ouverte  -> on masque tout le bloc non clôturé ;
-       - lien `[t](url` sans `)` -> on masque depuis le `[` ;
-       - `**` ou `inline code` impairs en fin -> on masque depuis le dernier.
-     Pendant qu'un motif s'écrit, ne pas encore l'afficher vaut mieux que d'en
-     montrer le squelette. Rien n'est perdu : dès que le caractère fermant arrive,
-     la construction apparaît d'un bloc. */
-  function tronquerQueue(q) {
+  /* Complétion non-destructive du Markdown en cours de streaming :
+     - N'efface JAMAIS le texte déjà généré par le modèle ;
+     - Masque uniquement un bloc outil interne `athena-*` encore ouvert ;
+     - Referme temporairement **, `, ou un bloc de code standard ouvert sur
+       la copie de prévisualisation pour un rendu propre sans saut ni brut. */
+  function completerMarkdownPartiel(q) {
     let s = String(q || '');
-    /* fence ouverte : on recule jusqu'à la dernière ouvrante */
     const fences = s.match(/```/g);
     if (fences && fences.length % 2 === 1) {
       const i = s.lastIndexOf('```');
-      if (i >= 0) s = s.slice(0, i);
+      if (i >= 0) {
+        const reste = s.slice(i);
+        if (/^```athena-/i.test(reste)) {
+          s = s.slice(0, i);
+        } else {
+          s = s + '\n```';
+        }
+      }
     }
-    /* lien markdown tronqué : [texte](url sans parenthese fermante */
-    const lien = /\[([^\]\n]*)\]\([^)\n]*$/.exec(s);
-    if (lien) s = s.slice(0, lien.index);
-    /* emphasis forte et code inline : nombre impair de marqueurs */
-    const impair = (t, marqueur) => {
-      const n = t.split(marqueur).length - 1;
-      if (n % 2 === 1) { const i = t.lastIndexOf(marqueur); return t.slice(0, i); }
-      return t;
-    };
-    s = impair(s, '**');
-    s = impair(s, '`');
+    const nbBold = s.split('**').length - 1;
+    if (nbBold % 2 === 1) s += '**';
+    const sansFences = s.replace(/```[\s\S]*?```/g, '');
+    const nbCode = sansFences.split('`').length - 1;
+    if (nbCode % 2 === 1) s += '`';
     return s;
   }
   const flusher = () => {
     flushTimer = null;
     if (!gardeVue || gardeVue()) {
-      /* Rendu progressif d'abord : fige en markdown tout bloc clôturé,
-         recrée txtEl (la queue) et recale afficheQueue. Retourne true si le
-         curseur est dans un bloc encore ouvert → la queue reste MASQUÉE. */
       const ouvert = afficherProgressif();
-      /* Fenêtre anti-explosion : si la réponse brute dépasse, on n'affiche
-         que la fin — mais en tenant compte de la partie déjà rendue. */
       const debutQueue = Math.max(renduJusqua, reponse.length - FENETRE_DIFFUSION);
       const queue = ouvert ? '' : reponse.slice(debutQueue);
       if (queue !== afficheQueue) {
-        /* v20261007 (dp) : la queue est rendue EN MARKDOWN, plus en texte brut.
-           On réécrit son contenu à chaque image plutôt que d'ajouter un nœud
-           texte : c'est ce qui fait disparaître les résidus (** | ``` 1.) du
-           dernier passage. Le texte affiché est la queue TRONQUÉE de sa
-           construction inachevée ; `afficheQueue` suit la queue BRUTE, donc le
-           bloc apparaît dès que le caractère manquant arrive. */
         txtEl.replaceChildren();
-        const affichable = tronquerQueue(queue);
+        const affichable = completerMarkdownPartiel(queue);
         if (affichable) txtEl.appendChild(formater(affichable));
         afficheQueue = queue;
       }
@@ -6417,10 +6401,8 @@ zone.className = 'diffusion';
       const debutQueue = Math.max(renduJusqua, reponse.length - FENETRE_DIFFUSION);
       const queue = ouvertBloc ? '' : reponse.slice(debutQueue);
       if (queue !== afficheQueue) {
-        /* Rendu unifié avec le flux SSE : la queue est tronquée de ses
-           constructions inachevées puis rendue en markdown (avant : texte brut). */
         txtEl.replaceChildren();
-        const affichable = tronquerQueue(queue);
+        const affichable = completerMarkdownPartiel(queue);
         if (affichable) txtEl.appendChild(formater(affichable));
         afficheQueue = queue;
       }
@@ -6993,28 +6975,52 @@ async function sonder() {
    Ce qui vient dessous (presDuBas / defilerSiBas) est conservé tel quel : c'est
    lui qui fait défiler pendant la génération, et il est appelé ailleurs. */
 let utilisateurRemonte = false;
+let scrollProgrammatique = false;
+let dernierScrollTop = 0;
 if (msgsEl) {
   msgsEl.addEventListener('wheel', (e) => {
     if (e.deltaY < 0) utilisateurRemonte = true;
+    else {
+      const dist = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight;
+      if (dist < 56) utilisateurRemonte = false;
+    }
+  }, { passive: true });
+  msgsEl.addEventListener('touchstart', () => {
+    dernierScrollTop = msgsEl.scrollTop;
   }, { passive: true });
   msgsEl.addEventListener('scroll', () => {
-    const dist = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight;
-    if (dist > 100) utilisateurRemonte = true;
-    else if (dist < 36) utilisateurRemonte = false;
+    const cur = msgsEl.scrollTop;
+    const dist = msgsEl.scrollHeight - cur - msgsEl.clientHeight;
+    if (dist < 48) {
+      utilisateurRemonte = false;
+    } else if (!scrollProgrammatique && cur < dernierScrollTop - 6 && dist > 90) {
+      utilisateurRemonte = true;
+    }
+    dernierScrollTop = cur;
   }, { passive: true });
 }
 function presDuBas() {
   if (utilisateurRemonte) return false;
-  return msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 80;
+  return msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 140;
 }
 let defilRaf = 0;
-function defilerSiBas() {
-  if (defilRaf || !preferences.defilementAuto || utilisateurRemonte) return;
+function defilerSiBas(force) {
+  if (!msgsEl) return;
+  if (!force && (defilRaf || !preferences.defilementAuto || utilisateurRemonte)) return;
+  if (defilRaf && force) {
+    try { cancelAnimationFrame(defilRaf); } catch {}
+    defilRaf = 0;
+  }
   defilRaf = requestAnimationFrame(() => {
     defilRaf = 0;
     try {
-      if (!utilisateurRemonte && presDuBas()) msgsEl.scrollTop = msgsEl.scrollHeight;
-    } catch {}
+      if (force || (!utilisateurRemonte && preferences.defilementAuto)) {
+        scrollProgrammatique = true;
+        msgsEl.scrollTop = msgsEl.scrollHeight;
+        dernierScrollTop = msgsEl.scrollTop;
+        requestAnimationFrame(() => { scrollProgrammatique = false; });
+      }
+    } catch { scrollProgrammatique = false; }
   });
 }
 /* v20261007 (dq) : majPastilleReponse et son écouteur de défilement partent avec
@@ -7237,7 +7243,22 @@ function bulle(role, contenu, outil, meta, options) {
   }
   msgsEl.appendChild(row);
   emojiser(b);
+  defilerSiBas();
   return b;
+}
+function assurerActionsSurRangee(bulleOuRangee, texteCopier) {
+  try {
+    const row = bulleOuRangee && bulleOuRangee.closest ? bulleOuRangee.closest('.row') : bulleOuRangee;
+    if (!row || !row.classList || !row.classList.contains('bot')) return;
+    let txt = String(texteCopier || '').trim();
+    if (!txt) {
+      const mds = row.querySelectorAll('.md');
+      if (mds.length) txt = [...mds].map((n) => String(n.textContent || '').trim()).filter(Boolean).join('\n\n');
+    }
+    const existante = row.querySelector(':scope > .message-actions');
+    if (existante) existante.remove();
+    row.appendChild(actionMessage(txt, 'assistant'));
+  } catch (_) {}
 }
 /* Écran d'accueil : la fonction avait été vidée (centre vide à l'ouverture)
    alors que le CSS (.examples/.chip) et le retrait à l'envoi existent toujours.
@@ -7557,7 +7578,10 @@ async function envoyer(texte) {
    « Régénérer » rejoue EXACTEMENT le même pipeline (panneau de raisonnement,
    annulation, badges, persistance). Préconditions : occupe === true,
    historique de convo déjà en place, bulle utilisateur déjà affichée. */
+let genEpoch = 0;
+
 async function genererReponse(convo, opts) {
+  const monEpoch = genEpoch;
   /* v20260922j (bug 3) : la réponse ne doit JAMAIS être injectée dans la vue
      affichée si l'utilisateur a changé de conversation ou ouvert une vue
      (Paramètres/Projets/Compte) pendant la génération. La persistance
@@ -7660,25 +7684,54 @@ async function genererReponse(convo, opts) {
       (ev) => diffusion.ingerer(ev));
   } catch (err) {
     if (err && err.name === 'AbortError') {
-      /* v20260922j (bug 3) : pas de bulle « interrompue » dans une autre vue */
       if (vueOuverte()) {
-        /* v20260922m (F3) : garde de retrait — la rangée peut avoir été
-           détachée entre-temps (changement de vue/conversation). */
-        if (!suiteBox) {
-          const rangeePensee = think.closest ? think.closest('.row') : null;
-          const dejaAfficheStop = (diffusion && typeof diffusion.texte === 'function')
-            ? diffusion.texte() : '';
-          if (rangeePensee) rangeePensee.remove();
+        const dejaAfficheStop = (diffusion && typeof diffusion.texte === 'function')
+          ? diffusion.texte() : '';
+        const penseeStop = (diffusion && typeof diffusion.pensee === 'function')
+          ? diffusion.pensee() : '';
+        const etapesStop = (panneau && panneau.etapes.length) ? panneau.etapes.slice() : [];
+        if (penseeStop && penseeStop.trim() && !etapesStop.some((e) => e && e.etape === 'texte')) {
+          etapesStop.push({ etape: 'texte', message: penseeStop.slice(0, 4000) });
+        }
+        if (suiteBox) {
           if (dejaAfficheStop.trim()) {
-            convo.messages.push({ role: 'assistant', content: dejaAfficheStop, tronquee: true });
+            const mdStop = document.createElement('div');
+            mdStop.className = 'md';
+            mdStop.appendChild(formater(dejaAfficheStop));
+            suiteBox.appendChild(mdStop);
+            convo.messages.push({
+              role: 'assistant',
+              content: dejaAfficheStop,
+              tronquee: true,
+              raisonnement: etapesStop.length ? etapesStop : null,
+            });
             convo.maj = Date.now();
             sauverConversations();
-            bulle('assistant', dejaAfficheStop, null, null, { actions: false });
+          }
+          try { suiteBox.querySelectorAll(':scope > .diffusion').forEach((z) => z.remove()); } catch {}
+          assurerActionsSurRangee(suiteDe, dejaAfficheStop);
+        } else {
+          const rangeePensee = think.closest ? think.closest('.row') : null;
+          if (rangeePensee) rangeePensee.remove();
+          if (dejaAfficheStop.trim()) {
+            convo.messages.push({
+              role: 'assistant',
+              content: dejaAfficheStop,
+              tronquee: true,
+              raisonnement: etapesStop.length ? etapesStop : null,
+            });
+            convo.maj = Date.now();
+            sauverConversations();
+            const bStop = bulle('assistant', dejaAfficheStop, null, {
+              raisonnement: etapesStop.length ? etapesStop : null,
+            }, { actions: false });
+            assurerActionsSurRangee(bStop, dejaAfficheStop);
+          } else {
+            const derniereBot = msgsEl ? msgsEl.querySelector('.row.bot:last-of-type') : null;
+            if (derniereBot) assurerActionsSurRangee(derniereBot, '');
           }
         }
       }
-      /* §8.7 : dé-verrouillage géré par le finally (compteur) — ne pas
-         forcer occupe=false ici : une suite peut déjà avoir repris la main. */
       return;
     }
     r = { ok: false, erreur: 'Erreur inattendue.' };
@@ -7693,6 +7746,10 @@ async function genererReponse(convo, opts) {
      rendue, persistée et renvoyée dans l'historique — la pensée du modèle ne
      survit nulle part (l'affichage live est déjà nettoyé dans ingerer()). */
   if (r && r.ok && typeof r.reponse === 'string') {
+    const fluxTexte = (diffusion && typeof diffusion.texte === 'function') ? diffusion.texte() : '';
+    if (!r.reponse.trim() && fluxTexte.trim()) {
+      r.reponse = fluxTexte;
+    }
     r.reponse = nettoyerCoT(r.reponse);
   }
   /* v20260926b (direct) : chemin tamponné (aucun jeton reçu) — on révèle le
@@ -7775,6 +7832,8 @@ async function genererReponse(convo, opts) {
           suiteBox.appendChild(md);
           bAssist = suiteDe;
           conteneurTour = suiteBox;
+          assurerActionsSurRangee(suiteDe, '');
+          defilerSiBas();
         } else {
           bAssist = bulle('assistant', r.reponse, r.outil, { verification: r.verification, rag: r.rag, raisonnement: (!(panneau && panneau.aContenu && panneau.aContenu()) && etapesRaisonnement.length) ? etapesRaisonnement : null });
           conteneurTour = bAssist;
@@ -8011,14 +8070,13 @@ if (dernierTracer) { try { dernierTracer = null; } catch (_) {} }
        frappe non interruptible, occupe bloqué, texte non persisté si F5. */
 controleurEnCours = null;
     if (ctrlGenLocal) ctrlsGenerations.delete(ctrlGenLocal);
-    if (vueOuverte() && preferences.defilementAuto && !utilisateurRemonte && presDuBas()) msgsEl.scrollTop = msgsEl.scrollHeight;
-    /* §8.7 : le dé-verrouillage est COMPTEUR-driven (une suite en cours
-       garde ■) et subordonné au verrou de chaîne (le finally précède le
-       .then de la chaîne). */
-    generationsEnCours = Math.max(0, generationsEnCours - 1);
-    if (!generationsEnCours && !verrouChaine) occupe = false;
-    majBoutonArret();
-    majBouton();
+    if (vueOuverte() && preferences.defilementAuto && !utilisateurRemonte) defilerSiBas();
+    if (monEpoch === genEpoch) {
+      generationsEnCours = Math.max(0, generationsEnCours - 1);
+      if (!generationsEnCours && !verrouChaine) occupe = false;
+      majBoutonArret();
+      majBouton();
+    }
     if (vueOuverte()) { try { saisieEl.focus({ preventScroll: true }); } catch (_) {} }
   }
 }
@@ -8096,49 +8154,45 @@ function tuerExecsAgent() {
 $('form').addEventListener('submit', (e) => {
   e.preventDefault();
   if (occupe) {
-    /* §8.7 v2 (arrêt obligatoire) : le marqueur est TOUJOURS posé (la
-       chaîne ne repart jamais — enchainerApresExec rend la main), les
-       flux d'exécution client sont abortés et l'arbre de commandes est
-       TUÉ côté agent (/api/kill). Un AbortController de génération ne
-       suffisait pas : sans lui, fenêtre d'exécution = la suite partait
-       quand même. */
+    /* Arrêt IMMÉDIAT (0 ms) : libère l'interface instantanément, coupe tous les
+       flux HTTP, commandes shell, machine à écrire, réflexion et sous-agents. */
+    genEpoch += 1;
     chaineInterrompue = true;
+    chaineOutilsEnCours = false;
+    relanceEnCours = false;
+    verrouChaine = false;
+    generationsEnCours = 0;
+    occupe = false;
+    arretDemandeDepuis = 0;
+    dernierStop = Date.now();
+
     arreterFluxExecs();
     tuerExecsAgent();
-    /* v20261007 : la frappe de repli (machine à écrire) devient interruptible
-       — sinon le bouton affiche « Arrêter » pendant ~7 s sans rien faire. */
-    if (diffusionActive && typeof diffusionActive.arreter === 'function') diffusionActive.arreter();
-    /* v20261007 : on aborte TOUTES les générations en vol (et pas seulement la
-       dernière enregistrée). */
-    const nbGen = ctrlsGenerations.size;
-    ctrlsGenerations.forEach((c) => { try { c.abort(); } catch (_) {} });
-    if (nbGen > 0) {
-      notifier(nbGen > 1 ? (nbGen + ' générations arrêtées.') : 'Arrêt demandé.');
-    } else if (controleurEnCours) {
-      controleurEnCours.abort();
-    } else {
-      notifier('Arrêt demandé — la suite s\'arrête.');
-    }
-dernierStop = Date.now();
-  /* v20261007 (dl) : on note l'arrêt pour que la réconciliation puisse libérer
-     même si le débaillement ne revient JAMAIS — un appel sous-jacent qui ne se
-     résout pas laisse le compteur à 1 et le bouton figé sur « Arrêter » pour
-     toute la session (cf. ARRET_GRACE_MS). */
-  arretDemandeDepuis = Date.now();
-  /* v20261007 (dj) : l'arrêt doit aussi LIBÉRER le bouton. On tombe le
-         verrou de chaîne : sans ça, le `finally` de la génération — qui
-         déverrouille sur `!generationsEnCours && !verrouChaine` — ne pouvait
-         pas rendre le bouton, qui restait affiché « Arrêter ». Et si rien
-         n'est réellement en vol (generation déjà terminée, follow-up en
-         attente), on rend tout de suite plutôt que d'attendre un `finally`
-         qui ne viendra pas. */
-      verrouChaine = false;
-      if (!generationsEnCours) {
-        occupe = false;
-        majBoutonArret();
-        majBouton();
+    try {
+      if (window.AthenaOrchestrator && typeof window.AthenaOrchestrator.cancelAllSubagents === 'function') {
+        window.AthenaOrchestrator.cancelAllSubagents();
       }
-      return;
+    } catch (_) {}
+    if (diffusionActive && typeof diffusionActive.arreter === 'function') {
+      try { diffusionActive.arreter(); } catch (_) {}
+    }
+    try {
+      if (window.__athenaTrackerActif && typeof window.__athenaTrackerActif.finaliser === 'function') {
+        window.__athenaTrackerActif.finaliser();
+      }
+    } catch (_) {}
+
+    ctrlsGenerations.forEach((c) => { try { c.abort(); } catch (_) {} });
+    ctrlsGenerations.clear();
+    if (controleurEnCours) {
+      try { controleurEnCours.abort(); } catch (_) {}
+      controleurEnCours = null;
+    }
+
+    majBoutonArret();
+    majBouton();
+    try { saisieEl.focus({ preventScroll: true }); } catch (_) {}
+    return;
   }
   envoyer();
 });

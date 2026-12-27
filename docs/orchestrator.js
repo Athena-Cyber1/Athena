@@ -417,6 +417,24 @@
     render();
   }
 
+  function cancelAllSubagents() {
+    let n = 0;
+    for (let i = 0; i < subagents.length; i++) {
+      if (subagents[i].status === 'running') {
+        const id = subagents[i].id;
+        if (abortMap[id]) {
+          try { abortMap[id].abort(); } catch {}
+          delete abortMap[id];
+        }
+        subagents[i].status = 'cancelled';
+        emitUpdate(subagents[i]);
+        n++;
+      }
+    }
+    if (n > 0) render();
+    return n;
+  }
+
   /* ==================== TÂCHES EN ARRIÈRE-PLAN ==================== */
   /**
    * @param {string} label
@@ -595,6 +613,7 @@
   /** @type {any} */ (window).AthenaOrchestrator = {
     spawnSubagent,
     cancelSubagent,
+    cancelAllSubagents,
     openSubagentViewer,
     spawnBgTask,
     cancelBgTask,
@@ -603,7 +622,7 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { spawnSubagent, cancelSubagent, buildSubagentSystem };
+    module.exports = { spawnSubagent, cancelSubagent, cancelAllSubagents, buildSubagentSystem };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

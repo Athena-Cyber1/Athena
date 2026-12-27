@@ -95,9 +95,9 @@ html[data-theme="dark"] {
   --dens: 1;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  --police-ui: "Inter", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", sans-serif;
-  --police-serif: var(--font-geist-serif, Georgia, serif);
-  --mono: var(--font-geist-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  --police-ui: "Inter", "SF Pro Text", "Segoe UI Variable Text", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", sans-serif;
+  --police-serif: "Inter", "SF Pro Display", "Segoe UI Variable Display", var(--font-geist-sans, system-ui), -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", var(--font-geist-mono, ui-monospace), "SF Mono", Menlo, Consolas, monospace;
   --police-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 
   --z-base: 0;
@@ -182,9 +182,12 @@ body {
   background: var(--fond);
   color: var(--texte);
   font-family: var(--police-ui), var(--police-emoji);
-  font-size: 16px;
-  line-height: 1.5;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+  font-size: 15.5px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
 }
 
@@ -852,7 +855,7 @@ html[data-theme="light"] .chat-shell.est-vide {
   align-items: center;
   gap: 4px;
   margin-top: 8px;
-  opacity: 0.7;
+  opacity: 0.82;
   transition: opacity 140ms var(--ease);
 }
 body.athena-gen-en-cours #msgs > .row.bot:last-child .message-actions {
@@ -883,33 +886,55 @@ body.athena-gen-en-cours #msgs > .row.bot:last-child .message-actions {
   color: var(--texte);
 }
 
-/* Markdown éditorial */
+/* Markdown éditorial & streaming unifiés (typographie Inter/JetBrains propre) */
+.bubble,
+.md {
+  -webkit-user-modify: read-only;
+  user-select: text;
+}
+.md {
+  font-family: var(--police-ui), var(--police-emoji);
+  font-size: 0.945rem;
+  line-height: 1.7;
+  letter-spacing: -0.006em;
+  color: var(--texte);
+}
 .md > *:first-child { margin-top: 0; }
 .md > *:last-child { margin-bottom: 0; }
-.md p { margin: 0.7em 0; }
-.md h1, .md h2, .md h3 {
-  font-family: var(--police-serif);
+.md p { margin: 0.68em 0; }
+.md strong { font-weight: 600; color: var(--texte); }
+.md h1, .md h2, .md h3, .md h4 {
+  font-family: var(--police-ui);
   font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
-  margin: 1.4em 0 0.5em;
+  letter-spacing: -0.024em;
+  line-height: 1.32;
+  color: var(--texte);
+  margin: 1.35em 0 0.48em;
 }
-.md h1 { font-size: 1.45rem; }
-.md h2 { font-size: 1.22rem; }
-.md h3 { font-size: 1.05rem; }
-.md ul, .md ol { padding-left: 1.4em; margin: 0.65em 0; }
-.md li { margin: 0.3em 0; }
+.md h1 { font-size: 1.34rem; }
+.md h2 { font-size: 1.15rem; }
+.md h3 { font-size: 1.01rem; }
+.md h4 { font-size: 0.95rem; color: var(--texte-doux); }
+.md ul, .md ol { padding-left: 1.45em; margin: 0.58em 0; }
+.md li { margin: 0.28em 0; }
+.md li > p { margin: 0.25em 0; }
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--bord);
+  margin: 1.3em 0;
+}
 .md blockquote {
   margin: 0.9em 0;
   padding: 4px 14px;
-  border-left: 2.5px solid var(--marque);
+  border-left: 2px solid var(--bord-fort);
   color: var(--texte-doux);
 }
 .md code {
   font-family: var(--mono);
-  font-size: 0.86em;
+  font-size: 0.84em;
   padding: 2px 6px;
   border-radius: 5px;
+  border: 1px solid var(--bord);
   background: var(--fond-code-inline);
 }
 
@@ -1431,8 +1456,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 .coupe-continue,
 .file-telecharger,
 .projet-action,
-.hudf-editer,
-.hudf-fermer,
 .panneau-mcp-outil,
 .toast-action {
   display: inline-flex;
@@ -1451,8 +1474,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 .coupe-continue:hover,
 .file-telecharger:hover,
 .projet-action:hover,
-.hudf-editer:hover,
-.hudf-fermer:hover,
 .panneau-mcp-outil:hover,
 .toast-action:hover {
   border-color: var(--marque);
@@ -1596,7 +1617,10 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   background: var(--carte);
   font-size: 0.86rem;
 }
-.diffusion-texte { white-space: pre-wrap; }
+.diffusion-texte {
+  white-space: normal;
+  word-break: break-word;
+}
 .statut-ligne {
   display: flex;
   align-items: center;
@@ -2256,8 +2280,6 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
   .btn-fermer-sidebar-mobile {
     display: inline-flex;
   }
-  .settings-layout { flex-direction: column; }
-  .settings-tabs { flex-direction: row; flex-wrap: wrap; flex: none; }
 }
 
 /* ==========================================================================
@@ -4493,53 +4515,6 @@ button:active:not(:disabled),
 }
 .rside-md-preview h1:first-child,
 .rside-md-preview h2:first-child { margin-top: 0; }
-/* Vue 3b : Git dans la sidebar droite */
-.rside-git-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 14px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.rside-git-empty {
-  padding: 16px 12px;
-  font-size: 0.82rem;
-  color: var(--texte-muet);
-}
-.rside-git-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: var(--carte-doux);
-  font-size: 0.78rem;
-  color: var(--texte-doux);
-}
-.rside-git-diff-btn {
-  border: 1px solid var(--bord-fort);
-  border-radius: 7px;
-  background: var(--carte);
-  color: var(--texte);
-  font-size: 0.74rem;
-  font-weight: 500;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-.rside-git-diff-btn:hover { background: var(--carte-survol); }
-.rside-git-file-row {
-  gap: 10px;
-}
-.rside-git-file-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono);
-  font-size: 0.78rem;
-}
 
 /* ==================== OPTIMISATIONS FLUIDITÉ & PAGINATION ==================== */
 #msgs {
@@ -5213,11 +5188,9 @@ button:active:not(:disabled),
 
 @media (max-width: 640px) {
   .chat-tete { padding: 0 10px; gap: 6px; }
-  .hero-suggestions { grid-template-columns: 1fr; }
   .hero-accueil { padding: 16px 14px 0; }
   .composeur { padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
   .composeur-carte { border-radius: 16px; }
-  .composeur-pied { display: none; }
   .msgs { padding: 14px 12px 24px; }
 }
 
@@ -5238,19 +5211,8 @@ button:active:not(:disabled),
   }
 }
 
-/* ==================== GIT NATIF, MÉMOIRE ATHENA.MD, PTY & ORCHESTRATEUR ==================== */
+/* ==================== MÉMOIRE ATHENA.MD, TERMINAL & ORCHESTRATEUR ==================== */
 
-.hud-git-st {
-  flex: 0 0 22px;
-  font-family: var(--font-geist-mono);
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--texte-doux);
-  text-align: center;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--carte-doux);
-}
 .rside-diff-pre {
   margin: 0;
   padding: 14px 16px;
@@ -5339,15 +5301,6 @@ button:active:not(:disabled),
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-.rside-term-pty-stream {
-  margin: 0;
-  font-family: var(--font-geist-mono);
-  font-size: 0.78rem;
-  line-height: 1.48;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--terminal-texte);
 }
 .rside-term-meta {
   font-size: 0.74rem;
