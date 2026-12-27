@@ -629,15 +629,25 @@
   function construireMessagesOutils(toolCalls, resultats) {
     if (!Array.isArray(toolCalls) || !toolCalls.length) return [];
     var res = Array.isArray(resultats) ? resultats : [];
+    var resIdx = 0;
     return toolCalls.map(function (tc, idx) {
-      var r = res[idx] || res[res.length - 1] || { ok: true, stdout: '(exécuté)' };
+      var nomOutil = String((tc.function && tc.function.name) || 'tool');
+      if (nomOutil === 'update_plan') {
+        return {
+          role: 'tool',
+          tool_call_id: String(tc.id || ('call_' + idx)),
+          name: 'update_plan',
+          content: '[OK] Plan mis à jour.',
+        };
+      }
+      var r = res[resIdx++] || res[res.length - 1] || { ok: true, stdout: '(exécuté)' };
       var body = (r.ok === false ? '[ÉCHEC] ' : '[OK] ')
         + String(r.stdout || '')
         + (r.stderr ? ('\nSTDERR:\n' + String(r.stderr)) : '');
       return {
         role: 'tool',
         tool_call_id: String(tc.id || ('call_' + idx)),
-        name: String((tc.function && tc.function.name) || 'tool'),
+        name: nomOutil,
         content: body.trim() || '(aucune sortie)',
       };
     });

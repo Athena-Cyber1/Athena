@@ -8176,7 +8176,14 @@ if (dernierTracer) { try { dernierTracer = null; } catch (_) {} }
           autoFileBlocs(conteneurTour)
             .then((resFich) => autoExecBlocs(conteneurTour).then((resExec) => [resFich, resExec]))
             .then(([resFich, resExec]) => {
-              enchainerApresExec(convo, [...resFich, ...resExec], bAssist);
+              const allRes = [...resFich, ...resExec];
+              if (!allRes.length && conteneurTour && conteneurTour.querySelector && conteneurTour.querySelector('.plan-bloc')) {
+                const restePlan = planActif().some((l) => /^\[(?:-| )\]/.test(String(l).trim()));
+                if (restePlan) {
+                  allRes.push({ ok: true, commande: 'update_plan', stdout: 'Plan mis à jour. Poursuis l\'étape en cours.' });
+                }
+              }
+              enchainerApresExec(convo, allRes, bAssist);
               relancerSiPromesse(convo, conteneurTour);
             })
             .catch((eCh) => {

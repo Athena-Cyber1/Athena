@@ -884,23 +884,25 @@ select.setting-champ:focus-visible,
 }
 
 /* ============================================================================
-   Live Plan Checklist Card (#athena-plan-card) — fidèle au design de référence
+   Live Plan Checklist Card (#athena-plan-card) — compact, fidèle au design
    ============================================================================ */
 .athena-plan-card {
-  width: min(100%, var(--col, 780px));
-  margin: 0 auto 10px;
-  padding: 12px 16px;
-  border-radius: 14px;
+  width: min(calc(100% - 36px), calc(var(--colonne) - 24px));
+  margin: 0 auto 4px;
+  padding: 7px 11px;
+  border-radius: 10px;
   border: 1px solid var(--bord);
   background: var(--carte);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
-  animation: athenaPlanReveal 180ms var(--ease-out, ease-out) both;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.14);
+  max-height: 124px;
+  overflow-y: auto;
+  animation: athenaPlanReveal 160ms var(--ease-out, ease-out) both;
 }
 :root[data-theme="clair"] .athena-plan-card {
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.05);
 }
 @keyframes athenaPlanReveal {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .athena-plan-list {
@@ -909,35 +911,35 @@ select.setting-champ:focus-visible,
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 4px;
 }
 .athena-plan-step {
   display: flex;
   align-items: center;
-  gap: 11px;
-  font-size: 0.875rem;
-  line-height: 1.4;
+  gap: 8px;
+  font-size: 0.76rem;
+  line-height: 1.32;
   min-width: 0;
 }
 .athena-plan-ico {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .athena-plan-svg {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: var(--texte-muet);
-  stroke-width: 1.45;
+  stroke-width: 1.35;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .athena-plan-step.status-done .athena-plan-svg {
-  opacity: 0.65;
+  opacity: 0.62;
 }
 .athena-plan-step.status-pending .athena-plan-svg {
   opacity: 0.72;
@@ -958,27 +960,27 @@ select.setting-champ:focus-visible,
 .athena-plan-step.status-pending .athena-plan-title {
   color: var(--texte);
   font-weight: 500;
-  opacity: 0.92;
+  opacity: 0.9;
 }
 .athena-plan-step.status-skipped .athena-plan-title {
   color: var(--texte-muet);
   text-decoration: line-through;
-  opacity: 0.65;
+  opacity: 0.6;
 }
 .athena-plan-dots {
   display: grid;
-  grid-template-columns: repeat(2, 4.5px);
-  grid-template-rows: repeat(2, 4.5px);
-  gap: 2.5px;
-  width: 12px;
-  height: 12px;
+  grid-template-columns: repeat(2, 3px);
+  grid-template-rows: repeat(2, 3px);
+  gap: 2px;
+  width: 8px;
+  height: 8px;
 }
 .athena-plan-dot {
-  width: 4.5px;
-  height: 4.5px;
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
   background: var(--texte);
-  opacity: 0.35;
+  opacity: 0.32;
   animation: athenaPlanDotPulse 1.2s ease-in-out infinite;
 }
 .athena-plan-dot:nth-child(2) { animation-delay: 0.18s; }
