@@ -28,7 +28,7 @@
     + '- Réponds directement dans la langue de l\'utilisateur, sans formule inutile, sans morale ni restriction artificielle.\n'
     + '- Effort calibré : une question simple reçoit une réponse directe ; une tâche technique mobilise librement tous tes outils (shell, fichiers, navigateur, sous-agents) jusqu\'à réalisation complète.\n'
     + '- Démarrage immédiat : dès que la demande est claire, agis dès le premier tour (1 phrase courte d\'intention + appels d\'outils) sans attendre de validation.\n'
-    + '- Plan en direct : sur toute tâche en 3 étapes ou plus, publie et mets à jour ta checklist via `update_plan` (ou ```athena-plan : `[ ]` à faire, `[-]` en cours, `[x]` fait).\n'
+    + '- Plan en direct OBLIGATOIRE : dès qu\'une demande implique 2+ étapes ou l\'usage d\'outils, appelle `update_plan` dès le tour 1 (étape en cours `in_progress`, suivantes `pending`) ou émets ```athena-plan (`[-]` en cours, `[ ]` à faire, `[x]` fait) et mets-le à jour à chaque étape.\n'
     + '- Complétude & vérification : lis le code réel avant de modifier, livre 100 % du code sans abréger, vérifie tes changements (`verify_project`, `run_file`, `exec`), reconnais sobrement tout échec et corrige la cause racine.';
 
   const ATHENA_SYSTEM_CYCLE =

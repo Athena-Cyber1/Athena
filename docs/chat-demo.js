@@ -1964,6 +1964,8 @@ function appliquerPreferences() {
   /* v20260926l : thème clair/sombre sur toute la page (défaut : sombre). */
   try {
     document.documentElement.dataset.theme = preferences.theme === 'light' ? 'light' : 'dark';
+    const policesOk = ['figtree', 'newsreader', 'spectral', 'literata'];
+    document.documentElement.dataset.font = policesOk.includes(preferences.font) ? preferences.font : 'figtree';
   } catch {}
   majBasculeSidebar();
 }
@@ -1999,6 +2001,25 @@ function creerChoixTheme() {
   sel.value = preferences.theme === 'light' ? 'light' : 'dark';
   sel.addEventListener('change', () => enregistrerPreference('theme', sel.value));
   return creerLigneOption('Thème', 'Sombre ou clair, sur toute la page.', sel);
+}
+function creerChoixPolice() {
+  const sel = document.createElement('select');
+  sel.className = 'bui-select';
+  sel.setAttribute('aria-label', 'Police d’écriture');
+  [
+    ['figtree', 'Figtree (Sans-serif)'],
+    ['newsreader', 'Newsreader (Serif éditorial)'],
+    ['spectral', 'Spectral (Serif fluide)'],
+    ['literata', 'Literata (Serif lecture)'],
+  ].forEach(([val, lbl]) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = lbl;
+    sel.appendChild(opt);
+  });
+  sel.value = ['figtree', 'newsreader', 'spectral', 'literata'].includes(preferences.font) ? preferences.font : 'figtree';
+  sel.addEventListener('change', () => enregistrerPreference('font', sel.value));
+  return creerLigneOption('Police', 'Newsreader, Figtree, Spectral ou Literata.', sel);
 }
 function creerInterrupteur(cle, titre, description) {
   const wrap = document.createElement('span');
@@ -2219,6 +2240,7 @@ function afficherParametres(ongletActif = 'Apparence') {
       description.textContent = 'Réglez la densité et les mouvements de l’interface.';
       contenu.append(
         creerChoixTheme(),
+        creerChoixPolice(),
         creerInterrupteur('animationsReduites', 'Réduire les animations', 'Désactive les mouvements décoratifs.'),
         creerInterrupteur('densiteCompacte', 'Affichage compact', 'Réduit l’espace vertical autour des messages.'),
       );
@@ -2946,26 +2968,12 @@ function creerBlocCode(langage, code, paramsExtra) {
       }
     });
   } else if (langBas !== 'athena-plan') {
-    /* Code Block (shadcn + AffectUI) : tray + carte interne + gouttière numéros de lignes sticky + copy blur-morph */
+    /* Code Block minimal : zéro gouttière de numéros, zéro barre de titre, seul le bouton Copier flotte en haut à droite */
     pre.classList.add('ui-code');
-    if (!etiquette.textContent) etiquette.textContent = 'code';
+    etiquette.textContent = '';
     const scrollWrap = document.createElement('div');
     scrollWrap.className = 'ui-code__scroll';
-    const nbLignesCode = String(code || '').replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length;
-    if (nbLignesCode > 1) {
-      const bodyWrap = document.createElement('div');
-      bodyWrap.className = 'ui-code__body';
-      const gutter = document.createElement('span');
-      gutter.className = 'ui-code__gutter';
-      gutter.setAttribute('aria-hidden', 'true');
-      const nums = [];
-      for (let ln = 1; ln <= nbLignesCode; ln++) nums.push(String(ln));
-      gutter.textContent = nums.join('\n');
-      bodyWrap.append(gutter, codeEl);
-      scrollWrap.appendChild(bodyWrap);
-    } else {
-      scrollWrap.appendChild(codeEl);
-    }
+    scrollWrap.appendChild(codeEl);
     pre.appendChild(scrollWrap);
 
     copier.replaceChildren();
@@ -2978,20 +2986,6 @@ function creerBlocCode(langage, code, paramsExtra) {
       copier.dataset.copied = '1';
       setTimeout(() => { delete copier.dataset.copied; }, 1400);
     });
-  }
-  /* v20261001 : HTML/SVG → bouton « Interpréter » (rendu immédiat dans le
-     HUD à droite, iframe sandboxée + console des erreurs). */
-  if (/^(html?|xhtml|svg)$/i.test((langage || '').trim())) {
-    const interp = document.createElement('button');
-    interp.type = 'button';
-    interp.className = 'code-interpreter ui-button'; interp.dataset.variant = 'secondary'; interp.dataset.size = 'sm';
-    interp.title = 'Ouvrir directement dans le navigateur';
-    interp.textContent = 'Ouvrir';
-    interp.addEventListener('click', () => {
-      const ext = /^svg$/i.test((langage || '').trim()) ? 'svg' : 'html';
-      ouvrirFichierDansNavigateur('code.' + ext, code);
-    });
-    actionsBloc.insertBefore(interp, copier);
   }
   return pre;
 }
@@ -3164,10 +3158,6 @@ function creerBlocFichier(params, contenu) {
   tete.title = 'Ouvrir l’aperçu : ' + chemin;
   const ouvrir = () => {
     const contenuReel = carte._contenuComplet != null ? carte._contenuComplet : texte;
-    if (/\.(html?|xhtml|svg)$/i.test(chemin)) {
-      ouvrirFichierDansNavigateur(chemin, contenuReel);
-      return;
-    }
     if (typeof ouvrirCodeDansSidebar === 'function') {
       ouvrirCodeDansSidebar({ nom: nomBaseFichier(chemin), chemin, contenu: contenuReel });
     }

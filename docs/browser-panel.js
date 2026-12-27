@@ -39,6 +39,7 @@
     bord.addEventListener('pointerdown', function (e) {
       glisse = true;
       bord.classList.add('drague');
+      rside.classList.add('resizing');
       creerVoileDrag();
       /* Masque temporairement la WebView2 enfant pendant le glisser pour éviter
          que le HWND frère n'intercepte WM_MOUSEMOVE quand on élargit/rétrécit. */
@@ -60,6 +61,7 @@
       if (!glisse) return;
       glisse = false;
       bord.classList.remove('drague');
+      rside.classList.remove('resizing');
       retirerVoileDrag();
       var w = Math.round(rside.getBoundingClientRect().width);
       if (w >= 260) {
@@ -69,6 +71,7 @@
       if (wTauri2 && typeof wTauri2.setBrowserDragging === 'function') {
         wTauri2.setBrowserDragging(false);
       }
+      try { window.dispatchEvent(new Event('resize')); } catch (_) {}
     }
 
     window.addEventListener('pointerup', finGlisse);

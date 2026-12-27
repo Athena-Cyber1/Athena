@@ -23,15 +23,23 @@
   top: 0;
   left: 0;
   bottom: 0;
-  width: 8px;
+  width: 10px;
   cursor: col-resize;
-  z-index: 25;
+  z-index: 60;
   touch-action: none;
   transition: background-color 120ms ease;
 }
 .sidebar-droite > .navigateur-bord:hover,
 .sidebar-droite > .navigateur-bord.drague {
-  background: color-mix(in srgb, var(--texte) 18%, transparent);
+  background: color-mix(in srgb, var(--texte) 22%, transparent);
+}
+.sidebar-droite .navigateur-corps {
+  margin-left: 10px;
+}
+.sidebar-droite.resizing .navigateur-corps,
+.sidebar-droite.resizing iframe {
+  pointer-events: none;
+  user-select: none;
 }
 .rside-tete {
   flex: 0 0 auto;

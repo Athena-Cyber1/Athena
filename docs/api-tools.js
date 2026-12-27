@@ -397,13 +397,24 @@
       } else if (nom === 'rollback_turn') {
         morceaux.push('```athena-revert chemin="__turn__"\n```');
       } else if (nom === 'update_plan') {
-        const stList = Array.isArray(obj.steps) ? obj.steps : [];
+        const stList = Array.isArray(obj.steps) ? obj.steps : (Array.isArray(obj.plan) ? obj.plan : []);
         if (stList.length) {
           const lignesPlan = stList.map((s) => {
-            const mark = (s && s.status === 'done') ? '[x]' : ((s && s.status === 'in_progress') ? '[-]' : '[ ]');
-            return '- ' + mark + ' ' + String((s && s.title) || '').trim();
-          });
-          morceaux.push('```athena-plan\n' + lignesPlan.join('\n') + '\n```');
+            if (typeof s === 'string') return '- ' + (s.trim().startsWith('[') ? s.trim() : '[ ] ' + s.trim());
+            const titre = String((s && (s.title || s.step || s.task || s.label || s.text || s.description)) || '').trim();
+            if (!titre) return '';
+            const st = String((s && (s.status || s.state)) || '').toLowerCase();
+            const mark = (st === 'done' || st === 'completed' || (s && s.done === true))
+              ? '[x]'
+              : ((st === 'in_progress' || st === 'active' || st === 'working' || st === 'running') ? '[-]' : '[ ]');
+            return '- ' + mark + ' ' + titre;
+          }).filter(Boolean);
+          if (lignesPlan.length) {
+            if (typeof window !== 'undefined' && /** @type {any} */ (window).AthenaPlanUI && typeof /** @type {any} */ (window).AthenaPlanUI.renderPlan === 'function') {
+              try { /** @type {any} */ (window).AthenaPlanUI.renderPlan(lignesPlan); } catch (_) {}
+            }
+            morceaux.push('```athena-plan\n' + lignesPlan.join('\n') + '\n```');
+          }
         }
       } else if (nom === 'exec') {
         if (obj.commande) {

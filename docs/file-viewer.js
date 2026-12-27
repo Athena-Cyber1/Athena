@@ -331,6 +331,16 @@
         }
       }
 
+      if (estHtml && modeApercu) {
+        var htmlFrame = document.createElement('iframe');
+        htmlFrame.className = 'rside-pdf-frame';
+        htmlFrame.setAttribute('sandbox', 'allow-scripts');
+        htmlFrame.setAttribute('title', f.nom || 'Aperçu HTML');
+        htmlFrame.srcdoc = contenu;
+        body.appendChild(htmlFrame);
+        return;
+      }
+
       if (estMarkdown && modeApercu && typeof deps.formater === 'function') {
         var mdWrap = document.createElement('div');
         mdWrap.className = 'rside-md-preview md';
@@ -384,29 +394,24 @@
     }
 
     if (prevBtn) {
-      var peutBasculer = estMarkdown || estSvg || (estPdf && Boolean(contenu)) || estCsv;
-      prevBtn.hidden = !(estHtml || peutBasculer);
+      var peutBasculer = estMarkdown || estHtml || estSvg || (estPdf && Boolean(contenu)) || estCsv;
+      prevBtn.hidden = !peutBasculer;
       var majPrevBtn = function () {
         if (peutBasculer) {
           prevBtn.title = modeApercu ? 'Voir le texte / code brut' : 'Voir l’aperçu rendu';
           prevBtn.setAttribute('aria-label', prevBtn.title);
           if (typeof deps.icoSvg === 'function') prevBtn.replaceChildren(deps.icoSvg(modeApercu ? 'code' : 'eye'));
         } else {
-          prevBtn.title = 'Ouvrir dans le navigateur';
-          prevBtn.setAttribute('aria-label', 'Ouvrir dans le navigateur');
-          if (typeof deps.icoSvg === 'function') prevBtn.replaceChildren(deps.icoSvg('globe'));
+          prevBtn.hidden = true;
         }
       };
       majPrevBtn();
       prevBtn.onclick = function () {
-        if (peutBasculer) {
-          modeApercu = !modeApercu;
-          if (findBar && modeApercu) findBar.hidden = true;
-          majPrevBtn();
-          rendreVue();
-          return;
-        }
-        if (typeof deps.ouvrirFichierDansNavigateur === 'function') deps.ouvrirFichierDansNavigateur(chemin, contenu);
+        if (!peutBasculer) return;
+        modeApercu = !modeApercu;
+        if (findBar && modeApercu) findBar.hidden = true;
+        majPrevBtn();
+        rendreVue();
       };
     }
 

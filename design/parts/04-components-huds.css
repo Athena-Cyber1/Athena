@@ -95,49 +95,56 @@
   animation: athenaShimmer 1.4s linear infinite;
 }
 
-/* ---- 2. AffectUI Code Block (.ui-code) ----------------------------------- */
+/* ---- 2. Minimal Code Block (.ui-code) : zéro barre de titre, zéro numéros, bouton Copier flottant ---- */
 .md pre.ui-code {
-  --ui-code-tray: color-mix(in srgb, var(--carte) 92%, var(--fond));
   --ui-code-bg: var(--fond-code-bloc);
   --ui-code-line: var(--bord);
   --ui-code-r: 12px;
+  position: relative;
   display: flex;
   flex-direction: column;
   margin: 12px 0;
-  padding: 3px;
+  padding: 0;
   border-radius: var(--ui-code-r);
   border: 1px solid var(--ui-code-line);
-  background: var(--ui-code-tray);
+  background: var(--ui-code-bg);
   overflow: hidden;
 }
 .md pre.ui-code > .code-tete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 32px;
-  padding: 0 4px 0 12px;
+  justify-content: flex-end;
+  gap: 4px;
+  height: auto;
+  padding: 0;
   background: transparent;
   border-bottom: none;
+  pointer-events: none;
 }
 .md pre.ui-code > .code-tete .code-lang {
-  font-family: var(--police);
-  font-size: 0.76rem;
-  font-weight: 500;
-  color: var(--texte-muet);
-  letter-spacing: 0.01em;
+  display: none;
+}
+.md pre.ui-code > .code-tete .code-actions {
+  pointer-events: auto;
+}
+.md pre.ui-code .ui-code__gutter {
+  display: none;
 }
 .md pre.ui-code .ui-code__scroll {
   position: relative;
   overflow: auto;
   max-height: 460px;
-  border-radius: calc(var(--ui-code-r) - 3px);
-  border: 1px solid var(--ui-code-line);
+  border-radius: 0;
+  border: none;
   background: var(--ui-code-bg);
 }
 .md pre.ui-code .ui-code__scroll > code {
   display: block;
-  padding: 12px 14px;
+  padding: 12px 42px 12px 14px;
   font-family: var(--mono);
   font-size: 0.82rem;
   line-height: 1.55;
