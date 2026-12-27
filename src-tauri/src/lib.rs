@@ -4,6 +4,7 @@ pub mod fs_tools;
 pub mod git;
 pub mod mcp;
 pub mod memory;
+pub mod node_runtime;
 pub mod orchestrator;
 pub mod preview_server;
 pub mod pty;
@@ -35,10 +36,15 @@ fn athena_health() -> HealthInfo {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let node_rt = node_runtime::NodeRuntimeState::default();
+    node_rt.bootstrap();
+    let node_rt_exit = node_rt.clone();
+
+    let app = tauri::Builder::default()
         .manage(shell::ShellState::default())
         .manage(pty::PtyManager::default())
         .manage(orchestrator::OrchestratorState::default())
+        .manage(node_rt)
         .invoke_handler(tauri::generate_handler![
             athena_health,
             fs_tools::athena_read,
@@ -81,6 +87,12 @@ pub fn run() {
             orchestrator::bg_list,
             orchestrator::bg_cancel,
         ])
-        .run(tauri::generate_context!())
-        .expect("Erreur fatale lors du lancement d'Athéna Desktop (Rust)");
+        .build(tauri::generate_context!())
+        .expect("Erreur fatale lors de la construction d'Athéna Desktop (Rust)");
+
+    app.run(move |_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            node_rt_exit.shutdown();
+        }
+    });
 }
