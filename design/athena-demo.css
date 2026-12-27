@@ -84,7 +84,7 @@ html[data-theme="dark"] {
   --rayon-l: 22px;
   --colonne: 740px;
   --sidebar-w: 268px;
-  --header-h: 52px;
+  --header-h: 46px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
   --police-ui: "Inter", "SF Pro Text", "Segoe UI Variable Text", var(--font-geist-sans, system-ui), -apple-system, "Segoe UI", sans-serif;
@@ -786,10 +786,10 @@ html[data-theme="light"] .chat-shell.est-vide {
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-anchor: auto;
-  padding: 20px 20px 32px;
+  padding: 16px 20px 26px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
 }
 
 .row {
@@ -805,13 +805,13 @@ html[data-theme="light"] .chat-shell.est-vide {
 }
 
 .row.user .bubble {
-  max-width: min(82%, 600px);
-  padding: 11px 16px;
-  border-radius: 18px 18px 4px 18px;
+  max-width: min(80%, 580px);
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px 16px;
   background: var(--carte-doux);
-  border: 1px solid var(--bord);
+  border: 1px solid transparent;
   color: var(--texte);
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
@@ -6126,4 +6126,114 @@ select.setting-champ:focus-visible,
 }
 .rside-sa-input:focus {
   border-color: var(--bord-fort);
+}
+
+/* === UI CONVERSATION MINIMALE & RÉTRACTABLE === */
+.chat-tete .bascule {
+  opacity: 0.72;
+  transition: opacity 150ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.chat-tete:hover .bascule,
+.chat-tete .bascule:focus-visible,
+.chat-tete .bascule[aria-pressed="true"] {
+  opacity: 1;
+}
+#btn-focus-chat[aria-pressed="true"] {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+
+/* Poignée discrète de rétractation du composeur */
+.composeur-retract-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 14px;
+  margin: 0 auto 4px;
+  border-radius: 999px;
+  color: var(--texte-muet);
+  opacity: 0.42;
+  transition: opacity 150ms var(--ease), background-color 150ms var(--ease), transform 180ms var(--ease);
+}
+.composeur:hover .composeur-retract-handle,
+.composeur-retract-handle:focus-visible,
+.composeur.composeur-retracte .composeur-retract-handle {
+  opacity: 0.9;
+}
+.composeur-retract-handle:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.composeur-retract-handle .ico {
+  width: 13px;
+  height: 13px;
+  transition: transform 200ms var(--ease);
+}
+.composeur.composeur-retracte .composeur-retract-handle .ico {
+  transform: rotate(180deg);
+}
+.composeur.composeur-retracte .composeur-carte {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  border-radius: 999px;
+  box-shadow: var(--ombre-douce);
+}
+.composeur.composeur-retracte .composeur-meta-bar,
+.composeur.composeur-retracte .file-preview {
+  display: none !important;
+}
+.composeur.composeur-retracte .saisie {
+  max-height: 28px !important;
+  overflow: hidden !important;
+}
+
+/* Barre basse discrète au repos */
+.composeur-meta-bar {
+  opacity: 0.62;
+  transition: opacity 160ms var(--ease), max-height 200ms var(--ease), margin 200ms var(--ease);
+}
+.composeur:hover .composeur-meta-bar,
+.composeur:focus-within .composeur-meta-bar {
+  opacity: 1;
+}
+
+/* Mode minimal global (Alt+M) */
+html.chat-minimal .chat-tete {
+  height: 38px;
+}
+html.chat-minimal #titre-conversation {
+  font-size: 0.82rem;
+  opacity: 0.7;
+}
+html.chat-minimal .msgs {
+  gap: 14px;
+  padding: 10px 18px 18px;
+}
+html.chat-minimal .composeur {
+  padding-top: 4px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+html.chat-minimal .composeur:not(:hover):not(:focus-within) .composeur-meta-bar {
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Messages assistant rétractables en 1 clic */
+.row.bot.msg-replie .bubble {
+  max-height: 2.35em;
+  overflow: hidden;
+  opacity: 0.62;
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  cursor: pointer;
+}
+.message-actions .btn-plier-msg .ico {
+  transition: transform 180ms var(--ease);
+}
+.message-actions .btn-plier-msg.est-replie .ico {
+  transform: rotate(-90deg);
 }

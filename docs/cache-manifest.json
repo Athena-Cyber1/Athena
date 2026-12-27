@@ -1,8 +1,8 @@
 {
-  "version": "20261227f",
+  "version": "20261227g",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
-    "./design/athena-demo.css": "5061431da7ef0b31",
+    "./design/athena-demo.css": "698918b21dc1e29e",
     "./tauri-bridge.js": "47d056d3640b51fc",
     "./store.js": "5e20e5e27d576b7b",
     "./athena-api.js": "7609344601edc656",
@@ -25,7 +25,7 @@
     "./chat-export.js": "9b3a981e27940a7f",
     "./skills-mcp-ui.js": "88f4711bb1b9fa30",
     "./conversation-store.js": "5cdb1df896838a8a",
-    "./chat-demo.js": "b58134bfe10be2f5",
+    "./chat-demo.js": "2c4d14b40802b6d1",
     "./browser-panel.js": "2366ca146b076f64",
     "./ux-plus.js": "4c4728783be9c3ae",
     "./git-memory.js": "448ae8dd0df3ea7f",

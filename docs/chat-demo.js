@@ -2882,7 +2882,7 @@ function creerBlocCode(langage, code, paramsExtra) {
     const estSA = langBas === 'athena-subagent' || langBas === 'athena-subagent-check';
     pre.classList.add('outil-ligne');
     if (estTerm) {
-      pre.classList.add('sh-term', 'deplie');
+      pre.classList.add('sh-term');
     }
     const icoOutil = document.createElement('span');
     icoOutil.className = 'outil-ico';
@@ -7176,6 +7176,16 @@ function actionMessage(contenu, role) {
        dentrant. Seule « Régénérer la réponse », qui agit pour de vrai,
        reste. */
     ajouter('refresh', 'Régénérer la réponse', () => regenererDerniereReponse());
+    const btnPlier = ajouter('chevron', 'Replier ou déplier ce message', (event) => {
+      const btn = event.currentTarget;
+      const row = btn && btn.closest ? btn.closest('.row') : null;
+      if (!row) return;
+      const replie = row.classList.toggle('msg-replie');
+      btn.setAttribute('aria-expanded', replie ? 'false' : 'true');
+      btn.classList.toggle('est-replie', replie);
+    });
+    btnPlier.classList.add('btn-plier-msg');
+    btnPlier.setAttribute('aria-expanded', 'true');
   }
   return actions;
 }
@@ -9066,6 +9076,79 @@ window.addEventListener('keydown', (e) => {
   }
 });
 try { window.athenaRenderMarkdown = formater; } catch (_) {}
+
+/* Mode conversation minimal & composeur rétractable (Alt+M / Alt+Z) */
+(function initConversationMinimalRetractable() {
+  const btnFocus = document.getElementById('btn-focus-chat');
+  const btnRetract = document.getElementById('btn-retract-composeur');
+  const formEl = document.getElementById('form');
+
+  const appliquerMinimal = (actif, sauver) => {
+    const on = Boolean(actif);
+    document.documentElement.classList.toggle('chat-minimal', on);
+    if (btnFocus) btnFocus.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on && msgsEl) {
+      msgsEl.querySelectorAll('pre.outil-ligne.deplie').forEach((p) => {
+        p.classList.remove('deplie');
+        const t = p.querySelector('.code-tete');
+        if (t) t.setAttribute('aria-expanded', 'false');
+      });
+    }
+    if (sauver) {
+      try { localStorage.setItem('athena_chat_minimal', on ? '1' : '0'); } catch (_) {}
+    }
+  };
+
+  const appliquerRetractComposeur = (retracte) => {
+    if (!formEl) return;
+    const on = Boolean(retracte);
+    formEl.classList.toggle('composeur-retracte', on);
+    if (btnRetract) btnRetract.setAttribute('aria-expanded', on ? 'false' : 'true');
+  };
+
+  try {
+    if (localStorage.getItem('athena_chat_minimal') === '1') appliquerMinimal(true, false);
+  } catch (_) {}
+
+  if (btnFocus) {
+    btnFocus.addEventListener('click', () => {
+      const next = !document.documentElement.classList.contains('chat-minimal');
+      appliquerMinimal(next, true);
+      if (next && preferences.sidebarVisible !== false) {
+        enregistrerPreference('sidebarVisible', false);
+      }
+    });
+  }
+  if (btnRetract) {
+    btnRetract.addEventListener('click', () => {
+      const next = !(formEl && formEl.classList.contains('composeur-retracte'));
+      appliquerRetractComposeur(next);
+    });
+  }
+  if (saisieEl && formEl) {
+    saisieEl.addEventListener('focus', () => {
+      if (formEl.classList.contains('composeur-retracte')) appliquerRetractComposeur(false);
+    });
+  }
+  if (msgsEl) {
+    msgsEl.addEventListener('click', (ev) => {
+      const row = ev.target && ev.target.closest ? ev.target.closest('.row.bot.msg-replie') : null;
+      if (!row || (ev.target && ev.target.closest && ev.target.closest('.message-actions'))) return;
+      row.classList.remove('msg-replie');
+      const bp = row.querySelector('.btn-plier-msg');
+      if (bp) { bp.setAttribute('aria-expanded', 'true'); bp.classList.remove('est-replie'); }
+    });
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      if (btnFocus) btnFocus.click();
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (btnRetract) btnRetract.click();
+    }
+  });
+})();
 gererCompteEl.addEventListener('click', () => {
   menuCompteEl.hidden = true;
   ouvrirCompteEl.setAttribute('aria-expanded', 'false');
