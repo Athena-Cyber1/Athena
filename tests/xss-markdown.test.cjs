@@ -47,6 +47,7 @@ if (!w.HTMLElement.prototype.scrollIntoView) w.HTMLElement.prototype.scrollIntoV
 w.scrollTo = () => {};
 w.fetch = () => Promise.reject(new Error('reseau interdit dans ce test'));
 w.eval(fs.readFileSync(path.join(REPO, 'docs', 'chat-demo.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(REPO, 'docs', 'chat-markdown.js'), 'utf8'));
 
 V(typeof w.markdownInline === 'function', 'markdownInline exposée (sanitizer testable)',
   typeof w.markdownInline);

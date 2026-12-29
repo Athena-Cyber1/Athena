@@ -91,11 +91,20 @@ function bump() {
      une modification du CSS le 11/11 a regénéré `20261011f`, le même epoch
      qu'avant, et le navigateur a donc gardé l'ancien fichier.
      On regarde donc si l'epoch en place est celle d'AUJOURD'HUI. */
-  const enPlace = (h.match(/\?v=(\d{8})([a-z])/) || []);
+  const nextSuffix = (s) => {
+    if (!s || !/^[a-z]+$/.test(s)) return 'aa';
+    const arr = s.split('');
+    let i = arr.length - 1;
+    while (i >= 0) {
+      if (arr[i] !== 'z') { arr[i] = String.fromCharCode(arr[i].charCodeAt(0) + 1); return arr.join(''); }
+      arr[i] = 'a';
+      i--;
+    }
+    return 'a' + arr.join('');
+  };
+  const enPlace = (h.match(/\?v=(\d{8})([^\s"'&]+)/) || []);
   const memeJour = enPlace[1] === e;
-  const lettre = memeJour
-    ? String.fromCharCode((enPlace[2] || 'a').charCodeAt(0) + 1)
-    : 'a';
+  const lettre = memeJour ? nextSuffix(enPlace[2]) : 'a';
   const v = e + lettre;
   if (memeJour) console.log('  bump : jour deja couvert (' + enPlace[0] + ') -> nouvelle epoch ' + v);
 

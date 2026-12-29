@@ -135,7 +135,7 @@ for (const [lang, src] of Object.entries(FIDELES)) {
 console.log('\n--- 3. pseudo-langages Athena : jamais colorés ---');
 /* `athena-plan` contient du texte structuré, pas du code : le passer au
    coloriseur le massacre (ses mots deviendraient des « keywords »). */
-const srcJs = fs.readFileSync(path.join(root, 'docs', 'chat-demo.js'), 'utf8');
+const srcJs = fs.readFileSync(path.join(root, 'docs', 'chat-markdown.js'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'docs', 'chat-demo.js'), 'utf8');
 const colorer = extraireColorer(srcJs);
 const ATHENA = ['athena-exec', 'athena-plan', 'athena-file', 'athena-read', 'athena-grep', 'athena-list', 'athena-browser'];
 /* Le contrat est « du HTML, ou RIEN » : la fonction renvoie null quand elle ne

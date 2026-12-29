@@ -82,9 +82,10 @@ const nulFiles = jsFiles.filter((f) => fs.readFileSync(path.join(ROOT, 'docs', f
 check(nulFiles.length === 0 && !Buffer.from(css).includes(0), `Zéro octet NUL (\\0) dans docs/*.js et CSS (${nulFiles.join(',') || 'clean'})`);
 
 const chatJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'), 'utf8');
+const chatMdJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-markdown.js'), 'utf8');
 check(!chatJs.includes('/api/entrainer'), 'Aucune régression morte /api/entrainer dans chat-demo.js');
 check(!chatJs.includes("id = 'hud-fichier'"), 'Aucune régression morte #hud-fichier dans chat-demo.js');
-check(chatJs.includes('obtenirZoneSortieOutil') && chatJs.includes('outil-tiroir-inner'), 'Tiroir animé .outil-tiroir-inner câblé dans chat-demo.js');
+check((chatJs + chatMdJs).includes('obtenirZoneSortieOutil') && (chatJs + chatMdJs).includes('outil-tiroir-inner'), 'Tiroir animé .outil-tiroir-inner câblé dans chat-demo/chat-markdown.js');
 
 // 10. Anti-clipping invariant: no ancestor of .hud-modeles / [role="dialog"] / [aria-haspopup] may set overflow: hidden|clip
 const html = fs.readFileSync(path.join(ROOT, 'docs', 'index.html'), 'utf8');
