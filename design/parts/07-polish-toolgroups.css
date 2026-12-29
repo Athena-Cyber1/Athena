@@ -308,6 +308,8 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
 
 /* 7. Popover Local Folders (Screen 3 : propre, aéré, chemin muet + nom gras) */
 #hud-dossiers.hud-dossiers {
+  left: auto;
+  right: 0;
   min-width: 280px;
   max-width: 360px;
   padding: 10px;

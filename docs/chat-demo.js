@@ -64,7 +64,7 @@ const pageDemoEl = document.querySelector('.page-demo');
 const saisieMirrorEl = $('saisie-mirror');
 /* v20261007 (dq) : #nav-artefacts et #nav-code retirés de la barre latérale ;
    leurs références disparaissent avec eux. */
-const navProjetsEl = $('nav-projets'), navPersonnaliserEl = $('nav-personnaliser');
+/* #nav-projets, #nav-personnaliser et #filtre-discussions retirés de la barre latérale (Paramètres est dans le menu compte). */
 /* v20261007 : plus de #statut / #dot (le pied du composeur a retrouvé son
    état d'origine) — voir la suppression de majStatut plus bas. */
 const fichiersEl = $('fichiers'), attacherEl = $('attacher'), apercuFichiersEl = $('file-preview');
@@ -6662,27 +6662,32 @@ function placerMarqueurCompact(convo) {
   zone.querySelectorAll('.msg-compact-marker').forEach((n) => n.remove());
   const comp = convo && convo.compaction;
   const msgs = (convo && Array.isArray(convo.messages)) ? convo.messages : [];
-  if (!comp || typeof comp.cutIndex !== 'number' || comp.cutIndex <= 0 || comp.cutIndex > msgs.length) return;
+  if (!comp) return;
+  // Position exacte où l'utilisateur a compacté (atIndex = longueur de la convo au clic)
+  const targetIdx = (typeof comp.atIndex === 'number' && comp.atIndex >= 0 && comp.atIndex <= msgs.length)
+    ? comp.atIndex
+    : (typeof comp.cutIndex === 'number' ? comp.cutIndex : -1);
+  if (targetIdx <= 0) return;
   const el = document.createElement('div');
   el.className = 'msg-compact-marker';
   el.setAttribute('role', 'status');
   el.textContent = 'compact';
   el.style.cssText = 'text-align:center;font-size:11px;letter-spacing:0.06em;text-transform:lowercase;opacity:0.55;margin:10px auto;padding:2px 10px;border-radius:999px;width:fit-content;border:1px solid currentColor;';
-  // Compter les bulles visuelles (.row) conservées après cutIndex (en ignorant _exec et en regroupant les assistants consécutifs)
-  let keptRows = 0;
+  // Compter les bulles visuelles (.row) ajoutées APRÈS targetIdx
+  let rowsAfter = 0;
   let prevRole = '';
-  for (let i = comp.cutIndex; i < msgs.length; i++) {
+  for (let i = targetIdx; i < msgs.length; i++) {
     const m = msgs[i];
     if (!m || m._exec) continue;
     const role = m.role === 'user' ? 'user' : 'assistant';
     if (role === 'assistant' && prevRole === 'assistant') continue;
-    keptRows++;
+    rowsAfter++;
     prevRole = role;
   }
   const rows = zone.querySelectorAll(':scope > .row');
-  if (keptRows > 0 && keptRows < rows.length) {
-    zone.insertBefore(el, rows[rows.length - keptRows]);
-  } else if (rows.length > 0 && keptRows === 0) {
+  if (rowsAfter > 0 && rowsAfter < rows.length) {
+    zone.insertBefore(el, rows[rows.length - rowsAfter]);
+  } else if (rows.length > 0) {
     zone.appendChild(el);
   }
 }
@@ -8091,6 +8096,7 @@ async function genererReponse(convo, opts) {
           summary: String(r.compaction.summary),
           kept,
           cutIndex: Math.max(0, convo.messages.length - kept),
+          atIndex: convo.messages.length,
           reduced: r.compaction.reduced || 0,
           at: Date.now(),
         };
@@ -8582,19 +8588,12 @@ fichiersEl.addEventListener('change', () => {
 })();
 nouvelleDiscussionEl.addEventListener('click', () => nouvelleDiscussion());
 /* v20260926m : tuiles retirées du DOM — gardes nulles (pas de crash). */
-navProjetsEl?.addEventListener('click', () => afficherProjets());
-navPersonnaliserEl?.addEventListener('click', () => afficherParametres());
 $('telecharger-conversations')?.addEventListener('click', () => exporterToutesConversations());
 /* v20261007 (dw) : #ouvrir-journal retiré sur demande — cet écouteur part avec
    le bouton. `afficherJournal()` n'est PLUS appelé ici : c'était le clic qui
    ouvrait la vue, et l'appeler au chargement aurait forcé l'ouverture du
    journal au démarrage. La fonction reste appelée depuis le HUD journal. */
-$('filtre-discussions')?.addEventListener('click', () => {
-  const zone = document.querySelector('.side-recherche');
-  if (!zone) return;
-  zone.classList.toggle('ouverte');
-  if (zone.classList.contains('ouverte')) rechercheConversationsEl?.focus();
-});
+/* #filtre-discussions retiré. */
 /* v20261007 (dq) : l'écouteur #ajouter-projet part avec le bloc « Projets ». */
 ouvrirCompteEl.addEventListener('click', () => {
   const estOuvert = !menuCompteEl.hidden;
@@ -10089,14 +10088,23 @@ function calculerDetailContexte() {
 }
 function majBadgeContexte() {
   const el = document.getElementById('contexte-actif-nom');
-  if (!el) return;
+  const ring = document.getElementById('contexte-ring-fill');
   const det = calculerDetailContexte();
   const u = det.totalTok;
-  const lim = limiteDiscussion();
-  el.textContent = lim ? formatK(u) + '/' + formatK(lim) : formatK(u);
+  const lim = limiteDiscussion() || LIMITE_DEFAUT_CTX;
+  const ratio = lim ? Math.max(0, Math.min(1, u / lim)) : 0;
+  const pct = Math.round(ratio * 100);
+  if (el) el.textContent = lim ? formatK(u) + '/' + formatK(lim) : formatK(u);
+  if (ring) {
+    const circ = 56.55; // 2 * Math.PI * 9
+    const visRatio = u > 0 ? Math.max(0.06, ratio) : 0;
+    ring.setAttribute('stroke-dashoffset', (circ * (1 - visRatio)).toFixed(2));
+    const couleur = pct >= 85 ? '#ef4444' : pct >= 65 ? '#f97316' : pct >= 40 ? '#eab308' : '#3b82f6';
+    ring.setAttribute('stroke', couleur);
+  }
   const bouton = document.getElementById('btn-contexte');
   if (bouton) bouton.title = lim
-    ? `Contexte : ${u} tokens estimés / ${lim} (${Math.round((u / lim) * 100)} %) — compression auto à 95 %`
+    ? `Contexte : ${u} tokens estimés / ${lim} (${pct} %) — compression auto à 95 %`
     : `Contexte : ${u} tokens estimés (mode auto — limite selon le modèle) — compression auto à 95 %`;
 }
 function fermerHudContexte() {
@@ -10212,120 +10220,70 @@ function rendreHudContexte() {
   }
   panneau.appendChild(waffle);
 
-  /* 4. Liste des 5 catégories avec pastilles colorées + action Compacter */
-  const ul = document.createElement('ul');
-  ul.className = 'ctx-rows';
-  for (const cat of cats) {
-    const li = document.createElement('li');
-    li.className = 'ctx-row';
-    const left = document.createElement('span');
-    left.className = 'ctx-row-left';
-    const sw = document.createElement('span');
-    sw.className = 'ctx-swatch';
-    sw.dataset.cat = cat.id;
-    let subList = null;
-    if (cat.id === 'files' && fichiersDetails.length) {
-      const btnF = document.createElement('button');
-      btnF.type = 'button';
-      btnF.className = 'ctx-files-toggle';
-      btnF.setAttribute('aria-expanded', 'false');
-      btnF.append(document.createTextNode(cat.label), icoSvg('chevron'));
-      subList = document.createElement('ul');
-      subList.className = 'ctx-files-list';
-      subList.hidden = true;
-      for (const fd of fichiersDetails.slice(0, 10)) {
-        const fi = document.createElement('li');
-        fi.className = 'ctx-files-item';
-        const fn = document.createElement('span');
-        fn.textContent = fd.nom;
-        fn.title = fd.nom;
-        const ft = document.createElement('span');
-        ft.textContent = fmtTok(fd.tok);
-        fi.append(fn, ft);
-        subList.appendChild(fi);
-      }
-      btnF.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const open = subList.hidden;
-        subList.hidden = !open;
-        btnF.setAttribute('aria-expanded', open ? 'true' : 'false');
-      });
-      left.append(sw, btnF);
-    } else {
-      left.append(sw, document.createTextNode(cat.label));
-    }
-
-    const right = document.createElement('span');
-    right.className = 'ctx-row-right';
-    if (cat.compactable && msgs.length > 4) {
-      const dejaCompact = Boolean(c && c.compaction && c.compaction.cutIndex > 0 && c.compaction.cutIndex === Math.max(0, msgs.length - 4));
-      const btnC = document.createElement('button');
-      btnC.type = 'button';
-      btnC.className = 'ctx-compact-btn';
-      btnC.append(icoSvg('minimize'), document.createTextNode(dejaCompact ? 'compact' : 'Compacter'));
-      btnC.title = 'Conserver les 4 derniers échanges et résumer l’ancien historique';
-      btnC.addEventListener('click', async (ev) => {
-        ev.stopPropagation();
-        if (!c || !Array.isArray(c.messages) || c.messages.length <= 4) return;
-        btnC.disabled = true;
-        btnC.replaceChildren(icoSvg('loader'), document.createTextNode('Compaction…'));
-        try {
-          const wmObj = (window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
-            ? window.AthenaHarness.lireMemoireTravail(c.id) : null;
-          const payloadMsgs = messagesEffectifsPourContexte(c)
-            .map((m) => ({ role: m.role, content: String(m.content || '') }));
-          const rComp = await fetch('/api/compact', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              messages: payloadMsgs.length > 4 ? payloadMsgs : c.messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
-              model_id: (modeleChoisi && modeleChoisi.id && modeleChoisi.id !== 'auto') ? modeleChoisi.id : '',
-              working_memory: wmObj,
-              keep_recent: 4,
-            }),
-          });
-          const dComp = await rComp.json().catch(() => null);
-          if (rComp.ok && dComp && dComp.ok && Array.isArray(dComp.messages)) {
-            const firstSummary = dComp.messages[0] && dComp.messages[0].compacted ? String(dComp.messages[0].content || '') : '';
-            const kept = Number(dComp.kept) || 4;
-            c.compaction = {
-              summary: firstSummary,
-              kept,
-              cutIndex: Math.max(0, c.messages.length - kept),
-              reduced: dComp.reduced || 0,
-              tokens_before: dComp.tokens_before || 0,
-              tokens_after: dComp.tokens_after || 0,
-              at: Date.now(),
-            };
-            c.maj = Date.now();
-            try { sauverConversations(); } catch (_) {}
-            placerMarqueurCompact(c);
-            rendreHudContexte();
-            majBadgeContexte();
-            btnC.disabled = false;
-            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('compact'));
-            notifier('compact');
-          } else {
-            notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
-            btnC.disabled = false;
-            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
-          }
-        } catch (errComp) {
-          notifier('Erreur compaction : ' + String((errComp && errComp.message) || errComp));
+  /* 4. Liste des catégories supprimée — bouton compact discret dans l'en-tête */
+  if (msgs.length > 4) {
+    const dejaCompact = Boolean(c && c.compaction && c.compaction.atIndex === msgs.length);
+    const btnC = document.createElement('button');
+    btnC.type = 'button';
+    btnC.className = 'ctx-compact-btn';
+    btnC.append(icoSvg('minimize'), document.createTextNode(dejaCompact ? 'compact' : 'Compacter'));
+    btnC.title = 'Conserver les 4 derniers échanges et résumer l’ancien historique';
+    btnC.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      if (!c || !Array.isArray(c.messages) || c.messages.length <= 4) return;
+      btnC.disabled = true;
+      btnC.replaceChildren(icoSvg('loader'), document.createTextNode('Compaction…'));
+      try {
+        const wmObj = (window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
+          ? window.AthenaHarness.lireMemoireTravail(c.id) : null;
+        const payloadMsgs = messagesEffectifsPourContexte(c)
+          .map((m) => ({ role: m.role, content: String(m.content || '') }));
+        const rComp = await fetch('/api/compact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: payloadMsgs.length > 4 ? payloadMsgs : c.messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
+            model_id: (modeleChoisi && modeleChoisi.id && modeleChoisi.id !== 'auto') ? modeleChoisi.id : '',
+            working_memory: wmObj,
+            keep_recent: 4,
+          }),
+        });
+        const dComp = await rComp.json().catch(() => null);
+        if (rComp.ok && dComp && dComp.ok && Array.isArray(dComp.messages)) {
+          const firstSummary = dComp.messages[0] && dComp.messages[0].compacted ? String(dComp.messages[0].content || '') : '';
+          const kept = Number(dComp.kept) || 4;
+          c.compaction = {
+            summary: firstSummary,
+            kept,
+            cutIndex: Math.max(0, c.messages.length - kept),
+            atIndex: c.messages.length,
+            reduced: dComp.reduced || 0,
+            tokens_before: dComp.tokens_before || 0,
+            tokens_after: dComp.tokens_after || 0,
+            at: Date.now(),
+          };
+          c.maj = Date.now();
+          try { sauverConversations(); } catch (_) {}
+          placerMarqueurCompact(c);
+          rendreHudContexte();
+          majBadgeContexte();
+          btnC.disabled = false;
+          btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('compact'));
+          notifier('compact');
+        } else {
+          notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
           btnC.disabled = false;
           btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
         }
-      });
-      right.appendChild(btnC);
-    }
-    const valSpan = document.createElement('span');
-    valSpan.textContent = fmtTok(cat.val);
-    right.appendChild(valSpan);
-    li.append(left, right);
-    ul.appendChild(li);
-    if (subList) ul.appendChild(subList);
+      } catch (errComp) {
+        notifier('Erreur compaction : ' + String((errComp && errComp.message) || errComp));
+        btnC.disabled = false;
+        btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
+      }
+    });
+    head.appendChild(btnC);
   }
-  panneau.appendChild(ul);
+  void fichiersDetails;
 }
 
 (function initHudContexte() {

@@ -2577,6 +2577,8 @@ html[data-theme="light"] .md pre code .hljs-meta { color: var(--code-chaine-clai
 
 /* ---- Context Window Panel (copie fidèle du screen) ----------------------- */
 #hud-contexte.hud-efforts {
+  width: min(220px, calc(100vw - 24px));
+  min-width: 0;
   width: 344px;
   max-width: calc(100vw - 24px);
   padding: 16px;
@@ -3601,7 +3603,7 @@ button:disabled {
 #hud-reglages.sh-ms-menu {
   left: auto;
   right: 0;
-  width: min(320px, calc(100vw - 24px));
+  width: min(260px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
   max-height: min(62dvh, 440px);
   display: flex;
@@ -3643,6 +3645,8 @@ button:disabled {
 #hud-contexte {
   left: auto;
   right: 0;
+  width: min(220px, calc(100vw - 24px));
+  min-width: 0;
   z-index: var(--z-menu);
   background: var(--carte);
   color: var(--texte);
@@ -5701,6 +5705,8 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
 
 /* 7. Popover Local Folders (Screen 3 : propre, aéré, chemin muet + nom gras) */
 #hud-dossiers.hud-dossiers {
+  left: auto;
+  right: 0;
   min-width: 280px;
   max-width: 360px;
   padding: 10px;
