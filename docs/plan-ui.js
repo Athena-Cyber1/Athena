@@ -148,19 +148,11 @@
       const headLeft = document.createElement('div');
       headLeft.className = 'athena-plan-head-left';
 
-      const pulse = document.createElement('span');
-      pulse.className = 'athena-plan-live-dot';
-      pulse.setAttribute('aria-hidden', 'true');
-
       const title = document.createElement('span');
       title.className = 'athena-plan-heading';
       title.textContent = 'Plan';
 
-      const pct = document.createElement('span');
-      pct.className = 'athena-plan-pct';
-      pct.textContent = '0%';
-
-      headLeft.append(pulse, title, pct);
+      headLeft.appendChild(title);
 
       const toggle = document.createElement('button');
       toggle.type = 'button';

@@ -1,8 +1,8 @@
 {
-  "version": "20261229ag",
+  "version": "20261229ah",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
-    "./design/athena-demo.css": "c4476f11e379ecf3",
+    "./design/athena-demo.css": "fcb9f166c7b3d07d",
     "./tauri-bridge.js": "4d22bb503a15cb9a",
     "./store.js": "ef3a2cf9e0b1e903",
     "./athena-api.js": "7609344601edc656",
@@ -37,7 +37,7 @@
     "./skills-mcp-ui.js": "88f4711bb1b9fa30",
     "./conversation-store.js": "5cdb1df896838a8a",
     "./hud-models.js": "58efd73a18f3f32a",
-    "./plan-ui.js": "922857989e139de3",
+    "./plan-ui.js": "482f4993186730db",
     "./comments-ui.js": "16c3fdb3706a7233",
     "./markdown-utils.js": "aad8c7ee17816d56",
     "./settings-ui.js": "88aba90e8c487e0e",
