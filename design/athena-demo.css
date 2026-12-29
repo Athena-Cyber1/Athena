@@ -5544,7 +5544,7 @@ select.setting-champ:focus-visible,
   gap: 4px;
   min-width: 0;
   flex: 1 1 auto;
-  overflow: hidden;
+  overflow: visible;
 }
 .composeur-pill-gauche .composeur-modele,
 .composeur-pill-gauche .hud-reglages-wrap {
