@@ -90,6 +90,15 @@ for (const nf of netFiles) {
 }
 check(true, `Audit fetch/AbortController modules réseau : ${fetchAudit.join(', ')}`);
 
+// 7. Tout <script src="./*.js"> chargé dans docs/index.html doit être copié par tools/prepare-assets.js
+const prepSrc = fs.readFileSync(path.join(ROOT, 'tools', 'prepare-assets.js'), 'utf8');
+const uncopied = [];
+for (const m of html.matchAll(/<script\s+src=["']\.\/([a-zA-Z0-9_-]+\.js)(?:\?[^"']*)?["']/g)) {
+  const f = m[1];
+  if (!prepSrc.includes(`docs/${f}`)) uncopied.push(f);
+}
+check(uncopied.length === 0, `Tous les scripts de docs/index.html sont copiés dans public/ par prepare-assets.js (manquants: ${uncopied.join(', ') || '0'})`);
+
 if (errors.length > 0) {
   console.error('\nJS GUARD FAILED:');
   errors.forEach((e) => console.error('  FAIL:', e));
