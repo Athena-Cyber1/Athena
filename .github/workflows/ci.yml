@@ -23,7 +23,7 @@ jobs:
       - name: Run full Node test suite
         run: npm run test:node
       - name: Install Playwright Chromium
-        run: npx playwright install chromium
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Run UI Smoke Browser (buttons, clipping, animations)
         run: npm run test:smoke
       - name: Run JS Static Guard & JS Smoke Runner
