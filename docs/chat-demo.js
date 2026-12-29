@@ -1386,10 +1386,6 @@ if (rechercheConversationsEl) {
 publierHooks('__atelierRecherche', { filtrer: filtrerConversations, extrait: extraitConversation }); /* hook QA — non utilisé par l'interface */
 function ouvrirConversation(id) {
   idConversation = id;
-  /* v20261001 : l'interpréteur HUD et le panneau fichiers dépendent de LA
-     conversation affichée — toute création/changement de conversation les
-     ferme (sinon le HUD persiste avec le code de l'ancienne discussion). */
-  fermerInterpreteur();
   setTimeout(() => rafraichirArbreFichiersSiOuvert(), 0);
   /* v20261006 (sessions) : les puces de pièces jointes NON ENVOYÉES ne
      suivent pas l'utilisateur d'une conversation à l'autre — fichiersJoints
@@ -1842,69 +1838,6 @@ publierHooks('__atelierEpingler', {
    actions sobres (Ouvrir / Désépingler). « + » crée désormais une
    conversation Nommée ET épinglée : un projet est persistant (l'ancien
    projet purement DOM disparaissait au rechargement — bug). */
-/* v20261007 (dq) : cette section doublait la vue #nav-projets dans la barre
-   latérale. Bloc retiré : #liste-projets, #ajouter-projet et rendreProjets()
-   disparaissent. Ce qui suit — la vue Projets — est conservée. */
-
-function afficherProjets() {
-  /* Vue de gestion complète : les épinglées d'abord (Ouvrir / Désépingler),
-     puis les autres conversations (Ouvrir / Épingler) — on peut ré-épingler
-     sans retourner à la liste de la barre latérale (backlog Task 14). */
-  const epinglees = trierPourAffichage().filter((c) => c.epingle);
-  const autres = trierPourAffichage().filter((c) => !c.epingle);
-  const contenu = document.createElement('div');
-  contenu.className = 'projets-liste';
-  function ligneProjet(c, actionEpingler) {
-    const ligne = document.createElement('div');
-    ligne.className = 'ligne-projet';
-    const copie = document.createElement('div');
-    copie.className = 'ligne-projet-copie';
-    const titre = document.createElement('span');
-    titre.className = 'ligne-projet-titre';
-    titre.textContent = c.titre;
-    const meta = document.createElement('small');
-    const nbMessages = c.messages.length;
-    meta.textContent = (nbMessages ? nbMessages + ' message' + (nbMessages > 1 ? 's' : '') : 'vide') + ' · ' + dateLisible(c.maj);
-    copie.append(titre, meta);
-    const actions = document.createElement('div');
-    actions.className = 'ligne-projet-actions';
-    const ouvrir = document.createElement('button');
-    ouvrir.type = 'button';
-    ouvrir.className = 'projet-action';
-    ouvrir.textContent = 'Ouvrir';
-    ouvrir.addEventListener('click', () => ouvrirConversation(c.id));
-    const bascule = document.createElement('button');
-    bascule.type = 'button';
-    bascule.className = 'projet-action';
-    bascule.textContent = actionEpingler ? 'Épingler' : 'Désépingler';
-    bascule.addEventListener('click', () => { basculerEpingle(c.id); afficherProjets(); });
-    actions.append(ouvrir, bascule);
-    ligne.append(copie, actions);
-    return ligne;
-  }
-  if (epinglees.length === 0) {
-    const vide = document.createElement('p');
-    vide.className = 'projets-vide';
-    vide.textContent = 'Aucun projet pour l’instant. Épinglez une conversation ci-dessous (ou ↑ dans la barre latérale).';
-    contenu.appendChild(vide);
-  } else {
-    epinglees.forEach((c) => contenu.appendChild(ligneProjet(c, false)));
-  }
-  if (autres.length > 0) {
-    const separateur = document.createElement('div');
-    separateur.className = 'ligne-projet-separateur';
-    separateur.textContent = 'Autres conversations';
-    contenu.appendChild(separateur);
-    autres.forEach((c) => contenu.appendChild(ligneProjet(c, true)));
-  }
-  afficherVue('Projets', 'Vos espaces de travail : les conversations épinglées de la barre latérale, et les autres à portée de clic.', contenu);
-}
-publierHooks('__atelierProjets', {
-  /* v20261007 (dq) : le hook de rendu latéral part avec #liste-projets. */
-  afficher: afficherProjets,
-  titres: () => trierPourAffichage().filter((c) => c.epingle).map((c) => c.titre),
-}); /* hook QA — non utilisé par l'interface */
-
 const preferencesParDefaut = { animationsReduites: false, densiteCompacte: false, defilementAuto: true, confirmationEnvoi: false, sidebarVisible: true, outilsWeb: true, raisonnementVisible: true, executionAuto: true, dossierTravail: '', theme: 'dark', contexteLocal: 32768 };
 let preferences = { ...preferencesParDefaut };
 try {
@@ -8859,7 +8792,6 @@ function ouvrirSidebarDroite(onglet) {
   if (cible === 'terminal') rsideAssurerOnglet({ id: 'terminal', type: 'terminal', label: 'Terminal', icon: 'terminal' });
   if (cible === 'navigateur') rsideAssurerOnglet({ id: 'navigateur', type: 'navigateur', label: 'Navigateur', icon: 'globe' });
   fermerHud();
-  fermerInterpreteur();
   const largeur = typeof largeurHudEnregistree === 'function' ? largeurHudEnregistree() : null;
   if (largeur && typeof appliquerLargeurHud === 'function') appliquerLargeurHud(largeur);
   if (pageDemoEl) pageDemoEl.classList.add('hud-ouvert');
@@ -9227,7 +9159,6 @@ function evaluerAdaptationHud() {
   app.classList.toggle('hud-economie', hud > 0 && (window.innerWidth - hud) < 920);
 }
 window.addEventListener('resize', evaluerAdaptationHud);
-function fermerInterpreteur() {}
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     const rsideEsc = document.getElementById('sidebar-droite');
@@ -10024,256 +9955,30 @@ function limiteDiscussion() {
   if (String(id).startsWith('nvidia:')) return 131072;
   return LIMITE_DEFAUT_CTX;
 }
-function formatK(n) {
-  const x = Math.max(0, Math.round(n));
-  if (x >= 1000000) {
-    const m = x / 1000000;
-    return (Math.abs(m - Math.round(m)) < 0.08 ? String(Math.round(m)) : m.toFixed(1).replace('.', ',')) + 'M';
-  }
-  if (x < 1000) return String(x);
-  return (x / 1000).toFixed(x < 10000 ? 1 : 0).replace('.', ',') + 'k';
-}
+function formatK(n) { return window.AthenaContextHUD ? window.AthenaContextHUD.formatK(n) : String(n); }
 function calculerDetailContexte() {
-  const c = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
-  const msgs = messagesEffectifsPourContexte(c);
-  const systemTok = 1200;
-  let toolsTok = 750;
-  let convoTok = 0;
-  for (const m of msgs) {
-    if (!m) continue;
-    const txt = String(m.content || '');
-    const t = Math.ceil(txt.length / 3.5) + 4;
-    if (txt.includes('<resultat_commande>') || txt.includes('<resultat_lecture>') || txt.includes('<resultat_navigateur>')) {
-      toolsTok += t;
-    } else {
-      convoTok += t;
-    }
-  }
-  const rBase = typeof jetonsParRole === 'function' ? jetonsParRole() : { fichiers: 0 };
-  let filesTok = rBase.fichiers || 0;
-  const fichiersDetails = [];
-  for (const m of msgs) {
-    if (!m || !Array.isArray(m.attachments)) continue;
-    for (const a of m.attachments) {
-      if (!a || !a.name) continue;
-      const t = String(a.texte || a.contenu || a.text || '');
-      fichiersDetails.push({ nom: a.name, tok: t ? Math.ceil(t.length / 3.5) : 24 });
-    }
-  }
-  if (typeof window !== 'undefined' && window.AthenaSandbox && window.AthenaSandbox.vfs) {
-    const allVfs = window.AthenaSandbox.vfs.all();
-    for (const [k, v] of Object.entries(allVfs)) {
-      const tk = Math.ceil(String(v || '').length / 3.5);
-      filesTok += tk;
-      fichiersDetails.push({ nom: k, tok: tk });
-    }
-  }
-  const planTxt = (typeof planEtapes !== 'undefined' && Array.isArray(planEtapes)) ? planEtapes.join('\n') : '';
-  const memTok = planTxt ? Math.ceil(planTxt.length / 3.5) + 40 : 0;
-  const totalTok = systemTok + toolsTok + filesTok + convoTok + memTok;
-  return { systemTok, toolsTok, filesTok, convoTok, memTok, totalTok, fichiersDetails };
+  return window.AthenaContextHUD ? window.AthenaContextHUD.calculerDetailContexte(
+    typeof conversationOuverte === 'function' ? conversationOuverte() : null,
+    typeof planEtapes !== 'undefined' ? planEtapes : []
+  ) : { systemTok: 0, toolsTok: 0, filesTok: 0, convoTok: 0, memTok: 0, totalTok: 0, fichiersDetails: [] };
 }
-function majBadgeContexte() {
-  const el = document.getElementById('contexte-actif-nom');
-  const ring = document.getElementById('contexte-ring-fill');
-  const det = calculerDetailContexte();
-  const u = det.totalTok;
-  const lim = limiteDiscussion() || LIMITE_DEFAUT_CTX;
-  const ratio = lim ? Math.max(0, Math.min(1, u / lim)) : 0;
-  const pct = Math.round(ratio * 100);
-  if (el) el.textContent = lim ? formatK(u) + '/' + formatK(lim) : formatK(u);
-  if (ring) {
-    const circ = 56.55; // 2 * Math.PI * 9
-    const visRatio = u > 0 ? Math.max(0.06, ratio) : 0;
-    ring.setAttribute('stroke-dashoffset', (circ * (1 - visRatio)).toFixed(2));
-    const couleur = window.AthenaContextHUD
-      ? window.AthenaContextHUD.couleurJaugeContexte(pct)
-      : (pct >= 85 ? '#ef4444' : pct >= 65 ? '#f97316' : pct >= 40 ? '#eab308' : '#3b82f6');
-    ring.setAttribute('stroke', couleur);
-  }
-  const bouton = document.getElementById('btn-contexte');
-  if (bouton) bouton.title = lim
-    ? `Contexte : ${u} tokens estimés / ${lim} (${pct} %) — compression auto à 95 %`
-    : `Contexte : ${u} tokens estimés (mode auto — limite selon le modèle) — compression auto à 95 %`;
+function _ctxHudDeps() {
+  return {
+    convo: typeof conversationOuverte === 'function' ? conversationOuverte() : null,
+    planEtapes: typeof planEtapes !== 'undefined' ? planEtapes : [],
+    lim: limiteDiscussion(),
+    defaultLimit: LIMITE_DEFAUT_CTX,
+    modelId: (modeleChoisi && modeleChoisi.id && modeleChoisi.id !== 'auto') ? modeleChoisi.id : '',
+    icoSvg,
+    sauverConversations,
+    notifier,
+    onUpdated: () => { rendreHudContexte(); majBadgeContexte(); },
+  };
 }
-function fermerHudContexte() {
-  const panneau = document.getElementById('hud-contexte');
-  const bouton = document.getElementById('btn-contexte');
-  if (!panneau || panneau.hidden) return;
-  panneau.hidden = true;
-  if (bouton) bouton.setAttribute('aria-expanded', 'false');
-}
-/* v20261007 (fh) : la REGLE du shim (caracteres / 3.5 + 4 par message) est
-   reprise ici pour repartir le total par role. Reprendre la MEME formule, et
-   non une approximation : c'est elle qui compte, donc les parts somment au
-   total affiche. Une autre formule afficherait 12 400 en tete et trois lignes
-   qui ne feraient pas le compte. */
-function jetonsParRole() {
-  const c = conversationOuverte();
-  const msgs = messagesEffectifsPourContexte(c);
-  const jet = (m) => Math.ceil(String((m && m.content) || '').length / 3.5) + 4;
-  let vous = 0, modele = 0;
-  for (const m of msgs) {
-    if (!m) continue;
-    if (m.role === 'user') vous += jet(m);
-    else modele += jet(m);
-  }
-  /* Les pieces jointes ne sont pas dans le champ content : elles poident, et
-     c'est souvent LE poste qui pese. Comptees a part pour rester visibles,
-     sinon une conversation de 30 pieces jointes afficherait un jeton sans
-     cause. */
-  let fichiers = 0;
-  for (const m of msgs) {
-    if (!m || !Array.isArray(m.attachments)) continue;
-    for (const a of m.attachments) {
-      const t = String((a && (a.texte || a.contenu || a.text)) || '');
-      fichiers += t ? Math.ceil(t.length / 3.5) + 4 : 24;   // 24 = jeton de metadonnee
-    }
-  }
-  return { vous: vous, modele: modele, fichiers: fichiers, total: vous + modele + fichiers };
-}
-function rendreHudContexte() {
-  const panneau = document.getElementById('hud-contexte');
-  if (!panneau) return;
-  panneau.replaceChildren();
-  majBadgeContexte();
-
-  const c = conversationOuverte();
-  const msgs = (c && c.messages) || [];
-  const lim = limiteDiscussion() || LIMITE_DEFAUT_CTX;
-  const fmtTok = (n) => formatK(n).replace('k', 'K');
-  const { systemTok, toolsTok, filesTok, convoTok, memTok, totalTok, fichiersDetails } = calculerDetailContexte();
-  const ratio = lim ? Math.max(0, Math.min(1, totalTok / lim)) : 0;
-  const pct = Math.min(100, Math.round(ratio * 100));
-
-  /* 1. Header : Fenêtre de contexte */
-  const head = document.createElement('div');
-  head.className = 'ctx-head';
-  const title = document.createElement('span');
-  title.className = 'ctx-title';
-  title.textContent = 'Fenêtre de contexte';
-  head.append(title);
-  panneau.appendChild(head);
-
-  /* 2. Métrique principale + badge % */
-  const mRow = document.createElement('div');
-  mRow.className = 'ctx-metric-row';
-  const mMain = document.createElement('div');
-  mMain.className = 'ctx-metric-main';
-  const totEl = document.createElement('span');
-  totEl.className = 'ctx-total';
-  totEl.textContent = fmtTok(totalTok);
-  const ofEl = document.createElement('span');
-  ofEl.className = 'ctx-of';
-  ofEl.textContent = 'sur ' + fmtTok(lim) + ' tokens';
-  mMain.append(totEl, ofEl);
-  const pctEl = document.createElement('span');
-  pctEl.className = 'ctx-pct';
-  pctEl.dataset.niveau = pct >= 90 ? 'haut' : pct >= 75 ? 'moyen' : 'bas';
-  pctEl.textContent = pct + '%';
-  mRow.append(mMain, pctEl);
-  panneau.appendChild(mRow);
-
-  /* 3. Matrice waffle 6 × 36 (216 micro-tuiles proportionnelles par catégorie) */
-  const CELLS = 216;
-  const cats = [
-    { id: 'system', label: 'Prompt système', val: systemTok },
-    { id: 'tools', label: 'Outils', val: toolsTok },
-    { id: 'files', label: 'Fichiers', val: filesTok },
-    { id: 'conversation', label: 'Conversation', val: convoTok, compactable: true },
-    { id: 'memory', label: 'Mémoire', val: memTok },
-  ];
-  const waffle = document.createElement('div');
-  waffle.className = 'ctx-waffle';
-  waffle.setAttribute('role', 'img');
-  waffle.setAttribute('aria-label', pct + '% de la fenêtre de contexte utilisée');
-  const filledTotal = Math.min(CELLS, Math.round((totalTok / lim) * CELLS));
-  const cellCats = [];
-  if (totalTok > 0 && filledTotal > 0) {
-    let reste = filledTotal;
-    for (let idx = 0; idx < cats.length; idx++) {
-      const cat = cats[idx];
-      if (!cat.val || reste <= 0) continue;
-      let n = Math.max(cat.val > 0 ? 1 : 0, Math.round((cat.val / totalTok) * filledTotal));
-      if (n > reste) n = reste;
-      for (let k = 0; k < n; k++) cellCats.push(cat.id);
-      reste -= n;
-    }
-    while (cellCats.length < filledTotal) cellCats.push('conversation');
-  }
-  for (let i = 0; i < CELLS; i++) {
-    const cell = document.createElement('span');
-    cell.className = 'ctx-cell';
-    if (cellCats[i]) cell.dataset.cat = cellCats[i];
-    waffle.appendChild(cell);
-  }
-  panneau.appendChild(waffle);
-
-  /* 4. Liste des catégories supprimée — bouton compact discret dans l'en-tête */
-  if (msgs.length > 4) {
-    const dejaCompact = Boolean(c && c.compaction && c.compaction.atIndex === msgs.length);
-    const btnC = document.createElement('button');
-    btnC.type = 'button';
-    btnC.className = 'ctx-compact-btn';
-    btnC.append(icoSvg('minimize'), document.createTextNode(dejaCompact ? 'compact' : 'Compacter'));
-    btnC.title = 'Conserver les 4 derniers échanges et résumer l’ancien historique';
-    btnC.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      if (!c || !Array.isArray(c.messages) || c.messages.length <= 4) return;
-      btnC.disabled = true;
-      btnC.replaceChildren(icoSvg('loader'), document.createTextNode('Compaction…'));
-      try {
-        const wmObj = (window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
-          ? window.AthenaHarness.lireMemoireTravail(c.id) : null;
-        const payloadMsgs = messagesEffectifsPourContexte(c)
-          .map((m) => ({ role: m.role, content: String(m.content || '') }));
-        const rComp = await fetch('/api/compact', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: payloadMsgs.length > 4 ? payloadMsgs : c.messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
-            model_id: (modeleChoisi && modeleChoisi.id && modeleChoisi.id !== 'auto') ? modeleChoisi.id : '',
-            working_memory: wmObj,
-            keep_recent: 4,
-          }),
-        });
-        const dComp = await rComp.json().catch(() => null);
-        if (rComp.ok && dComp && dComp.ok && Array.isArray(dComp.messages)) {
-          const firstSummary = dComp.messages[0] && dComp.messages[0].compacted ? String(dComp.messages[0].content || '') : '';
-          const kept = Number(dComp.kept) || 4;
-          c.compaction = {
-            summary: firstSummary,
-            kept,
-            cutIndex: Math.max(0, c.messages.length - kept),
-            atIndex: c.messages.length,
-            reduced: dComp.reduced || 0,
-            tokens_before: dComp.tokens_before || 0,
-            tokens_after: dComp.tokens_after || 0,
-            at: Date.now(),
-          };
-          c.maj = Date.now();
-          try { sauverConversations(); } catch (_) {}
-          placerMarqueurCompact(c);
-          rendreHudContexte();
-          majBadgeContexte();
-          btnC.disabled = false;
-          btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('compact'));
-          notifier('compact');
-        } else {
-          notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
-          btnC.disabled = false;
-          btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
-        }
-      } catch (errComp) {
-        notifier('Erreur compaction : ' + String((errComp && errComp.message) || errComp));
-        btnC.disabled = false;
-        btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
-      }
-    });
-    head.appendChild(btnC);
-  }
-  void fichiersDetails;
-}
+function majBadgeContexte() { if (window.AthenaContextHUD) window.AthenaContextHUD.majBadgeContexte(_ctxHudDeps()); }
+function fermerHudContexte() { if (window.AthenaContextHUD) window.AthenaContextHUD.fermerHudContexte(); }
+function jetonsParRole() { return window.AthenaContextHUD ? window.AthenaContextHUD.jetonsParRole(conversationOuverte()) : { vous: 0, modele: 0, fichiers: 0, total: 0 }; }
+function rendreHudContexte() { if (window.AthenaContextHUD) window.AthenaContextHUD.rendreHudContexte(_ctxHudDeps()); }
 
 (function initHudContexte() {
   const bouton = document.getElementById('btn-contexte');

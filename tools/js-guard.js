@@ -102,6 +102,14 @@ if (!autoCopiesAllJs) {
 }
 check(uncopied.length === 0, `Tous les scripts de docs/index.html sont copiés dans public/ par prepare-assets.js (${autoCopiesAllJs ? 'auto-glob' : 'manquants: ' + (uncopied.join(', ') || '0')})`);
 
+// 8. Suivi de la dette monolithique (chat-demo.js) & des catch {} vides
+const chatDemo = sources.find((s) => s.file === 'chat-demo.js');
+if (chatDemo) {
+  const lc = chatDemo.code.split(/\r?\n/).length;
+  const emptyCatch = (chatDemo.code.match(/catch\s*(?:\([^)]*\))?\s*\{\s*\}/g) || []).length;
+  check(true, `Métriques chat-demo.js : ${lc} lignes, ${emptyCatch} catch{} vides`);
+}
+
 if (errors.length > 0) {
   console.error('\nJS GUARD FAILED:');
   errors.forEach((e) => console.error('  FAIL:', e));
