@@ -1810,3 +1810,91 @@ button.side-item.conversation-item .convo-titre {
 .bulle table tbody tr:hover td {
   background: color-mix(in srgb, var(--survol) 55%, transparent);
 }
+
+/* ============================================================================
+ * v11 — Épuration complète & réduction VRAM (zéro ombre superflue, zéro
+ * layer GPU permanent, bordures fines calmes, scrollbars discrètes)
+ * ============================================================================ */
+
+/* Libère les calques GPU (VRAM) sur les éléments statiques */
+.athena-plan-progress-fill,
+.athena-plan-card,
+.athena-plan-dot {
+  will-change: auto;
+}
+
+/* Surfaces plates, sobres et nettes (bordure 1px au lieu d'ombres empilées) */
+.athena-plan-card {
+  box-shadow: none;
+}
+html[data-theme="light"] .athena-plan-card {
+  box-shadow: none;
+}
+.composeur-carte.composeur-pill {
+  box-shadow: none;
+}
+html[data-theme="light"] .composeur-carte.composeur-pill {
+  box-shadow: none;
+}
+.btn-nouvelle.ui-button[data-variant="secondary"] {
+  box-shadow: none;
+}
+.code-bloc {
+  box-shadow: none;
+}
+.row.user .bulle,
+.row.user .bubble {
+  box-shadow: none;
+}
+.btn-bas-fil {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+html[data-theme="light"] .btn-bas-fil {
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+/* Scrollbars ultra-discrètes partout */
+#msgs,
+.athena-plan-card,
+#hud-modeles,
+.sidebar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--texte) 16%, transparent) transparent;
+}
+#msgs::-webkit-scrollbar,
+.athena-plan-card::-webkit-scrollbar,
+#hud-modeles::-webkit-scrollbar,
+.sidebar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+#msgs::-webkit-scrollbar-thumb,
+.athena-plan-card::-webkit-scrollbar-thumb,
+#hud-modeles::-webkit-scrollbar-thumb,
+.sidebar::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--texte) 16%, transparent);
+  border-radius: 999px;
+}
+#msgs::-webkit-scrollbar-track,
+.athena-plan-card::-webkit-scrollbar-track,
+#hud-modeles::-webkit-scrollbar-track,
+.sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Hiérarchie ultra-calme : sidebar & topbar épurées */
+.sidebar {
+  border-right: 1px solid var(--bord);
+}
+.side-bloc-titre {
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  opacity: 0.72;
+}
+.rside-menu-item {
+  border-radius: 8px;
+}
+.btn-bas-fil {
+  font-size: 0.78rem;
+  padding: 5px 11px;
+}

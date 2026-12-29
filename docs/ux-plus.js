@@ -276,13 +276,18 @@
     var hostBas = document.querySelector('main.chat-shell') || document.body;
     hostBas.appendChild(btnBas);
 
-    function majBtnBas() {
-      var cible = conteneur.scrollHeight > conteneur.clientHeight + 20 ? conteneur : msgs;
-      var distance = cible.scrollHeight - cible.scrollTop - cible.clientHeight;
-      btnBas.hidden = !(distance > 180);
+    var rafBas = 0;
+    function planifierMajBas() {
+      if (rafBas) return;
+      rafBas = requestAnimationFrame(function () {
+        rafBas = 0;
+        var cible = conteneur.scrollHeight > conteneur.clientHeight + 20 ? conteneur : msgs;
+        var distance = cible.scrollHeight - cible.scrollTop - cible.clientHeight;
+        btnBas.hidden = !(distance > 180);
+      });
     }
-    conteneur.addEventListener('scroll', majBtnBas, { passive: true });
-    msgs.addEventListener('scroll', majBtnBas, { passive: true });
+    conteneur.addEventListener('scroll', planifierMajBas, { passive: true });
+    msgs.addEventListener('scroll', planifierMajBas, { passive: true });
 
     /* Enrichit les bulles d'erreur avec Configurer clé API (si 401), Réessayer + Copier diagnostic. */
     function enrichirErreurs() {
@@ -353,11 +358,17 @@
     }
 
     if (typeof MutationObserver !== 'undefined') {
+      var rafObs = 0;
       var obs = new MutationObserver(function () {
-        enrichirErreurs();
-        majBtnBas();
+        if (rafObs) return;
+        rafObs = requestAnimationFrame(function () {
+          rafObs = 0;
+          enrichirErreurs();
+          planifierMajBas();
+        });
       });
-      obs.observe(msgs, { childList: true, subtree: true });
+      /* childList sans subtree : évite 1 reflow complet par jeton SSE */
+      obs.observe(msgs, { childList: true });
     }
   }
 

@@ -198,6 +198,14 @@ let fichiersJoints = [];
    pendant une régénération. */
 const contenusFichiers = new Map();
 const imagesFichiers = new Map();
+function cacheRamBorne(map, cle, valeur, maxEntries) {
+  if (map.has(cle)) map.delete(cle);
+  map.set(cle, valeur);
+  while (map.size > maxEntries) {
+    const oldest = map.keys().next().value;
+    map.delete(oldest);
+  }
+}
 /* v20260922l (21) : true PENDANT un re-rendu complet de vue (changement de
    conversation) — l'observateur de pastille ignore ces mutations-là. */
 let renduVueEnCours = false;
@@ -523,12 +531,12 @@ async function ajouterFichiers(liste) {
     }
     if (attente.file_id) {
       if (texteLocal) {
-        contenusFichiers.set(attente.file_id, texteLocal);
+        cacheRamBorne(contenusFichiers, attente.file_id, texteLocal, 20);
         if (typeof window !== 'undefined' && window.AthenaTauri && window.AthenaTauri.enabled && window.AthenaTauri.storage && window.AthenaTauri.storage.saveAttachment) {
           window.AthenaTauri.storage.saveAttachment(attente.file_id, texteLocal).catch(() => {});
         }
       }
-      if (imageDataUrl) imagesFichiers.set(attente.file_id, imageDataUrl);
+      if (imageDataUrl) cacheRamBorne(imagesFichiers, attente.file_id, imageDataUrl, 12);
     }
     /* v20261007 (dz) : URL d'APERÇU pour les images.
        On fabrique un object URL depuis le File déjà en mémoire — jamais une

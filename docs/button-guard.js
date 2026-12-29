@@ -139,19 +139,34 @@
     document.addEventListener('click', delegatedSafetyNet, false);
 
     if (typeof MutationObserver !== 'undefined' && document.body) {
+      /** @type {Set<Element>} */
+      const pending = new Set();
+      /** @type {any} */
+      let rafId = 0;
+      const flush = () => {
+        rafId = 0;
+        pending.forEach((node) => {
+          if (!node.isConnected) return;
+          if (node.tagName === 'BUTTON' && !node.getAttribute('type') && !SUBMIT_BUTTON_IDS.has(node.id)) {
+            node.setAttribute('type', 'button');
+          } else if (node.childElementCount > 0) {
+            enforceButtonTypes(node);
+          }
+        });
+        pending.clear();
+      };
       const obs = new MutationObserver((mutations) => {
         for (let i = 0; i < mutations.length; i++) {
           const added = mutations[i].addedNodes;
           for (let j = 0; j < added.length; j++) {
             const node = added[j];
-            if (node instanceof Element) {
-              if (node.tagName === 'BUTTON' && !node.getAttribute('type') && !SUBMIT_BUTTON_IDS.has(node.id)) {
-                node.setAttribute('type', 'button');
-              } else {
-                enforceButtonTypes(node);
-              }
-            }
+            if (node instanceof Element) pending.add(node);
           }
+        }
+        if (pending.size && !rafId) {
+          rafId = (typeof requestAnimationFrame === 'function')
+            ? requestAnimationFrame(flush)
+            : setTimeout(flush, 16);
         }
       });
       obs.observe(document.body, { childList: true, subtree: true });

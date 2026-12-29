@@ -143,7 +143,7 @@
     if (!waveInterval && !prefersReducedMotion()) {
       phase = 0;
       waveInterval = setInterval(function () {
-        if (!active) return;
+        if (!active || (typeof document !== 'undefined' && document.hidden)) return;
         phase = (phase + DOTS_PHASE_STEP) % 1;
         var ops = dotOpacitiesWave(phase);
         for (var i = 0; i < dotEls.length; i++) {

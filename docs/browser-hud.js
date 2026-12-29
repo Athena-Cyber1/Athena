@@ -783,6 +783,7 @@ function hnavFluxDemarrer() {
         if (hnavFluxCtrl === ctrl) hnavFluxCtrl = null;
         hnavFluxActif = false;
         hnavFluxN = 0;
+        hnavFluxTampon = null;
         hnavFluxTaille = null;
         hnavFluxAttente = Date.now() + 3000;   /* vraie panne : 3 s de répit */
       }
@@ -801,19 +802,27 @@ function hnavFluxArreter() {
   }
   hnavFluxActif = false;
   hnavFluxN = 0;
+  hnavFluxTampon = null;           /* libère la RAM du tampon binaire */
   hnavFluxTaille = null;
 }
 
 async function hnavFluxLire(res) {
+  const HNAV_MAX_BUF = 8 * 1024 * 1024;
   const lecteur = res.body.getReader();
   for (;;) {
     const lu = await lecteur.read();
     if (lu.done) return;
     const v = lu.value;
     if (!v || !v.length) continue;
+    if (!hnavFluxTampon) hnavFluxTampon = new Uint8Array(256 * 1024);
+    if (hnavFluxN + v.length > HNAV_MAX_BUF) {
+      /* anti-OOM : flux désynchronisé / corrompu → purge et repart proprement */
+      hnavFluxN = 0;
+      if (v.length > HNAV_MAX_BUF) continue;
+    }
     if (hnavFluxN + v.length > hnavFluxTampon.length) {
-      /* rare : trame plus grosse que prévu — on grossit en gardant l'entrée */
-      const gros = new Uint8Array(Math.max(hnavFluxTampon.length * 2, hnavFluxN + v.length + 65536));
+      const target = Math.min(HNAV_MAX_BUF, Math.max(hnavFluxTampon.length * 2, hnavFluxN + v.length + 65536));
+      const gros = new Uint8Array(target);
       gros.set(hnavFluxTampon.subarray(0, hnavFluxN));
       hnavFluxTampon = gros;
     }
