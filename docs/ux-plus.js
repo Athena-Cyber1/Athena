@@ -283,21 +283,42 @@
     conteneur.addEventListener('scroll', majBtnBas, { passive: true });
     msgs.addEventListener('scroll', majBtnBas, { passive: true });
 
-    /* Enrichit les bulles d'erreur avec Réessayer + Copier diagnostic. */
+    /* Enrichit les bulles d'erreur avec Configurer clé API (si 401), Réessayer + Copier diagnostic. */
     function enrichirErreurs() {
-      var bulles = msgs.querySelectorAll('.row.bot .bubble');
+      var bulles = msgs.querySelectorAll('.row.bot .bubble, .row.bot .bulle, .row.assistant .bubble, .row.assistant .bulle');
       for (var i = 0; i < bulles.length; i++) {
         var b = bulles[i];
         if (b.dataset.errEnrichi) continue;
         var txt = (b.textContent || '').trim();
-        var estErreur = b.classList.contains('erreur') || /^Échec des modèles|^Erreur\s*:|indisponible\.\s*$/i.test(txt);
+        var estErreur = b.classList.contains('erreur') || /^Échec (?:du modèle|des modèles)|^Erreur\s*:|indisponible\.\s*$/i.test(txt);
         if (!estErreur) continue;
         b.dataset.errEnrichi = '1';
         var barre = el('div', 'err-actions');
+        if (/401|403|unauthorized|clé api|api key|auth/i.test(txt)) {
+          var btnCle = el('button', 'err-btn err-btn-primary', 'Configurer la clé API');
+          btnCle.type = 'button';
+          btnCle.addEventListener('click', function () {
+            if (typeof window.afficherParametres === 'function') {
+              window.afficherParametres('Clés API');
+            } else {
+              var openCompte = document.getElementById('ouvrir-compte');
+              if (openCompte) openCompte.click();
+              setTimeout(function () {
+                var pref = document.getElementById('preferences-compte');
+                if (pref) pref.click();
+                setTimeout(function () {
+                  var tab = document.querySelector('.bui-nav-item[data-tab="Clés API"]');
+                  if (tab) tab.click();
+                }, 60);
+              }, 40);
+            }
+          });
+          barre.appendChild(btnCle);
+        }
         var btnRe = el('button', 'err-btn', 'Réessayer');
         btnRe.type = 'button';
         btnRe.addEventListener('click', function () {
-          var users = msgs.querySelectorAll('.row.user .bubble');
+          var users = msgs.querySelectorAll('.row.user .bubble, .row.user .bulle');
           var dernier = users.length ? (users[users.length - 1].textContent || '').trim() : '';
           var s = document.getElementById('saisie');
           var form = document.getElementById('form');

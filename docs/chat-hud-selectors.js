@@ -414,6 +414,12 @@ async function chargerModelesHud(rafraichir = false) {
     panneau.hidden = false;
     bouton.setAttribute('aria-expanded', 'true');
     if (!hudCharge) chargerModelesHud(false);
+    setTimeout(() => {
+      try {
+        const s = panneau.querySelector('.sh-ms-search, input[type="search"], input[type="text"]');
+        if (s && !panneau.hidden) s.focus();
+      } catch (_) {}
+    }, 20);
   });
   panneau.addEventListener('click', (e) => e.stopPropagation());
   document.addEventListener('click', fermerHud);

@@ -1599,3 +1599,111 @@ html[data-reduce-motion="true"] .athena-plan-progress-fill {
   animation: none !important;
   transition: none !important;
 }
+
+/* ============================================================================
+ * v9 — Correctifs UX P0/P1 (menu slash opaque, erreurs actionnables,
+ * recherche Paramètres vide, Clés API, Open-Weight, Retour en bas centré)
+ * ============================================================================ */
+
+/* Menu slash "/" (#menu-skills) : surface opaque nette au-dessus du fil */
+.menu-skills {
+  position: fixed;
+  z-index: var(--z-menu, 60);
+  min-width: 280px;
+  max-width: min(440px, calc(100vw - 24px));
+  max-height: min(320px, 45dvh);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+}
+html[data-theme="light"] .menu-skills {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+.menu-skill {
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background-color 120ms ease;
+}
+.menu-skill:hover,
+.menu-skill.actif,
+.menu-skill[aria-selected="true"] {
+  background: var(--survol);
+}
+.menu-skill-nom {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--texte);
+}
+.menu-skill-nom .slash {
+  color: var(--texte-muet);
+  margin-right: 1px;
+}
+.menu-skill-desc {
+  font-size: 0.78rem;
+  color: var(--texte-doux);
+  line-height: 1.35;
+}
+
+/* Boutons d'action sur erreurs (401 -> Configurer la clé API, Réessayer…) */
+.err-btn-primary {
+  background: var(--texte);
+  color: var(--fond);
+  border-color: transparent;
+  font-weight: 500;
+}
+.err-btn-primary:hover {
+  opacity: 0.88;
+}
+
+/* Clés API : bouton aligné à droite & état vide discret */
+.cles-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.bui-keys-empty {
+  margin: 10px 2px 0;
+  font-size: 0.82rem;
+  color: var(--texte-muet);
+}
+
+/* Paramètres : état vide recherche & espace bas de scroll (Open-Weight) */
+.bui-nav-empty {
+  padding: 16px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--texte-muet);
+}
+.bui-nav-empty p {
+  margin: 0;
+}
+.bui-settings-modal .bui-content,
+.bui-settings-modal .settings-content {
+  padding-bottom: 28px;
+}
+
+/* Bouton ↓ Retour en bas centré au-dessus du composeur */
+.btn-bas-fil {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  bottom: 132px;
+  background: var(--carte);
+  border-color: var(--bord-fort);
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+.btn-bas-fil:hover {
+  background: var(--survol);
+  border-color: var(--bord-fort);
+}

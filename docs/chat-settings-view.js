@@ -306,8 +306,8 @@ function afficherParametres(ongletActif = 'Apparence') {
         listeBox.replaceChildren();
         const cles = chargerClesApi();
         if (!cles.length) {
-          const vide = document.createElement('div');
-          vide.className = 'bui-key-item';
+          const vide = document.createElement('p');
+          vide.className = 'bui-keys-empty';
           vide.textContent = 'Aucune clé enregistrée.';
           listeBox.appendChild(vide);
           return;
@@ -421,9 +421,11 @@ function afficherParametres(ongletActif = 'Apparence') {
   function rendreNavParams(filtre) {
     tabs.replaceChildren();
     const q = String(filtre || '').trim().toLowerCase();
+    let totalVisibles = 0;
     groupesParametres.forEach((g) => {
       const visibles = g.items.filter((it) => !q || it.nom.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q));
       if (!visibles.length) return;
+      totalVisibles += visibles.length;
       const lbl = document.createElement('div');
       lbl.className = 'bui-nav-group';
       lbl.textContent = g.titre;
@@ -439,6 +441,25 @@ function afficherParametres(ongletActif = 'Apparence') {
         tabs.appendChild(bouton);
       });
     });
+    if (q && totalVisibles === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'bui-nav-empty';
+      const msg = document.createElement('p');
+      msg.textContent = 'Aucun paramètre trouvé.';
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'ui-button';
+      reset.dataset.variant = 'secondary';
+      reset.dataset.size = 'sm';
+      reset.textContent = 'Effacer la recherche';
+      reset.addEventListener('click', () => {
+        searchInput.value = '';
+        rendreNavParams('');
+        searchInput.focus();
+      });
+      empty.append(msg, reset);
+      tabs.appendChild(empty);
+    }
   }
   searchInput.addEventListener('input', () => rendreNavParams(searchInput.value));
   rendreNavParams('');
