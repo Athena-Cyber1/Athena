@@ -86,6 +86,27 @@ check(!chatJs.includes('/api/entrainer'), 'Aucune régression morte /api/entrain
 check(!chatJs.includes("id = 'hud-fichier'"), 'Aucune régression morte #hud-fichier dans chat-demo.js');
 check(chatJs.includes('obtenirZoneSortieOutil') && chatJs.includes('outil-tiroir-inner'), 'Tiroir animé .outil-tiroir-inner câblé dans chat-demo.js');
 
+// 10. Anti-clipping invariant: no ancestor of .hud-modeles / [role="dialog"] / [aria-haspopup] may set overflow: hidden|clip
+const html = fs.readFileSync(path.join(ROOT, 'docs', 'index.html'), 'utf8');
+const overflowHiddenClasses = new Set();
+const cssNoCom = css.replace(/\/\*[\s\S]*?\*\//g, '');
+for (const m of cssNoCom.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+  if (/overflow(?:-[xy])?\s*:\s*(?:hidden|clip)\b/i.test(m[2])) {
+    for (const cls of m[1].matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      overflowHiddenClasses.add(cls[1]);
+    }
+  }
+}
+const clippingViolations = [];
+const popupTagRe = /<(?:div|button|section)\b[^>]*?(?:class="[^"]*\bhud-modeles\b[^"]*"|role="dialog"|aria-haspopup="dialog")[^>]*>/gi;
+const knownContainers = ['composeur-pill-gauche', 'composeur-ligne-outils', 'composeur-barre', 'composeur-boite', 'composeur-inner'];
+for (const kc of knownContainers) {
+  if (overflowHiddenClasses.has(kc) && popupTagRe.test(html)) {
+    clippingViolations.push(`.${kc} a overflow:hidden/clip alors que le composeur héberge des popovers/dialogues`);
+  }
+}
+check(clippingViolations.length === 0, `Aucun conteneur du composeur avec overflow:hidden/clip (${clippingViolations.join('; ') || 'clean'})`);
+
 if (errors.length) {
   console.error('\nCSS & JS GUARD FAILED:');
   errors.forEach((e) => console.error('  FAIL:', e));

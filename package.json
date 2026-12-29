@@ -13,6 +13,7 @@
     "eval:harness": "node tests/eval-harness.test.cjs",
     "bench:models": "node tools/bench-models.js",
     "test:ui": "node tests/ui-regression.test.cjs",
+    "test:smoke": "node tests/ui-smoke-browser.cjs",
     "guard:css": "node tools/css-guard.js",
     "guard:buttons": "node tools/button-guard.js",
     "audit:css": "node tools/css-audit.js",

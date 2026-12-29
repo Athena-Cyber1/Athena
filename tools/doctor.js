@@ -19,6 +19,7 @@ const steps = [
   { label: 'TypeScript + JS checkJs Typecheck', cmd: npmCmd, args: ['run', 'typecheck'] },
   { label: 'Harness Eval Suite (19 evals)', cmd: process.execPath, args: ['tests/eval-harness.test.cjs'] },
   { label: 'UI & FSM Regression Suite', cmd: process.execPath, args: ['tests/ui-regression.test.cjs'] },
+  { label: 'UI Smoke Browser (buttons, clipping, animations)', cmd: process.execPath, args: ['tests/ui-smoke-browser.cjs'] },
   { label: 'Rust Clippy (-D warnings)', cmd: 'cargo', args: ['clippy', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', '--', '-D', 'warnings'] },
   { label: 'Rust Unit Tests', cmd: 'cargo', args: ['test', '--manifest-path', 'src-tauri/Cargo.toml', '--lib'] },
 ];

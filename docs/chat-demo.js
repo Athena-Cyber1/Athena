@@ -11927,4 +11927,11 @@ function majChipSkill() { return _skillsMcpCtrl.majChipSkill(); }
       btn.setAttribute('aria-expanded', 'false');
     }
   });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !pan.hidden) {
+      pan.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      btn.focus();
+    }
+  });
 })();

@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "description": "Matrice déclarative des contrôles critiques Athéna pour le runner headless (tests/ui-smoke-browser.cjs) et le panneau dev ?selftest=1.",
+  "controls": [
+    {
+      "id": "btn-reglages",
+      "selector": "#btn-reglages",
+      "label": "Réglages / Modèles",
+      "target": "#hud-reglages",
+      "expectAriaExpanded": "true",
+      "close": "escape",
+      "expectAnimation": true,
+      "checkClipping": true
+    },
+    {
+      "id": "btn-dossiers-locaux",
+      "selector": "#btn-dossiers-locaux",
+      "label": "Dossiers locaux",
+      "target": "#hud-dossiers",
+      "expectAriaExpanded": "true",
+      "close": "escape",
+      "expectAnimation": true,
+      "checkClipping": true
+    },
+    {
+      "id": "btn-contexte",
+      "selector": "#btn-contexte",
+      "label": "Contexte & Compaction",
+      "target": "#hud-contexte",
+      "expectAriaExpanded": "true",
+      "close": "escape",
+      "expectAnimation": true,
+      "checkClipping": true
+    },
+    {
+      "id": "ouvrir-compte",
+      "selector": "#ouvrir-compte",
+      "label": "Menu compte",
+      "target": "#menu-compte",
+      "expectAriaExpanded": "true",
+      "close": "escape",
+      "expectAnimation": true,
+      "checkClipping": true
+    },
+    {
+      "id": "bascule-sidebar",
+      "selector": "#bascule-sidebar",
+      "label": "Basculer sidebar gauche",
+      "target": "#sidebar",
+      "expectAriaExpanded": null,
+      "close": "toggle",
+      "expectAnimation": true,
+      "checkClipping": false,
+      "allowTargetHiddenAfterClick": true
+    },
+    {
+      "id": "btn-sidebar-droite",
+      "selector": "#btn-sidebar-droite",
+      "label": "Ouvrir sidebar droite",
+      "target": "#sidebar-droite",
+      "expectAriaExpanded": "true",
+      "close": "none",
+      "expectAnimation": true,
+      "checkClipping": false
+    },
+    {
+      "id": "liste-fichiers",
+      "selector": "#liste-fichiers",
+      "label": "Onglet Explorateur de fichiers",
+      "target": "#panneau-fichiers",
+      "requiresOpen": "#btn-sidebar-droite",
+      "close": "escape",
+      "expectAnimation": false,
+      "checkClipping": false
+    },
+    {
+      "id": "rside-btn-terminal",
+      "selector": "#rside-btn-terminal",
+      "label": "Onglet Terminal",
+      "target": "#rside-terminal",
+      "requiresOpen": "#btn-sidebar-droite",
+      "returnTo": "#rside-btn-menu",
+      "close": "none",
+      "expectAnimation": false,
+      "checkClipping": false
+    },
+    {
+      "id": "btn-navigateur",
+      "selector": "#btn-navigateur",
+      "label": "Onglet Navigateur",
+      "target": "#hud-navigateur",
+      "requiresOpen": "#btn-sidebar-droite",
+      "returnTo": "#rside-btn-menu",
+      "close": "none",
+      "expectAnimation": false,
+      "checkClipping": false
+    },
+    {
+      "id": "sidebar-droite-fermer",
+      "selector": "#sidebar-droite-fermer",
+      "label": "Fermer sidebar droite",
+      "target": "#sidebar-droite",
+      "requiresOpen": "#btn-sidebar-droite",
+      "returnTo": "#rside-btn-menu",
+      "expectTargetHidden": true,
+      "close": "none",
+      "expectAnimation": true,
+      "checkClipping": false
+    }
+  ]
+}
