@@ -1,8 +1,8 @@
 {
-  "version": "20261229an",
+  "version": "20261229ao",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
-    "./design/athena-demo.css": "e7b7c41f99216dbe",
+    "./design/athena-demo.css": "af6fea2036972c09",
     "./tauri-bridge.js": "4d22bb503a15cb9a",
     "./store.js": "ef3a2cf9e0b1e903",
     "./athena-api.js": "7609344601edc656",
@@ -19,7 +19,7 @@
     "./agent-loop.js": "0c7df82717f8ffa1",
     "./browser-stream.js": "c1a53c2f1d3b512f",
     "./api-registry.js": "d50d221af89cd948",
-    "./api-prompts.js": "3f4b391c7c1421ab",
+    "./api-prompts.js": "e238399845fdb734",
     "./api-compaction.js": "e21df3e06de0d983",
     "./api-transport.js": "4022149074b61418",
     "./api-tools.js": "c05e0eb9624a5c15",
@@ -49,7 +49,7 @@
     "./chat-streaming.js": "f8d9a6ca91e4d8ee",
     "./chat-files-panel.js": "11baba7709879d7b",
     "./chat-hud-selectors.js": "25be54be6c5257fd",
-    "./browser-hud.js": "ef15ac34f46dd06f",
+    "./browser-hud.js": "7925c6e2c32a0c83",
     "./chat-init.js": "7324b8451339e445",
     "./browser-panel.js": "f7450ffd893d5533",
     "./ux-plus.js": "f18d70fa1241259c",

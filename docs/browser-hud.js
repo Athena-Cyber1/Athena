@@ -389,10 +389,27 @@ function majBadgeNavigateur() {
 + (hnavEtat === 'inconnu' ? ' (agent local injoignable)' : '');
 }
 
-/* v1.6 : bandeau d'état du HUD (rangée 3 de l'en-tête). Vide = caché. */
-function hnavInfo() {
+/* v1.6 : bandeau d'état du HUD (rangée 3 de l'en-tête).
+   Silencieux en nominal ; n'affiche que les vraies erreurs (estErreur = true). */
+function hnavDiag(msg, err) {
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn('[navigateur] ' + msg, err || '');
+  }
+}
+
+function hnavInfo(msg, estErreur) {
   const el = document.getElementById('navigateur-info');
-  if (el) { el.hidden = true; el.textContent = ''; }
+  if (!el) return;
+  const txt = typeof msg === 'string' ? msg.trim() : '';
+  if (!txt || !estErreur) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('erreur');
+    return;
+  }
+  el.textContent = txt;
+  el.classList.add('erreur');
+  el.hidden = false;
 }
 
 /* Dernière action du MODÈLE — appelé depuis clore(). On n'y garde QUE l'état
@@ -766,15 +783,28 @@ function hnavFluxDemarrer() {
   const url = direct
     ? HNAV_AGENT + '/flux?w=' + t.w + '&h=' + t.h
     : '/api/browser?flux=' + t.w + ',' + t.h;
+  const entetesFlux = {};
+  if (direct) {
+    const jFlux = jetonAgentLocal();
+    if (jFlux) entetesFlux['x-athena-token'] = jFlux;
+  }
   (async () => {
     let st = 0;
     try {
-      const r = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+      const r = await fetch(url, { cache: 'no-store', signal: ctrl.signal, headers: entetesFlux });
       st = r.status;
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
       hnavFluxAttente = 0;
       await hnavFluxLire(r);
-    } catch (_) { /* coupé : on retombe sur `cadre` et on réessaiera */ }
+    } catch (err) {
+      if (gen === hnavFluxGen && direct) {
+        /* 401/403 ou panne réseau en direct : basculer sur le proxy Next /api/browser */
+        hnavDirectArret = Date.now() + 30000;
+        hnavDiag('flux direct interrompu (' + (st || (err && err.message) || 'réseau') + '), repli proxy', err);
+      } else if (gen === hnavFluxGen && err && err.name !== 'AbortError') {
+        hnavDiag('flux proxy interrompu (HTTP ' + st + ')', err);
+      }
+    }
     finally {
       if (gen === hnavFluxGen) {
         if (!direct && (st === 403 || st === 404 || st === 405)) {
@@ -785,7 +815,7 @@ function hnavFluxDemarrer() {
         hnavFluxN = 0;
         hnavFluxTampon = null;
         hnavFluxTaille = null;
-        hnavFluxAttente = Date.now() + 3000;   /* vraie panne : 3 s de répit */
+        hnavFluxAttente = (direct && (st === 401 || st === 403 || st === 0)) ? 0 : Date.now() + 3000;
       }
       /* gen différent : un redimensionnement a déjà rouvert le flux — on ne
          touche à RIEN (sinon son `finally` étouffait le flux sain : repli
@@ -860,16 +890,21 @@ function hnavEchoSurImage() {
 function hnavFluxImage(charge, w, h) {
   hnavEchoSurImage();
   const u = URL.createObjectURL(new Blob([charge], { type: 'image/jpeg' }));
-  if (hnavBlobAttente && hnavBlobAttente !== u) hnavRevoquer(hnavBlobAttente);
+  if (hnavBlobAttente && hnavBlobAttente !== u) {
+    const obsolete = hnavBlobAttente;
+    setTimeout(() => hnavRevoquer(obsolete), 250);
+  }
   hnavBlobAttente = u;
   hnavCapture = u;
   if (!hudNavigateurOuvert()) return;
-  const imgExistante = document.querySelector('#navigateur-corps img.navigateur-img');
+  const imgExistante = document.querySelector('#navigateur-corps img.hnav-img');
   if (imgExistante && !hnavWebActif && hnavEtat === 'pret') {
-    const ancien = imgExistante.dataset.blobUrl || '';
+    const ancien = hnavBlobAffiche;
     imgExistante.src = u;
-    imgExistante.dataset.blobUrl = u;
-    if (ancien && ancien !== u) hnavRevoquer(ancien);
+    imgExistante.dataset.hnavSrc = u.length + ':' + u.slice(-64);
+    hnavBlobAffiche = u;
+    if (hnavBlobAttente === u) hnavBlobAttente = '';
+    if (ancien && ancien !== u) setTimeout(() => hnavRevoquer(ancien), 250);
     return;
   }
   rendreHudNavigateur();
@@ -1169,7 +1204,13 @@ function hnavGeste(action, arg, opts) {
       if (action === 'taper') hnavEchoAPrets = true;
       hnavSaisie--; hnavOccupe = false; majBadgeNavigateur();
     }
-  }).catch(() => { hnavEchoAPrets = true; hnavOccupe = false; majBadgeNavigateur(); });
+  }).catch((err) => {
+    hnavEchoAPrets = true;
+    hnavOccupe = false;
+    hnavDiag('geste ' + action + ' échoué', err);
+    hnavInfo('Erreur navigateur : ' + String((err && err.message) || err).slice(0, 100), true);
+    majBadgeNavigateur();
+  });
   return hnavFile;
 }
 
@@ -1262,6 +1303,11 @@ async function hnavOuvrirAdresse(brut) {
         const champUrl = document.getElementById('navigateur-url');
         if (champUrl) champUrl.value = d.url;
       }
+      if (rep.st === 401 || rep.st === 403 || rep.st === 503) {
+        hnavInfo(d.erreur || ('Agent indisponible (HTTP ' + rep.st + ') — bascule en mode lecteur'), true);
+        await hnavNaviguerWeb(avecScheme, { push: true });
+        return;
+      }
       if (rep.st !== 200 || d.ok === false) hnavInfo(d.erreur || ('HTTP ' + rep.st), true);
       else hnavInfo('');
       majBadgeNavigateur();
@@ -1271,8 +1317,10 @@ async function hnavOuvrirAdresse(brut) {
         if (!hnavFluxActif) hnavFluxDemarrer();
       }
     } finally { hnavSaisie--; hnavOccupe = false; majBadgeNavigateur(); }
-  }).catch(() => {
-    hnavOccupe = false; majBadgeNavigateur();
+  }).catch((err) => {
+    hnavOccupe = false;
+    hnavDiag('ouverture adresse échouée, repli lecteur', err);
+    majBadgeNavigateur();
     hnavNaviguerWeb(avecScheme, { push: true });
   });
 }

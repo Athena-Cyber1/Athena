@@ -81,16 +81,26 @@
     + '\n\n' + ATHENA_SYSTEM_CYCLE
     + '\n\n' + ATHENA_SYSTEM_FIN;
 
+  /**
+   * Regex à frontières Unicode : contrairement à `\b` (ASCII uniquement),
+   * reconnaît correctement les mots accentués et apostrophés (`être`, `c'est`,
+   * `s'il`, `plaît`, `où`, `crée`, `français`, etc.).
+   * @param {string} motsPipe
+   */
+  function rxMots(motsPipe) {
+    return new RegExp('(?:^|[^\\p{L}\\p{N}_])(?:' + motsPipe + ')(?=$|[^\\p{L}\\p{N}_])', 'giu');
+  }
+
   /** @type {Record<string, RegExp>} */
   const MOTS_LANGUE = {
-    'français': /\b(le|la|les|des|une|un|est|dans|pour|avec|que|qui|pas|plus|vous|nous|sur|être|suis|fait|tout|tous|toute|cette|ces|par|comme|mais|où|comment|pourquoi|peux|peut|bonjour|salut|merci|en|de|du|au|aux|je|tu|elles|leur|leurs|sa|son|ses|c\'est|qu\'est|s\'il|plaît|explique|expliquez|deux|trois|phrases|très|aussi|donc|ensuite|puis|donne|dis|montre|oui|veut|veux|ouvre|fais|aide|corrige|crée)\b/gi,
-    'anglais': /\b(the|and|is|of|to|in|for|with|that|not|you|are|this|from|have|what|how|why|when|where|which|who|can|should|would|could|must|please|thanks|hello|hi|hey|explain|sentences?|two|three|write|give|list|show|tell|about|into|over|then|also|because|these|those|open|fix|help|create|make|run|build|check)\b/gi,
-    'espagnol': /\b(el|los|las|una|es|en|para|con|que|no|más|usted|por|cómo|qué|gracias|explica|haz|hola|dos|frases|este|esta|pero|muy|también|puedes|puede|hacer|abre|ayuda)\b/gi,
-    'italien': /\b(il|lo|gli|una|è|di|per|con|che|non|più|nel|come|cosa|grazie|spiega|questo|questa|molto|anche|puoi|può|fare|ciao|apri|aiuta)\b/gi,
-    'allemand': /\b(der|die|das|ist|und|mit|für|nicht|sie|ein|eine|zu|wie|was|bitte|danke|erkläre|schreibe|auch|aber|noch|wenn|hallo|öffne|hilf)\b/gi,
-    'portugais': /\b(um|uma|é|em|para|com|que|não|você|por|como|obrigado|explica|esta|este|muito|também|pode|fazer|olá|abra|ajuda)\b/gi,
-    'néerlandais': /\b(de|het|een|is|van|en|voor|met|dat|niet|u|wat|hoe|leg|uit)\b/gi,
-    'polonais': /\b(jest|nie|się|że|co|jak|dla|przez|dziękuję|napisz|wyjaśnij)\b/gi,
+    'français': rxMots("le|la|les|des|une|un|est|dans|pour|avec|que|qui|pas|plus|vous|nous|sur|être|suis|fait|fais|tout|tous|toute|cette|ces|par|comme|mais|où|comment|pourquoi|peux|peut|bonjour|salut|merci|en|de|du|au|aux|je|tu|il|elle|elles|ils|on|ça|leur|leurs|sa|son|ses|mon|ma|mes|ton|ta|tes|c['’]est|qu['’]est|s['’]il|j['’]ai|n['’]est|d['’]un|d['’]une|l['’]on|t['’]es|m['’]en|y['’]a|plaît|explique|expliquez|deux|trois|phrases|très|aussi|donc|ensuite|puis|donne|dis|montre|oui|non|veut|veux|ouvre|aide|corrige|corriger|crée|écris|réponds|mets|marche|cassé|bug|erreur|problème|fonctionne|fichier|dossier|navigateur|modèle|français|anglais|espagnol|vas-y|vzy|lancer|lance|teste|vérifie"),
+    'anglais': rxMots("the|and|is|of|to|in|for|with|that|not|you|are|this|from|have|what|how|why|when|where|which|who|can|should|would|could|must|please|thanks|hello|hi|hey|explain|sentences?|two|three|write|give|list|show|tell|about|into|over|then|also|because|these|those|open|fix|help|create|make|run|build|check|works?|broken"),
+    'espagnol': rxMots("el|los|las|una|es|para|con|más|usted|ustedes|por|cómo|qué|cuál|cuándo|dónde|gracias|explica|haz|hola|dos|tres|frases|este|esta|estos|estas|pero|muy|también|puedes|puede|hacer|abre|ayuda|dime|muestra|escribe|arregla|funciona|español"),
+    'italien': rxMots("il|lo|gli|una|è|di|per|con|che|non|più|nel|come|cosa|grazie|spiega|questo|questa|molto|anche|puoi|può|fare|ciao|apri|aiuta|italiano"),
+    'allemand': rxMots("der|die|das|ist|und|mit|für|nicht|sie|ein|eine|zu|wie|was|bitte|danke|erkläre|schreibe|auch|aber|noch|wenn|hallo|öffne|hilf|deutsch"),
+    'portugais': rxMots("um|uma|é|em|para|com|não|você|por|como|obrigado|explica|esta|este|muito|também|pode|fazer|olá|abra|ajuda|português"),
+    'néerlandais': rxMots("de|het|een|is|van|en|voor|met|dat|niet|u|wat|hoe|leg|uit"),
+    'polonais': rxMots("jest|nie|się|że|co|jak|dla|przez|dziękuję|napisz|wyjaśnij"),
     'russe': /[а-яё]/i,
     'chinois': /[一-鿿]/,
     'japonais': /[぀-ゟ゠-ヿ]/,
@@ -100,11 +110,11 @@
   };
   /** @type {Record<string, RegExp>} */
   const SIGNES_LANGUE = {
-    'français': /[âçêëîïôûœÿ]/g,
-    'espagnol': /[ñ¿¡]/g,
-    'italien': /[àìò]/g,
-    'portugais': /[ãõ]/g,
-    'allemand': /[äöüß]/g,
+    'français': /[éèêëàùâçîïôûœÿ]/gi,
+    'espagnol': /[ñ¿¡]/gi,
+    'italien': /[àìò]/gi,
+    'portugais': /[ãõ]/gi,
+    'allemand': /[äöüß]/gi,
   };
   const ECRITURES = ['japonais', 'coréen', 'chinois', 'arabe', 'grec', 'russe'];
 
@@ -122,9 +132,14 @@
       if (ECRITURES.indexOf(lang) >= 0) return;
       const re = MOTS_LANGUE[lang];
       re.lastIndex = 0;
-      scores[lang] = (s.match(re) || []).length;
+      let sc = (s.match(re) || []).length;
       const sg = SIGNES_LANGUE[lang];
-      if (sg) { sg.lastIndex = 0; scores[lang] += (s.match(sg) || []).length; }
+      if (sg) {
+        sg.lastIndex = 0;
+        const nSg = (s.match(sg) || []).length;
+        sc += lang === 'français' ? Math.min(nSg, 4) * 0.75 : nSg;
+      }
+      scores[lang] = sc;
     });
     let best = null;
     let bestN = 0;
@@ -133,8 +148,19 @@
       if (scores[k] > bestN) { secondN = bestN; bestN = scores[k]; best = k; }
       else if (scores[k] > secondN) { secondN = scores[k]; }
     });
-    if (best && bestN >= 2) return best;
-    if (best && bestN === 1 && secondN === 0 && mots.length <= 4) return best;
+    if (best && bestN >= 2 && bestN > secondN) return best;
+    if (best && bestN >= 1 && secondN === 0 && mots.length <= 6) return best;
+    if (best && bestN > secondN && (bestN - secondN) >= 1 && best === 'français') return 'français';
+    return null;
+  }
+
+  /** @returns {string | null} */
+  function langueUiDefaut() {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      const lang = String(document.documentElement.lang || '').toLowerCase();
+      if (lang.indexOf('fr') === 0) return 'français';
+      if (lang.indexOf('en') === 0) return 'anglais';
+    }
     return null;
   }
 
@@ -159,7 +185,7 @@
         if (c.indexOf('Commande(s) exécutée(s)') === 0) return false;
         return true;
       }).slice(-6);
-      if (!utiles.length) return null;
+      if (!utiles.length) return langueUiDefaut();
       const lDernier = langueDeTexte(utiles[utiles.length - 1].content);
       if (lDernier) return lDernier;
       /** @type {Record<string, number>} */
@@ -174,8 +200,8 @@
       for (let i = ordre.length - 1; i >= 0; i--) {
         if (!best || score[ordre[i]] >= score[best]) best = ordre[i];
       }
-      return best || null;
-    } catch (_) { return null; }
+      return best || langueUiDefaut();
+    } catch (_) { return langueUiDefaut(); }
   }
 
   /** @param {Array<any>} msgs */
@@ -192,17 +218,18 @@
 
   /** @param {string | null} langue */
   function consigneFin(langue) {
-    if (langue === 'anglais') {
+    const cible = langue || langueUiDefaut();
+    if (cible === 'anglais') {
       return '<consigne>BEFORE ANSWERING: LANGUAGE — reply strictly in English only. '
         + 'COMPLETENESS — deliver a 100% complete answer with no truncation or ellipses, and close all opened code blocks.</consigne>';
     }
-    if (!langue) {
-      return '<consigne>BEFORE ANSWERING: LANGUAGE — reply strictly in the same language as the user\'s latest message. '
+    if (!cible) {
+      return '<consigne>BEFORE ANSWERING: LANGUAGE — reply strictly in the same language as the user\'s latest message (do not switch to Spanish or another language because of tool outputs or code). '
         + 'COMPLETENESS — deliver a 100% complete answer without truncating code.</consigne>';
     }
-    return '<consigne>AVANT DE RÉPONDRE : LANGUE — réponds en ' + langue
-      + ' et uniquement en ' + langue
-      + '. ALLER AU BOUT — livre une réponse 100 % complète sans abréger, et ferme tous les blocs de code ouverts.</consigne>';
+    return '<consigne>AVANT DE RÉPONDRE : LANGUE — réponds STRICTEMENT en ' + cible
+      + ' (jamais en espagnol, anglais ou autre langue même si du code ou des résultats d\'outils sont dans une autre langue). '
+      + 'ALLER AU BOUT — livre une réponse 100 % complète sans abréger, et ferme tous les blocs de code ouverts.</consigne>';
   }
 
   /**

@@ -2440,7 +2440,7 @@ const serveur = http.createServer(async (req, res) => {
         /* v1.5 : preuve matérielle que c'est BIEN Firefox — moteur, version
            réelle (userAgent de la page) et exécutable lancé. nav_pret = un
            Firefox vivant est déjà là : le prochain ouvrir ne coûtera rien. */
-        nav_moteur: pw ? 'firefox' : null,
+        nav_moteur: pw ? navMoteurReel : null,
         nav_version: navVersion || null,
         nav_exec: navExec || null,
         nav_pret: navPret(),

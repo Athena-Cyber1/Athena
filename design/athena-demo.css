@@ -3964,10 +3964,21 @@ button:active:not(:disabled),
   .composeur-carte.composeur-pill .btn-modele { max-width: 86px; }
 }
 
-/* Suppression définitive de l'ancien HUD interpréteur et du bandeau #navigateur-info */
+/* Suppression définitive de l'ancien HUD interpréteur ; #navigateur-info n'apparaît qu'en cas d'erreur réelle */
 #interpreteur,
-#navigateur-info {
+#navigateur-info:not(.erreur) {
   display: none !important;
+}
+#navigateur-info.erreur {
+  display: block;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink, #e5e7eb);
+  background: var(--bg-elev-2, rgba(255, 255, 255, 0.06));
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  word-break: break-word;
 }
 
 /* Vue 2 : Explorateur de fichiers centré au milieu de l'écran, sans flou arrière */
