@@ -12,10 +12,37 @@
     'read', 'athena-read', 'read_file',
     'grep', 'athena-grep',
     'list', 'athena-list', 'list_dir',
+    'outline', 'athena-outline', 'outline_file',
+    'search_files', 'athena-search-files',
     'research', 'athena-research', 'delegate_research',
     'subagent', 'athena-subagent', 'spawn_subagent',
     'athena-subagent-check', 'check_subagent',
   ]);
+
+  const FILE_MUTATION_KINDS = new Set([
+    'write', 'athena-file', 'write_file',
+    'patch', 'athena-patch', 'patch_file',
+    'edit', 'athena-edit', 'edit_file',
+  ]);
+
+  /**
+   * Normalise un chemin cible d'outil pour détecter les mutations disjointes.
+   * @param {any} item
+   * @returns {string}
+   */
+  function targetPathOf(item) {
+    if (!item || typeof item !== 'object') return '';
+    const raw = item.path || item.chemin || item.fichier || item.file || (item.args && (item.args.path || item.args.chemin || item.args.fichier));
+    return raw ? String(raw).trim().replace(/\\/g, '/').toLowerCase() : '';
+  }
+
+  /**
+   * @param {string} kind
+   * @returns {boolean}
+   */
+  function isFileMutationTool(kind) {
+    return FILE_MUTATION_KINDS.has(String(kind || '').trim().toLowerCase());
+  }
 
   const CODE_EXT_RE = /\.(?:js|cjs|mjs|ts|tsx|jsx|rs|py|go|html|htm|css|scss|json|sql|sh|ps1)$/i;
 
@@ -41,23 +68,34 @@
    */
   function planToolBatches(items) {
     if (!Array.isArray(items) || items.length === 0) return [];
-    /** @type {Array<{ parallel: boolean, items: Array<T & { kind: string }> }>} */
+    /** @type {Array<{ parallel: boolean, items: Array<T & { kind: string }>, paths?: Set<string> }>} */
     const batches = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (!it) continue;
       if (isReadOnlyTool(it.kind)) {
         const last = batches[batches.length - 1];
-        if (last && last.parallel) {
+        if (last && last.parallel && !last.paths) {
           last.items.push(it);
         } else {
           batches.push({ parallel: true, items: [it] });
+        }
+      } else if (isFileMutationTool(it.kind)) {
+        const p = targetPathOf(it);
+        const last = batches[batches.length - 1];
+        if (p && last && last.parallel && last.paths && !last.paths.has(p)) {
+          last.items.push(it);
+          last.paths.add(p);
+        } else if (p) {
+          batches.push({ parallel: true, items: [it], paths: new Set([p]) });
+        } else {
+          batches.push({ parallel: false, items: [it] });
         }
       } else {
         batches.push({ parallel: false, items: [it] });
       }
     }
-    return batches;
+    return batches.map((b) => ({ parallel: b.parallel, items: b.items }));
   }
 
   /**
@@ -240,10 +278,55 @@
     };
   }
 
+  /**
+   * Détecte une boucle de répétition (même outil + mêmes arguments >= 2 fois sans édition).
+   * @param {Array<{ kind?: string, argsKey?: string }>} history
+   * @param {string} kind
+   * @param {any} args
+   * @returns {{ looping: boolean, warning: string }}
+   */
+  function detectToolLoop(history, kind, args) {
+    const k = String(kind || '').trim().toLowerCase();
+    const key = typeof args === 'string' ? args.trim() : JSON.stringify(args || {});
+    if (!Array.isArray(history) || !k) return { looping: false, warning: '' };
+    let count = 0;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      if (!h) continue;
+      const hk = String(h.kind || '').trim().toLowerCase();
+      if (isFileMutationTool(hk)) break;
+      if (hk === k && String(h.argsKey || '') === key) count++;
+    }
+    if (count >= 1) {
+      return {
+        looping: true,
+        warning: `[ANTI-BOUCLE] L'outil "${k}" vient déjà d'être appelé avec exactement les mêmes arguments sans modification intermédiaire — change d'approche ou conclus.`,
+      };
+    }
+    return { looping: false, warning: '' };
+  }
+
+  /**
+   * Budget de tours adaptatif selon la complexité de la tâche + seuil d'avertissement (80 %).
+   * @param {{ fileCount?: number, hasTools?: boolean, isHard?: boolean }} [hints]
+   * @returns {{ maxTurns: number, warnAtTurn: number }}
+   */
+  function computeAdaptiveTurnBudget(hints) {
+    const h = hints || {};
+    let maxTurns = 8;
+    if (h.hasTools) maxTurns = 12;
+    if (h.isHard || (h.fileCount && h.fileCount >= 3)) maxTurns = 18;
+    if (h.fileCount && h.fileCount >= 6) maxTurns = 24;
+    return { maxTurns, warnAtTurn: Math.max(1, Math.floor(maxTurns * 0.8)) };
+  }
+
   const api = {
     isReadOnlyTool,
+    isFileMutationTool,
     planToolBatches,
     executeToolBatches,
+    detectToolLoop,
+    computeAdaptiveTurnBudget,
     evaluateSelfVerifyGate,
     resetSelfVerify,
     shouldCompact,
