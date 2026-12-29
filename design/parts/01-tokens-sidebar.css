@@ -315,33 +315,6 @@ a:hover { text-decoration: underline; }
   border-color: var(--marque);
 }
 
-.side-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.side-nav-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--rayon-s);
-  background: transparent;
-  color: var(--texte-doux);
-  font-size: 0.875rem;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 140ms var(--ease), color 140ms var(--ease);
-}
-.side-nav-item:hover,
-.side-nav-item.active {
-  background: var(--carte-doux);
-  color: var(--texte);
-}
-
 .side-bloc {
   flex: 1 1 auto;
   min-height: 0;
@@ -362,7 +335,6 @@ a:hover { text-decoration: underline; }
   color: var(--texte-muet);
 }
 
-.filtre-discussions,
 .plier {
   width: 26px;
   height: 26px;
@@ -374,7 +346,6 @@ a:hover { text-decoration: underline; }
   place-items: center;
   cursor: pointer;
 }
-.filtre-discussions:hover,
 .plier:hover {
   background: var(--carte-doux);
   color: var(--texte);
