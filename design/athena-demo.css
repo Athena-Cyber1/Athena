@@ -6227,26 +6227,154 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
 }
 
 /* ============================================================================
-   Live Plan Checklist Card (#athena-plan-card) — compact, fidèle au design
+   Live Plan Checklist Card (#athena-plan-card) — spacieux, coloré & fluide 60fps
    ============================================================================ */
 .athena-plan-card {
-  width: min(calc(100% - 36px), calc(var(--colonne) - 24px));
-  margin: 0 auto 4px;
-  padding: 7px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--bord);
-  background: var(--carte);
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.14);
-  max-height: 124px;
+  position: relative;
+  width: min(calc(100% - 28px), var(--colonne));
+  margin: 0 auto 10px;
+  padding: 12px 16px 13px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--bord-fort) 85%, transparent);
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(56, 189, 248, 0.08), transparent 55%),
+    radial-gradient(100% 100% at 100% 0%, rgba(99, 102, 241, 0.07), transparent 55%),
+    var(--carte);
+  box-shadow: 0 8px 28px -8px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  max-height: 290px;
   overflow-y: auto;
-  animation: athenaPlanReveal 160ms var(--ease-out, ease-out) both;
+  will-change: transform, opacity;
+  animation: athenaPlanReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: border-color 280ms ease, box-shadow 280ms ease, background 320ms ease;
 }
-:root[data-theme="clair"] .athena-plan-card {
-  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.05);
+.athena-plan-card.is-active {
+  border-color: rgba(56, 189, 248, 0.32);
+  box-shadow: 0 10px 30px -10px rgba(56, 189, 248, 0.18), 0 1px 0 rgba(56, 189, 248, 0.08) inset;
+}
+.athena-plan-card.is-complete {
+  border-color: rgba(16, 185, 129, 0.34);
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(16, 185, 129, 0.11), transparent 60%),
+    var(--carte);
+  box-shadow: 0 10px 30px -10px rgba(16, 185, 129, 0.16);
+}
+html[data-theme="light"] .athena-plan-card {
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(59, 130, 246, 0.06), transparent 55%),
+    radial-gradient(100% 100% at 100% 0%, rgba(99, 102, 241, 0.05), transparent 55%),
+    var(--carte);
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.10);
+}
+html[data-theme="light"] .athena-plan-card.is-complete {
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(16, 185, 129, 0.09), transparent 60%),
+    var(--carte);
 }
 @keyframes athenaPlanReveal {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.athena-plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 9px;
+}
+.athena-plan-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.athena-plan-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+  transition: background-color 260ms ease, box-shadow 260ms ease;
+}
+.athena-plan-card.is-active .athena-plan-live-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55);
+  animation: athenaPlanHalo 1.8s ease-out infinite;
+}
+.athena-plan-card.is-complete .athena-plan-live-dot {
+  background: #10b981;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
+}
+@keyframes athenaPlanHalo {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(56, 189, 248, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+.athena-plan-heading {
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--texte);
+}
+.athena-plan-pct {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  transition: background-color 260ms ease, color 260ms ease;
+}
+.athena-plan-card.is-complete .athena-plan-pct {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+html[data-theme="light"] .athena-plan-pct {
+  background: rgba(37, 99, 235, 0.10);
+  color: #2563eb;
+}
+html[data-theme="light"] .athena-plan-card.is-complete .athena-plan-pct {
+  background: rgba(5, 150, 105, 0.12);
+  color: #059669;
+}
+.athena-plan-progress {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texte) 10%, transparent);
+  overflow: hidden;
+  margin-bottom: 11px;
+}
+.athena-plan-progress-fill {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #3b82f6 0%, #38bdf8 50%, #6366f1 100%);
+  will-change: transform;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), background 320ms ease;
+}
+.athena-plan-card.is-active .athena-plan-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.38) 50%, transparent 100%);
+  animation: athenaPlanShimmer 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.athena-plan-card.is-complete .athena-plan-progress-fill {
+  background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+}
+@keyframes athenaPlanShimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
 }
 .athena-plan-list {
   list-style: none;
@@ -6254,46 +6382,80 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 .athena-plan-step {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.76rem;
-  line-height: 1.32;
+  gap: 11px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  line-height: 1.42;
   min-width: 0;
+  border: 1px solid transparent;
+  transition: background-color 220ms ease, border-color 220ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: athenaPlanStepIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--step-i, 0) * 35ms);
+}
+@keyframes athenaPlanStepIn {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.athena-plan-step.status-in_progress {
+  background: rgba(56, 189, 248, 0.10);
+  border-color: rgba(56, 189, 248, 0.26);
+}
+html[data-theme="light"] .athena-plan-step.status-in_progress {
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(59, 130, 246, 0.22);
+}
+.athena-plan-step.status-done {
+  background: rgba(16, 185, 129, 0.05);
+}
+.athena-plan-step.just-done .athena-plan-ico {
+  animation: athenaPlanCheckPop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes athenaPlanCheckPop {
+  0% { transform: scale(0.65); }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); }
 }
 .athena-plan-ico {
-  width: 13px;
-  height: 13px;
-  flex: 0 0 13px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .athena-plan-svg {
-  width: 13px;
-  height: 13px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: var(--texte-muet);
-  stroke-width: 1.35;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: stroke 240ms ease, fill 240ms ease;
 }
 .athena-plan-step.status-done .athena-plan-svg {
-  opacity: 0.62;
+  stroke: #10b981;
+  fill: rgba(16, 185, 129, 0.14);
 }
 .athena-plan-step.status-pending .athena-plan-svg {
+  stroke: var(--texte-doux);
   opacity: 0.72;
 }
 .athena-plan-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  transition: color 220ms ease;
 }
 .athena-plan-step.status-done .athena-plan-title {
-  color: var(--texte-muet);
+  color: var(--texte-doux);
   font-weight: 400;
 }
 .athena-plan-step.status-in_progress .athena-plan-title {
@@ -6302,36 +6464,36 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
 }
 .athena-plan-step.status-pending .athena-plan-title {
   color: var(--texte);
-  font-weight: 500;
-  opacity: 0.9;
+  font-weight: 450;
 }
 .athena-plan-step.status-skipped .athena-plan-title {
   color: var(--texte-muet);
   text-decoration: line-through;
-  opacity: 0.6;
+  opacity: 0.65;
 }
 .athena-plan-dots {
   display: grid;
-  grid-template-columns: repeat(2, 3px);
-  grid-template-rows: repeat(2, 3px);
-  gap: 2px;
-  width: 8px;
-  height: 8px;
+  grid-template-columns: repeat(2, 4px);
+  grid-template-rows: repeat(2, 4px);
+  gap: 2.5px;
+  width: 11px;
+  height: 11px;
 }
 .athena-plan-dot {
-  width: 3px;
-  height: 3px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
-  background: var(--texte);
-  opacity: 0.32;
-  animation: athenaPlanDotPulse 1.2s ease-in-out infinite;
+  background: #38bdf8;
+  opacity: 0.35;
+  will-change: opacity, transform;
+  animation: athenaPlanDotPulse 1.15s ease-in-out infinite;
 }
-.athena-plan-dot:nth-child(2) { animation-delay: 0.18s; }
-.athena-plan-dot:nth-child(4) { animation-delay: 0.36s; }
-.athena-plan-dot:nth-child(3) { animation-delay: 0.54s; }
+.athena-plan-dot:nth-child(2) { animation-delay: 0.16s; background: #60a5fa; }
+.athena-plan-dot:nth-child(4) { animation-delay: 0.32s; background: #818cf8; }
+.athena-plan-dot:nth-child(3) { animation-delay: 0.48s; background: #38bdf8; }
 @keyframes athenaPlanDotPulse {
-  0%, 100% { opacity: 0.28; transform: scale(0.92); }
-  45% { opacity: 1; transform: scale(1.06); }
+  0%, 100% { opacity: 0.28; transform: scale(0.86); }
+  45% { opacity: 1; transform: scale(1.14); }
 }
 
 /* ============================================================================
@@ -6435,30 +6597,47 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
   gap: 6px;
 }
 
-/* Repli 1-ligne du Plan Checklist (.athena-plan-toggle) */
-.athena-plan-card {
-  position: relative;
-}
+/* Repli fluide du Plan Checklist (.athena-plan-toggle) */
 .athena-plan-toggle {
-  position: absolute;
-  top: 6px;
-  right: 9px;
-  border: none;
-  background: transparent;
-  color: var(--texte-muet);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--bord-fort);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fond) 45%, transparent);
+  color: var(--texte-doux);
   font-family: var(--mono);
-  font-size: 0.68rem;
-  padding: 2px 5px;
-  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 500;
   cursor: pointer;
-  transition: color 120ms ease, background-color 120ms ease;
+  flex-shrink: 0;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .athena-plan-toggle:hover {
   color: var(--texte);
-  background: var(--carte-doux);
+  background: var(--survol);
+  border-color: rgba(56, 189, 248, 0.4);
 }
-.athena-plan-card .athena-plan-list {
-  padding-right: 36px;
+.athena-plan-toggle:active {
+  transform: scale(0.95);
+}
+.athena-plan-chev {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.athena-plan-card.is-collapsed .athena-plan-chev {
+  transform: rotate(-90deg);
+}
+.athena-plan-card.is-collapsed .athena-plan-list {
+  opacity: 0.92;
 }
 
 /* Aperçu HTML + barre d'erreur console intégrée + éditeur ATHENA.md inline */
@@ -6727,4 +6906,98 @@ html[data-theme="light"] #hud-dossiers:not([hidden]) {
 }
 html[data-theme="light"] .rside-fichiers {
   background: rgba(15, 23, 42, 0.36);
+}
+
+/* ============================================================================
+ * v8 — Dynamisme couleur & fluidité 60fps globale (GPU transform/opacity uniquement)
+ * ============================================================================ */
+
+/* Halo subtil du composeur actif */
+.composeur-carte.composeur-pill {
+  transition: border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.composeur-carte.composeur-pill:focus-within {
+  border-color: rgba(96, 165, 250, 0.45);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12), 0 8px 30px -10px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="light"] .composeur-carte.composeur-pill:focus-within {
+  border-color: rgba(37, 99, 235, 0.42);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.10), 0 8px 24px -8px rgba(15, 23, 42, 0.12);
+}
+
+/* Retour tactile ressort 60fps sur tous les contrôles clés */
+.btn-nouvelle,
+.composeur-action-pill,
+.rside-tab-pill,
+.rside-menu-item,
+.side-item.conversation-item,
+.bui-nav-item,
+.hud-item,
+.rside-memory-presets button {
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.btn-nouvelle:active,
+.composeur-action-pill:active,
+.rside-tab-pill:active,
+#btn:active:not(:disabled),
+#attacher:active,
+#btn-contexte:active,
+.rside-memory-presets button:active {
+  transform: scale(0.95);
+}
+
+/* Jauge de contexte fluide & légèrement lumineuse */
+#contexte-ring-fill {
+  transition: stroke-dashoffset 450ms cubic-bezier(0.22, 1, 0.36, 1), stroke 300ms ease;
+}
+
+/* Accent subtil sur la discussion active & survol sidebar */
+.side-item.conversation-item.actif,
+.side-item.conversation-item[aria-current="page"] {
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.14), rgba(99, 102, 241, 0.06));
+  border-left: 2px solid #3b82f6;
+}
+
+/* Bouton Envoyer prêt : léger accent lumineux vif (indigo → bleu) */
+.composeur-carte:has(#saisie:not(:placeholder-shown)) #btn:not([aria-label*="Arrêter"]) {
+  background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
+}
+.composeur-carte:has(#saisie:not(:placeholder-shown)) #btn:not([aria-label*="Arrêter"]):hover {
+  opacity: 0.96;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(59, 130, 246, 0.45);
+}
+
+/* Dots de réflexion "working" légèrement colorés et fluides */
+.bui-agent-thinking-dot {
+  will-change: opacity, transform;
+}
+#athena-agent-working .bui-agent-thinking-dot:nth-child(3n+1) { background: #60a5fa; }
+#athena-agent-working .bui-agent-thinking-dot:nth-child(3n+2) { background: #818cf8; }
+#athena-agent-working .bui-agent-thinking-dot:nth-child(3n)   { background: #38bdf8; }
+
+/* Respect strict de prefers-reduced-motion et de l'option Réduire les animations */
+@media (prefers-reduced-motion: reduce) {
+  .athena-plan-card,
+  .athena-plan-step,
+  .athena-plan-dot,
+  .athena-plan-live-dot,
+  .athena-plan-progress-fill::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+html[data-reduce-motion="true"] .athena-plan-card,
+html[data-reduce-motion="true"] .athena-plan-step,
+html[data-reduce-motion="true"] .athena-plan-dot,
+html[data-reduce-motion="true"] .athena-plan-live-dot,
+html[data-reduce-motion="true"] .athena-plan-progress-fill::after {
+  animation: none !important;
+  transition: none !important;
 }
