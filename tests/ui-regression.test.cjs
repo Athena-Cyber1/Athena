@@ -119,9 +119,10 @@ run('JS invariants: zéro octet NUL, athena-write, tiroir animé, code mort purg
   const chatBuf = fs.readFileSync(path.join(ROOT, 'docs', 'chat-demo.js'));
   assert.strictEqual(chatBuf.includes(0), false, 'octet NUL présent dans chat-demo.js');
   const chatJs = chatBuf.toString('utf8');
+  const chatMdJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-markdown.js'), 'utf8');
   assert.ok(chatJs.includes("basBloc === 'athena-write'"), 'alias athena-write manquant');
   assert.ok(!chatJs.includes('/api/entrainer'), 'code mort /api/entrainer encore présent');
-  assert.ok(chatJs.includes('outil-tiroir-inner'), 'tiroir animé .outil-tiroir-inner manquant');
+  assert.ok((chatJs + chatMdJs).includes('outil-tiroir-inner'), 'tiroir animé .outil-tiroir-inner manquant');
   assert.ok(chatJs.includes('details.hidden = true;'), 'réflexion non masquée par défaut');
 });
 
