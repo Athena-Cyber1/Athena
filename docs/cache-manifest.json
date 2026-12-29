@@ -1,5 +1,5 @@
 {
-  "version": "20261229e",
+  "version": "20261229f",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "1296e1e3e2ba1989",
@@ -23,7 +23,8 @@
     "./api-compaction.js": "e21df3e06de0d983",
     "./api-transport.js": "4022149074b61418",
     "./api-tools.js": "5ff3300f6c6f2f9a",
-    "./api-shim.js": "fd0e5fdaa31f43dc",
+    "./api-agent-relay.js": "3ee0c2bc780b1865",
+    "./api-shim.js": "115ec75d13ffa7cc",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
     "./file-viewer.js": "bee54cd1f9b664be",
