@@ -1,5 +1,5 @@
 {
-  "version": "20261229d",
+  "version": "20261229e",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "1296e1e3e2ba1989",
@@ -44,7 +44,7 @@
     "./git-memory.js": "b5b6c19fbba87ea4",
     "./pty-terminal.js": "19ef9d023192239c",
     "./button-guard.js": "eac9ee41b37ec7b6",
-    "./selftest-overlay.js": "1853216322deafdc",
+    "./selftest-overlay.js": "b54258b0723388f8",
     "./orchestrator.js": "38f19ca8a0c78aa7"
   }
 }

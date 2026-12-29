@@ -3,6 +3,16 @@
   'use strict';
   if (typeof window === 'undefined' || !/[?&]selftest=1(?:&|$)/.test(window.location.search)) return;
 
+  const jsErrors = [];
+  window.addEventListener('error', (ev) => {
+    jsErrors.push(`ERR ${ev.message || 'unknown'}`);
+    if (jsErrors.length > 5) jsErrors.shift();
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    jsErrors.push(`REJ ${ev.reason ? String(ev.reason).slice(0, 80) : 'unknown'}`);
+    if (jsErrors.length > 5) jsErrors.shift();
+  });
+
   function findClipper(el) {
     if (!el || el.hidden) return null;
     const rect = el.getBoundingClientRect();
@@ -41,6 +51,7 @@
     });
     const paused = (document.getAnimations ? document.getAnimations({ subtree: true }) : []).filter((a) => a.playState === 'paused');
     if (paused.length) issues.push(`${paused.length} animation(s) en pause`);
+    if (jsErrors.length) issues.push(...jsErrors.slice(-3));
     return issues;
   }
 

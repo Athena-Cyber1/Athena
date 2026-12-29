@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "description": "Matrice déclarative des scénarios JS critiques Athéna pour tests/js-smoke-runner.cjs.",
+  "scenarios": [
+    {
+      "id": "bootstrap-modules",
+      "label": "Chargement des modules globaux sans erreur JS",
+      "kind": "bootstrap",
+      "expectGlobals": [
+        "document",
+        "window"
+      ],
+      "forbidUnhandledRejections": true
+    },
+    {
+      "id": "stream-ok",
+      "label": "Envoi prompt -> cycle athena-gen-en-cours -> rendu message",
+      "kind": "ui-chat",
+      "prompt": "Dis juste bonjour",
+      "expectGenLock": true,
+      "mockResponse": "Bonjour ! Tout fonctionne correctement."
+    },
+    {
+      "id": "stream-stop",
+      "label": "Bouton Stop -> arrêt propre et retrait du verrou athena-gen-en-cours",
+      "kind": "stop-lock",
+      "expectGenLockCleared": true
+    },
+    {
+      "id": "tool-update-plan",
+      "label": "API Plan Checklist (plan-ui.js) synchronise les étapes",
+      "kind": "plan-ui",
+      "steps": [
+        { "id": "s1", "title": "Étape 1", "status": "completed" },
+        { "id": "s2", "title": "Étape 2", "status": "in_progress" }
+      ]
+    },
+    {
+      "id": "provider-error",
+      "label": "Erreur réseau / API 500 mockée gérée sans exception non capturée",
+      "kind": "provider-error",
+      "statusCode": 500
+    }
+  ]
+}

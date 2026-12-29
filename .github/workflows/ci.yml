@@ -26,6 +26,8 @@ jobs:
         run: npx playwright install chromium
       - name: Run UI Smoke Browser (buttons, clipping, animations)
         run: npm run test:smoke
+      - name: Run JS Static Guard & JS Smoke Runner
+        run: npm run guard:js && npm run test:smoke:js
       - name: Upload UI Smoke failure screenshots
         if: failure()
         uses: actions/upload-artifact@v4

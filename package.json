@@ -14,6 +14,8 @@
     "bench:models": "node tools/bench-models.js",
     "test:ui": "node tests/ui-regression.test.cjs",
     "test:smoke": "node tests/ui-smoke-browser.cjs",
+    "test:smoke:js": "node tests/js-smoke-runner.cjs",
+    "guard:js": "node tools/js-guard.js",
     "guard:css": "node tools/css-guard.js",
     "guard:buttons": "node tools/button-guard.js",
     "audit:css": "node tools/css-audit.js",
