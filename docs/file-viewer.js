@@ -83,6 +83,7 @@
     if (/^(csv|tsv)$/.test(ext)) return 'csv';
     if (/^(md|markdown|mdx)$/.test(ext)) return 'markdown';
     if (/^(html?|xhtml)$/.test(ext)) return 'html';
+    if (ext === 'json') return 'json';
     if (/^(docx|xlsx|odt)$/.test(ext)) return ext;
     if (f && f.hex_apercu) return 'binary';
     return 'code';
@@ -439,20 +440,30 @@
         return;
       }
 
-      if (estSvg && modeApercu && blobUrl) {
-        var wrapS = document.createElement('div');
-        wrapS.className = 'rside-media-wrap';
-        var imgS = document.createElement('img');
-        imgS.className = 'rside-media-img';
-        imgS.src = blobUrl;
-        imgS.alt = f.nom || chemin;
-        imgS.addEventListener('click', function () { imgS.classList.toggle('zoom-100'); });
-        var metaS = document.createElement('div');
-        metaS.className = 'rside-media-meta';
-        metaS.textContent = 'SVG vectoriel' + (f.octets ? (' · ' + formaterOctets(f.octets)) : '');
-        wrapS.append(imgS, metaS);
-        body.appendChild(wrapS);
-        return;
+      if (estSvg && modeApercu && (blobUrl || contenu)) {
+        var svgUrl = blobUrl;
+        if (!svgUrl && contenu) {
+          try {
+            revokeActiveBlob();
+            activeBlobUrl = URL.createObjectURL(new Blob([contenu], { type: 'image/svg+xml' }));
+            svgUrl = activeBlobUrl;
+          } catch (_) { svgUrl = null; }
+        }
+        if (svgUrl) {
+          var wrapS = document.createElement('div');
+          wrapS.className = 'rside-media-wrap';
+          var imgS = document.createElement('img');
+          imgS.className = 'rside-media-img';
+          imgS.src = svgUrl;
+          imgS.alt = f.nom || chemin;
+          imgS.addEventListener('click', function () { imgS.classList.toggle('zoom-100'); });
+          var metaS = document.createElement('div');
+          metaS.className = 'rside-media-meta';
+          metaS.textContent = 'SVG vectoriel' + (f.octets ? (' · ' + formaterOctets(f.octets)) : '');
+          wrapS.append(imgS, metaS);
+          body.appendChild(wrapS);
+          return;
+        }
       }
 
       if (estPdf) {
@@ -492,6 +503,21 @@
           tbl.appendChild(tbody);
           wrapC.appendChild(tbl);
           body.appendChild(wrapC);
+          return;
+        }
+      }
+
+      if (cat === 'json') {
+        try {
+          var prettyJson = JSON.stringify(JSON.parse(contenu), null, 2);
+          rendreCodeLignes(prettyJson, 'json');
+          return;
+        } catch (errJson) {
+          var jsonErrBar = document.createElement('div');
+          jsonErrBar.className = 'rside-preview-errbar';
+          jsonErrBar.textContent = 'JSON invalide : ' + String((errJson && errJson.message) || errJson);
+          body.appendChild(jsonErrBar);
+          rendreCodeLignes(contenu, 'json');
           return;
         }
       }

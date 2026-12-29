@@ -4425,6 +4425,17 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
         }
       } catch (_) {}
     }
+    const contenuVisuel = contenuFallback != null ? contenuFallback : (sb.vfs && sb.vfs.get(chemin) ? sb.vfs.get(chemin).contenu : null);
+    if (/\.(html?|svg|json)$/i.test(chemin) && contenuVisuel != null && typeof ouvrirCodeDansSidebar === 'function') {
+      try {
+        ouvrirCodeDansSidebar({
+          chemin,
+          nom: chemin.split(/[\\/]/).pop() || chemin,
+          contenu: contenuVisuel,
+          octets: contenuVisuel.length,
+        });
+      } catch (_) {}
+    }
     const res = await sb.executerFichierSandbox(chemin, contenuFallback != null ? { contenu: contenuFallback } : undefined);
     return finir({
       commande,
