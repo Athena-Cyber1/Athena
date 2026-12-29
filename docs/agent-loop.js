@@ -59,6 +59,47 @@
   }
 
   /**
+   * Réordonne en sécurité les lectures pures indépendantes avant les mutations disjointes :
+   * `[read(A), write(B), read(C)]` devient `[read(A), read(C), write(B)]`.
+   * Une lecture qui cible le même chemin qu'une mutation précédente n'est PAS déplacée.
+   * @template T
+   * @param {Array<T & { kind: string }>} items
+   * @returns {Array<T & { kind: string }>}
+   */
+  function reorderIndependentReads(items) {
+    if (!Array.isArray(items) || items.length < 3) return items || [];
+    /** @type {Array<T & { kind: string }>} */
+    const reads = [];
+    /** @type {Array<T & { kind: string }>} */
+    const rest = [];
+    /** @type {Set<string>} */
+    const mutatedPaths = new Set();
+    let seenNonFileMutation = false;
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it) continue;
+      if (isReadOnlyTool(it.kind)) {
+        const p = targetPathOf(it);
+        if (!seenNonFileMutation && (!p || !mutatedPaths.has(p))) {
+          reads.push(it);
+        } else {
+          rest.push(it);
+        }
+      } else if (isFileMutationTool(it.kind)) {
+        const p = targetPathOf(it);
+        if (p) mutatedPaths.add(p);
+        else seenNonFileMutation = true;
+        rest.push(it);
+      } else {
+        seenNonFileMutation = true;
+        rest.push(it);
+      }
+    }
+    return reads.concat(rest);
+  }
+
+  /**
    * Regroupe une séquence d'actions en vagues :
    * - Les actions lecture seule consécutives forment un lot parallèle (`parallel: true`).
    * - Chaque action mutatrice (écriture, patch, edit, shell, run, navigateur) reste séquentielle (`parallel: false`).
@@ -68,10 +109,11 @@
    */
   function planToolBatches(items) {
     if (!Array.isArray(items) || items.length === 0) return [];
+    const ordered = reorderIndependentReads(items);
     /** @type {Array<{ parallel: boolean, items: Array<T & { kind: string }>, paths?: Set<string> }>} */
     const batches = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
+    for (let i = 0; i < ordered.length; i++) {
+      const it = ordered[i];
       if (!it) continue;
       if (isReadOnlyTool(it.kind)) {
         const last = batches[batches.length - 1];

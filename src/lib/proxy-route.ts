@@ -7,6 +7,19 @@ const JSON_NO_STORE = {
   "Cache-Control": "no-store",
 };
 
+function erreurProxy(
+  erreur: string,
+  status: number,
+  code: string,
+  retryable: boolean,
+  extra?: Record<string, unknown>,
+): Response {
+  return Response.json(
+    { erreur, code, retryable, ...(extra ?? {}) },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
 interface ProxyGetOptions {
   /** Chemin sur l'agent local (ex: "/list"). */
   chemin: string;
@@ -32,7 +45,7 @@ export async function proxyAgentGet(req: Request, opts: ProxyGetOptions): Promis
   if (!refus.ok) return reponseRefus(refus.raison ?? "origine non autorisée");
   const u = new URL(req.url);
   if (opts.exigeChemin && !u.searchParams.get("chemin") && !u.searchParams.get("path")) {
-    return Response.json({ erreur: "paramètre chemin requis" }, { status: 400 });
+    return erreurProxy("paramètre chemin requis", 400, "PARAM_MANQUANT", false);
   }
   try {
     const r = await fetch(`${AGENT_LOCAL_URL}${opts.chemin}${u.search}`, {
@@ -44,7 +57,7 @@ export async function proxyAgentGet(req: Request, opts: ProxyGetOptions): Promis
     const txt = await r.text();
     return new Response(txt, { status: r.status, headers: JSON_NO_STORE });
   } catch {
-    return Response.json({ erreur: "Agent local injoignable", port: 3020 }, { status: 503 });
+    return erreurProxy("Agent local injoignable", 503, "AGENT_INJOIGNABLE", true, { port: 3020 });
   }
 }
 
