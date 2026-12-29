@@ -117,6 +117,7 @@ this.status = init.status || 200;
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-transport.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-tools.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-agent-relay.js'), 'utf8'));
+  w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-cascade.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-shim.js'), 'utf8'));
   return { w, appels };
 }
@@ -348,6 +349,7 @@ w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-compaction.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-transport.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-tools.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-agent-relay.js'), 'utf8'));
+w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-cascade.js'), 'utf8'));
 w5.eval(fs.readFileSync(path.join(REPO, 'docs', 'api-shim.js'), 'utf8'));
 
 /* 6. Garde CoT vomi (§8.5-2) : helper nettoyageCot. */

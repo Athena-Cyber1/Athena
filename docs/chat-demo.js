@@ -4722,7 +4722,22 @@ function autoExecBlocs(bulleEl, opts) {
                 ? 'athena-run'
                 : 'athena-exec',
       }));
-      const batchRes = await window.AthenaAgentLoop.executeToolBatches(tagged, executerItem);
+      const hist = (window.__athenaToolHist = Array.isArray(window.__athenaToolHist) ? window.__athenaToolHist : []);
+      const batchRes = await window.AthenaAgentLoop.executeToolBatches(tagged, async (it) => {
+        const argsKey = String((it.codeEl && it.codeEl.textContent) || '').trim();
+        let loopAlert = '';
+        if (typeof window.AthenaAgentLoop.detectToolLoop === 'function') {
+          const chk = window.AthenaAgentLoop.detectToolLoop(hist, it.kind, argsKey);
+          if (chk && chk.looping) loopAlert = chk.warning;
+        }
+        hist.push({ kind: it.kind, argsKey });
+        if (hist.length > 40) hist.shift();
+        const d = await executerItem(it);
+        if (d && loopAlert && typeof d.sortie === 'string' && !d.sortie.includes('[ANTI-BOUCLE]')) {
+          d.sortie = `${loopAlert}\n${d.sortie}`;
+        }
+        return d;
+      });
       for (const d of batchRes) if (d) resultats.push(d);
     } else {
       const lectures = aLancer.filter((it) => it.pre.classList.contains('read-bloc'));

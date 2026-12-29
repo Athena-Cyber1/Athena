@@ -1,5 +1,5 @@
 {
-  "version": "20261229g",
+  "version": "20261229h",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "1296e1e3e2ba1989",
@@ -24,7 +24,8 @@
     "./api-transport.js": "4022149074b61418",
     "./api-tools.js": "5ff3300f6c6f2f9a",
     "./api-agent-relay.js": "3ee0c2bc780b1865",
-    "./api-shim.js": "115ec75d13ffa7cc",
+    "./api-cascade.js": "58d3ac4ab9496eca",
+    "./api-shim.js": "eca8d883dd025b2f",
     "./vendor/hljs/highlight.min.js": "c4a399dd6f488bc9",
     "./vendor/hljs/languages/powershell.min.js": "8357484cd585fb36",
     "./file-viewer.js": "bee54cd1f9b664be",
@@ -39,7 +40,7 @@
     "./comments-ui.js": "16c3fdb3706a7233",
     "./markdown-utils.js": "aad8c7ee17816d56",
     "./settings-ui.js": "88aba90e8c487e0e",
-    "./chat-demo.js": "9b33bee9a4d27b2b",
+    "./chat-demo.js": "fa26b7f9720e4d9a",
     "./browser-panel.js": "f7450ffd893d5533",
     "./ux-plus.js": "4c4728783be9c3ae",
     "./git-memory.js": "b5b6c19fbba87ea4",
