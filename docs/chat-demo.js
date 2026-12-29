@@ -1476,6 +1476,7 @@ function ouvrirConversation(id) {
       } else {
         rendreLot(groupes, null);
       }
+      placerMarqueurCompact(c);
     }
     majBoutonDossierConvo();
     rendreConversations();
@@ -6655,15 +6656,40 @@ function messagesEffectifsPourContexte(convo) {
   return [{ role: 'assistant', content: String(comp.summary), compacted: true }, ...msgs.slice(comp.cutIndex)];
 }
 
-function afficherMarqueurCompact() {
+function placerMarqueurCompact(convo) {
   const zone = document.getElementById('msgs');
   if (!zone) return;
+  zone.querySelectorAll('.msg-compact-marker').forEach((n) => n.remove());
+  const comp = convo && convo.compaction;
+  const msgs = (convo && Array.isArray(convo.messages)) ? convo.messages : [];
+  if (!comp || typeof comp.cutIndex !== 'number' || comp.cutIndex <= 0 || comp.cutIndex > msgs.length) return;
   const el = document.createElement('div');
   el.className = 'msg-compact-marker';
   el.setAttribute('role', 'status');
   el.textContent = 'compact';
   el.style.cssText = 'text-align:center;font-size:11px;letter-spacing:0.06em;text-transform:lowercase;opacity:0.55;margin:10px auto;padding:2px 10px;border-radius:999px;width:fit-content;border:1px solid currentColor;';
-  zone.appendChild(el);
+  // Compter les bulles visuelles (.row) conservées après cutIndex (en ignorant _exec et en regroupant les assistants consécutifs)
+  let keptRows = 0;
+  let prevRole = '';
+  for (let i = comp.cutIndex; i < msgs.length; i++) {
+    const m = msgs[i];
+    if (!m || m._exec) continue;
+    const role = m.role === 'user' ? 'user' : 'assistant';
+    if (role === 'assistant' && prevRole === 'assistant') continue;
+    keptRows++;
+    prevRole = role;
+  }
+  const rows = zone.querySelectorAll(':scope > .row');
+  if (keptRows > 0 && keptRows < rows.length) {
+    zone.insertBefore(el, rows[rows.length - keptRows]);
+  } else if (rows.length > 0 && keptRows === 0) {
+    zone.appendChild(el);
+  }
+}
+
+function afficherMarqueurCompact() {
+  const c = (typeof conversationOuverte === 'function') ? conversationOuverte() : null;
+  placerMarqueurCompact(c);
 }
 
 function preparerHistorique(messages) {
@@ -10087,7 +10113,7 @@ function fermerHudContexte() {
    qui ne feraient pas le compte. */
 function jetonsParRole() {
   const c = conversationOuverte();
-  const msgs = (c && c.messages) || [];
+  const msgs = messagesEffectifsPourContexte(c);
   const jet = (m) => Math.ceil(String((m && m.content) || '').length / 3.5) + 4;
   let vous = 0, modele = 0;
   for (const m of msgs) {
@@ -10232,10 +10258,11 @@ function rendreHudContexte() {
     const right = document.createElement('span');
     right.className = 'ctx-row-right';
     if (cat.compactable && msgs.length > 4) {
+      const dejaCompact = Boolean(c && c.compaction && c.compaction.cutIndex > 0 && c.compaction.cutIndex === Math.max(0, msgs.length - 4));
       const btnC = document.createElement('button');
       btnC.type = 'button';
       btnC.className = 'ctx-compact-btn';
-      btnC.append(icoSvg('minimize'), document.createTextNode('Compacter'));
+      btnC.append(icoSvg('minimize'), document.createTextNode(dejaCompact ? 'compact' : 'Compacter'));
       btnC.title = 'Conserver les 4 derniers échanges et résumer l’ancien historique';
       btnC.addEventListener('click', async (ev) => {
         ev.stopPropagation();
@@ -10245,11 +10272,13 @@ function rendreHudContexte() {
         try {
           const wmObj = (window.AthenaHarness && typeof window.AthenaHarness.lireMemoireTravail === 'function')
             ? window.AthenaHarness.lireMemoireTravail(c.id) : null;
+          const payloadMsgs = messagesEffectifsPourContexte(c)
+            .map((m) => ({ role: m.role, content: String(m.content || '') }));
           const rComp = await fetch('/api/compact', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              messages: c.messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
+              messages: payloadMsgs.length > 4 ? payloadMsgs : c.messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
               model_id: (modeleChoisi && modeleChoisi.id && modeleChoisi.id !== 'auto') ? modeleChoisi.id : '',
               working_memory: wmObj,
               keep_recent: 4,
@@ -10270,11 +10299,11 @@ function rendreHudContexte() {
             };
             c.maj = Date.now();
             try { sauverConversations(); } catch (_) {}
-            afficherMarqueurCompact();
+            placerMarqueurCompact(c);
             rendreHudContexte();
             majBadgeContexte();
             btnC.disabled = false;
-            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
+            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('compact'));
             notifier('compact');
           } else {
             notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
