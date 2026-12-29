@@ -1,8 +1,8 @@
 {
-  "version": "20261229ai",
+  "version": "20261229aj",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
-    "./design/athena-demo.css": "e2406448ef42c296",
+    "./design/athena-demo.css": "907ae138ccdf717b",
     "./tauri-bridge.js": "4d22bb503a15cb9a",
     "./store.js": "ef3a2cf9e0b1e903",
     "./athena-api.js": "7609344601edc656",
@@ -52,7 +52,7 @@
     "./browser-hud.js": "ed98eba6e2607c23",
     "./chat-init.js": "7324b8451339e445",
     "./browser-panel.js": "f7450ffd893d5533",
-    "./ux-plus.js": "b3e6a4fb18050130",
+    "./ux-plus.js": "7989dd006d52b2bf",
     "./git-memory.js": "b5b6c19fbba87ea4",
     "./pty-terminal.js": "19ef9d023192239c",
     "./button-guard.js": "eac9ee41b37ec7b6",

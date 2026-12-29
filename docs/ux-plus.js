@@ -273,7 +273,8 @@
       msgs.scrollTop = msgs.scrollHeight;
       btnBas.hidden = true;
     });
-    document.body.appendChild(btnBas);
+    var hostBas = document.querySelector('main.chat-shell') || document.body;
+    hostBas.appendChild(btnBas);
 
     function majBtnBas() {
       var cible = conteneur.scrollHeight > conteneur.clientHeight + 20 ? conteneur : msgs;
