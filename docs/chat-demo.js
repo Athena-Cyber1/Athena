@@ -4399,7 +4399,8 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
             moteur: 'local-' + (data.interpreteur || 'run'),
           });
         }
-        if (rR.status !== 503 && rR.status !== 502 && data && data.erreur) {
+        const peutFallbackSandbox = Boolean(sb && typeof sb.executerFichierSandbox === 'function' && (dansVfs || sb.estExecutableNavigateur(chemin)));
+        if (rR.status !== 503 && rR.status !== 502 && !(rR.status === 400 && peutFallbackSandbox) && data && data.erreur) {
           return finir({
             commande,
             ok: false,
@@ -4414,7 +4415,17 @@ async function lancerExecutionFichier(texte, bouton, codeEl, opts) {
     } catch (_) { /* agent local absent -> sandbox navigateur */ }
   }
   if (sb && typeof sb.executerFichierSandbox === 'function' && (dansVfs || sb.estExecutableNavigateur(chemin))) {
-    const res = await sb.executerFichierSandbox(chemin);
+    let contenuFallback;
+    if (!dansVfs) {
+      try {
+        const rRead = await appelAgent('/api/read?chemin=' + encodeURIComponent(chemin), { method: 'GET' }, 10000);
+        if (rRead && rRead.ok) {
+          const dRead = await rRead.json().catch(() => null);
+          if (dRead && typeof dRead.contenu === 'string') contenuFallback = dRead.contenu;
+        }
+      } catch (_) {}
+    }
+    const res = await sb.executerFichierSandbox(chemin, contenuFallback != null ? { contenu: contenuFallback } : undefined);
     return finir({
       commande,
       ok: Boolean(res.ok),
