@@ -14,10 +14,10 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http: http://127.0.0.1:* http://localhost:*; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261227x" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261229b" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261227x" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261229b" />
   <style>
     @import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Spectral:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap");
     :root {
@@ -202,39 +202,40 @@
         <!-- Commentaires joints (Code / Aperçu HTML / Navigateur) -->
         <div id="athena-comments-bar" class="athena-comments-bar" role="region" aria-label="Commentaires joints" hidden></div>
 
-        <!-- Composeur Pill + Barre basse contextuelle -->
+        <!-- Composeur 2 lignes asymétrique (saisie pleine largeur + barre d'actions gauche/droite) -->
         <form id="form" class="composeur">
           <div class="composeur-carte composeur-pill" data-layout="pill">
             <div id="file-preview" class="file-preview" aria-live="polite"></div>
+
+            <div class="saisie-zone composeur-haut">
+              <span id="saisie-mirror" class="saisie-mirror" aria-hidden="true"></span>
+              <textarea
+                id="saisie"
+                name="saisie"
+                class="saisie"
+                rows="1"
+                maxlength="100000"
+                autocomplete="off"
+                placeholder="Écris un message à Athéna…"
+                aria-label="Votre message"
+              ></textarea>
+            </div>
+
             <div class="composeur-pill-ligne">
-              <button
-                id="attacher"
-                type="button"
-                class="btn-attacher pill-attacher ui-button"
-                data-variant="ghost"
-                data-size="sm"
-                data-icon-only="true"
-                title="Joindre un fichier (Alt+A)"
-                aria-label="Joindre un fichier"
-              ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+              <div class="composeur-pill-gauche">
+                <button
+                  id="attacher"
+                  type="button"
+                  class="btn-attacher pill-attacher ui-button"
+                  data-variant="ghost"
+                  data-size="sm"
+                  data-icon-only="true"
+                  title="Joindre un fichier (Alt+A)"
+                  aria-label="Joindre un fichier"
+                ><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
 
-              <div class="saisie-zone composeur-haut">
-                <span id="saisie-mirror" class="saisie-mirror" aria-hidden="true"></span>
-                <textarea
-                  id="saisie"
-                  name="saisie"
-                  class="saisie"
-                  rows="1"
-                  maxlength="100000"
-                  autocomplete="off"
-                  placeholder="Écris un message à Athéna…"
-                  aria-label="Votre message"
-                ></textarea>
-              </div>
-
-              <div class="composeur-pill-droite">
                 <div class="composeur-modele">
-                  <!-- Menu unifié Modèle + Effort (Figma) -->
+                  <!-- Menu unifié Modèle + Effort -->
                   <div class="hud-reglages-wrap hud-reglages-bas">
                     <button id="btn-reglages" type="button" class="btn-modele btn-reglages sh-ms-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-reglages" title="Modèle & Effort">
                       <span class="reglage-partie reglage-partie-modele"><span id="modele-actif-nom" class="modele-actif-nom">Modèle</span></span>
@@ -248,33 +249,29 @@
                     </div>
                   </div>
                 </div>
+              </div>
+
+              <div class="composeur-pill-droite">
+                <div class="hud-dossiers-wrap">
+                  <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn composeur-action-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux (ouvrir via Explorateur)">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
+                    <span id="dossier-barre-nom">Dossier</span>
+                    <svg class="ico meta-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                  <div id="hud-dossiers" class="hud-dossiers" hidden role="dialog" aria-label="Dossiers locaux"></div>
+                </div>
+
+                <div class="hud-effort-wrap hud-effort-bas">
+                  <button id="btn-contexte" type="button" class="meta-ctx-pill composeur-action-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Fenêtre de contexte">
+                    <span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
+                    <span id="contexte-actif-nom" class="modele-actif-nom effort-valeur">0</span>
+                  </button>
+                  <div id="hud-contexte" class="hud-modeles hud-efforts" hidden role="dialog" aria-label="Fenêtre de contexte"></div>
+                </div>
 
                 <button id="btn" type="submit" class="btn-envoyer pill-envoyer ui-button" data-variant="ghost" data-icon-only="true" title="Envoyer" aria-label="Envoyer">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 10 4 15 9 20" /><path d="M20 4v7a4 4 0 0 1-4 4H4" /></svg>
                 </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Barre contextuelle basse (Figma : Local Folders + Contexte) -->
-          <div class="composeur-meta-bar">
-            <div class="composeur-meta-gauche">
-              <div class="hud-dossiers-wrap">
-                <button id="btn-dossiers-locaux" type="button" class="meta-pill-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-dossiers" title="Dossiers locaux (ouvrir via Explorateur)">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>
-                  <span id="dossier-barre-nom">Dossier</span>
-                  <svg class="ico meta-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                </button>
-                <div id="hud-dossiers" class="hud-dossiers" hidden role="dialog" aria-label="Dossiers locaux"></div>
-              </div>
-            </div>
-            <div class="composeur-meta-droite">
-              <div class="hud-effort-wrap hud-effort-bas">
-                <button id="btn-contexte" type="button" class="meta-ctx-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Fenêtre de contexte">
-                  <span class="effort-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
-                  <span id="contexte-actif-nom" class="modele-actif-nom effort-valeur">0</span>
-                </button>
-                <div id="hud-contexte" class="hud-modeles hud-efforts" hidden role="dialog" aria-label="Fenêtre de contexte"></div>
               </div>
             </div>
           </div>
@@ -487,48 +484,48 @@
       </aside>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261227x"></script>
-    <script src="./store.js?v=20261227x"></script>
-    <script src="./athena-api.js?v=20261227x"></script>
-    <script src="./keys.js?v=20261227x"></script>
-    <script src="./completion-engine.js?v=20261227x"></script>
-    <script src="./harness-guardrails.js?v=20261227x"></script>
-    <script src="./harness-v2.js?v=20261227x"></script>
-    <script src="./sandbox-tools.js?v=20261227x"></script>
-    <script src="./harness-pruner.js?v=20261227x"></script>
-    <script src="./sse-parser.js?v=20261227x"></script>
-    <script src="./provider-adapters.js?v=20261227x"></script>
-    <script src="./provider-discovery.js?v=20261227x"></script>
-    <script src="./system-prompt-builder.js?v=20261227x"></script>
-    <script src="./agent-loop.js?v=20261227x"></script>
-    <script src="./browser-stream.js?v=20261227x"></script>
-    <script src="./api-registry.js?v=20261227x"></script>
-    <script src="./api-prompts.js?v=20261227x"></script>
-    <script src="./api-compaction.js?v=20261227x"></script>
-    <script src="./api-transport.js?v=20261227x"></script>
-    <script src="./api-tools.js?v=20261227x"></script>
-    <script src="./api-shim.js?v=20261227x"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261227x"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261227x"></script>
-    <script src="./file-viewer.js?v=20261227x"></script>
-    <script src="./agent-working.js?v=20261227x"></script>
-    <script src="./tool-ui.js?v=20261227x"></script>
-    <script src="./modals-ui.js?v=20261227x"></script>
-    <script src="./chat-export.js?v=20261227x"></script>
-    <script src="./skills-mcp-ui.js?v=20261227x"></script>
-    <script src="./conversation-store.js?v=20261227x"></script>
-    <script src="./hud-models.js?v=20261227x"></script>
-    <script src="./plan-ui.js?v=20261227x"></script>
-    <script src="./comments-ui.js?v=20261227x"></script>
-    <script src="./markdown-utils.js?v=20261227x"></script>
-    <script src="./settings-ui.js?v=20261227x"></script>
-    <script src="./chat-demo.js?v=20261227x"></script>
-    <script src="./browser-panel.js?v=20261227x"></script>
-    <script src="./ux-plus.js?v=20261227x"></script>
-    <script src="./git-memory.js?v=20261227x"></script>
-    <script src="./pty-terminal.js?v=20261227x"></script>
-    <script src="./button-guard.js?v=20261227x"></script>
-    <script src="./orchestrator.js?v=20261227x"></script>
+    <script src="./tauri-bridge.js?v=20261229b"></script>
+    <script src="./store.js?v=20261229b"></script>
+    <script src="./athena-api.js?v=20261229b"></script>
+    <script src="./keys.js?v=20261229b"></script>
+    <script src="./completion-engine.js?v=20261229b"></script>
+    <script src="./harness-guardrails.js?v=20261229b"></script>
+    <script src="./harness-v2.js?v=20261229b"></script>
+    <script src="./sandbox-tools.js?v=20261229b"></script>
+    <script src="./harness-pruner.js?v=20261229b"></script>
+    <script src="./sse-parser.js?v=20261229b"></script>
+    <script src="./provider-adapters.js?v=20261229b"></script>
+    <script src="./provider-discovery.js?v=20261229b"></script>
+    <script src="./system-prompt-builder.js?v=20261229b"></script>
+    <script src="./agent-loop.js?v=20261229b"></script>
+    <script src="./browser-stream.js?v=20261229b"></script>
+    <script src="./api-registry.js?v=20261229b"></script>
+    <script src="./api-prompts.js?v=20261229b"></script>
+    <script src="./api-compaction.js?v=20261229b"></script>
+    <script src="./api-transport.js?v=20261229b"></script>
+    <script src="./api-tools.js?v=20261229b"></script>
+    <script src="./api-shim.js?v=20261229b"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261229b"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261229b"></script>
+    <script src="./file-viewer.js?v=20261229b"></script>
+    <script src="./agent-working.js?v=20261229b"></script>
+    <script src="./tool-ui.js?v=20261229b"></script>
+    <script src="./modals-ui.js?v=20261229b"></script>
+    <script src="./chat-export.js?v=20261229b"></script>
+    <script src="./skills-mcp-ui.js?v=20261229b"></script>
+    <script src="./conversation-store.js?v=20261229b"></script>
+    <script src="./hud-models.js?v=20261229b"></script>
+    <script src="./plan-ui.js?v=20261229b"></script>
+    <script src="./comments-ui.js?v=20261229b"></script>
+    <script src="./markdown-utils.js?v=20261229b"></script>
+    <script src="./settings-ui.js?v=20261229b"></script>
+    <script src="./chat-demo.js?v=20261229b"></script>
+    <script src="./browser-panel.js?v=20261229b"></script>
+    <script src="./ux-plus.js?v=20261229b"></script>
+    <script src="./git-memory.js?v=20261229b"></script>
+    <script src="./pty-terminal.js?v=20261229b"></script>
+    <script src="./button-guard.js?v=20261229b"></script>
+    <script src="./orchestrator.js?v=20261229b"></script>
   </div>
 </body>
 </html>

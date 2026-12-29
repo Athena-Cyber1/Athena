@@ -96,7 +96,7 @@ select.setting-champ,
   appearance: none;
   -webkit-appearance: none;
   height: 36px;
-  min-width: 150px;
+  min-width: 196px;
   padding: 0 34px 0 12px;
   border-radius: 10px;
   border: 1px solid var(--bord-fort);
@@ -130,31 +130,79 @@ select.setting-champ:focus-visible,
   display: flex;
   flex-direction: column;
   align-items: stretch !important;
-  gap: 0 !important;
-  padding: 6px 8px !important;
+  gap: 8px !important;
+  padding: 11px 10px 7px 10px !important;
 }
 .composeur-carte.composeur-pill.has-attachments {
-  border-radius: 22px !important;
+  border-radius: 18px !important;
   padding-top: 10px !important;
 }
 .composeur-pill-ligne {
   display: flex;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   width: 100%;
-  min-height: 34px;
+  min-height: 28px;
+}
+.composeur-pill-gauche {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.composeur-pill-gauche .composeur-modele,
+.composeur-pill-gauche .hud-reglages-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+.composeur-pill-gauche .btn-modele {
+  max-width: 100%;
 }
 .composeur-pill-droite {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
-  margin-bottom: 1px;
+  margin: 0;
+}
+/* Légère ombre douce en thème clair uniquement */
+html[data-theme="light"] .composeur-carte.composeur-pill {
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
 }
 .composeur-carte.composeur-pill .btn-modele {
-  height: 26px;
-  padding: 2px 7px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+.composeur-carte.composeur-pill .composeur-action-pill {
+  height: 28px;
+  padding: 0 8px;
   font-size: 0.76rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--texte-doux);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.composeur-carte.composeur-pill .composeur-action-pill:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.composeur-carte.composeur-pill .composeur-action-pill .ico {
+  width: 13px;
+  height: 13px;
+}
+.composeur-carte.composeur-pill .hud-dossiers,
+.composeur-carte.composeur-pill #hud-contexte {
+  bottom: calc(100% + 10px);
+  top: auto;
 }
 #file-preview.file-preview {
   display: flex;
@@ -416,6 +464,7 @@ select.setting-champ:focus-visible,
   background: var(--survol);
   border: none;
   color: var(--texte-muet);
+  margin-top: 2px;
 }
 .bui-settings-modal .bui-close:hover {
   background: var(--bord-fort);

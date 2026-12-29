@@ -3206,8 +3206,8 @@ button:disabled {
 }
 .composeur-carte .composeur-haut,
 .composeur-carte .saisie-zone {
-  padding: 13px 16px 8px;
-  min-height: 48px;
+  padding: 1px 6px 2px;
+  min-height: 28px;
 }
 .composeur-carte .saisie {
   width: 100%;
@@ -3398,8 +3398,8 @@ button:disabled {
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .rside-search-pill:focus-within {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  border-color: var(--bord-fort);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--texte) 10%, transparent);
 }
 .rside-search-pill .ico { width: 15px; height: 15px; flex-shrink: 0; }
 .rside-search-input {
@@ -3491,11 +3491,11 @@ button:disabled {
 /* Composer Pill (Figma) — alignement vertical parfait & 100% responsive */
 .composeur-carte.composeur-pill {
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px 7px 9px;
-  border-radius: 26px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 12px 10px 8px 10px;
+  border-radius: 18px;
   border: 1px solid var(--bord-fort);
   background: var(--carte);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
@@ -3510,7 +3510,7 @@ button:disabled {
   background: transparent;
   color: var(--texte-doux);
   flex: 0 0 auto;
-  margin-bottom: 2px;
+  margin: 0;
   transition: transform 140ms var(--ease), color 140ms var(--ease), background-color 140ms var(--ease);
 }
 .composeur-pill .pill-attacher:hover {
@@ -3518,20 +3518,25 @@ button:disabled {
   color: var(--texte);
 }
 .composeur-pill .saisie-zone.composeur-haut {
-  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
-  padding: 0;
-  display: flex;
-  align-items: center;
+  padding: 0 6px 4px 6px;
+  display: block;
 }
 .composeur-pill .saisie {
   display: block;
   width: 100%;
-  min-height: 24px;
-  padding: 0 4px;
+  min-height: 26px;
+  padding: 0;
   margin: 0;
   line-height: 24px;
-  vertical-align: middle;
+}
+.composeur-pill-gauche {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 .composeur-pill-droite {
   display: inline-flex;
@@ -3539,9 +3544,10 @@ button:disabled {
   gap: 6px;
   flex: 0 0 auto;
   min-width: 0;
+  margin: 0;
 }
 .composeur-pill .modele-actif-nom {
-  max-width: min(170px, 30vw);
+  max-width: min(190px, 32vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3555,7 +3561,7 @@ button:disabled {
   color: var(--texte);
   box-shadow: none;
   flex: 0 0 auto;
-  margin-bottom: 2px;
+  margin: 0;
   transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease, color 140ms ease;
 }
 .composeur-pill .pill-envoyer:hover:not(:disabled) {
@@ -5483,7 +5489,7 @@ select.setting-champ,
   appearance: none;
   -webkit-appearance: none;
   height: 36px;
-  min-width: 150px;
+  min-width: 196px;
   padding: 0 34px 0 12px;
   border-radius: 10px;
   border: 1px solid var(--bord-fort);
@@ -5517,31 +5523,79 @@ select.setting-champ:focus-visible,
   display: flex;
   flex-direction: column;
   align-items: stretch !important;
-  gap: 0 !important;
-  padding: 6px 8px !important;
+  gap: 8px !important;
+  padding: 11px 10px 7px 10px !important;
 }
 .composeur-carte.composeur-pill.has-attachments {
-  border-radius: 22px !important;
+  border-radius: 18px !important;
   padding-top: 10px !important;
 }
 .composeur-pill-ligne {
   display: flex;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   width: 100%;
-  min-height: 34px;
+  min-height: 28px;
+}
+.composeur-pill-gauche {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.composeur-pill-gauche .composeur-modele,
+.composeur-pill-gauche .hud-reglages-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+.composeur-pill-gauche .btn-modele {
+  max-width: 100%;
 }
 .composeur-pill-droite {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
-  margin-bottom: 1px;
+  margin: 0;
+}
+/* Légère ombre douce en thème clair uniquement */
+html[data-theme="light"] .composeur-carte.composeur-pill {
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
 }
 .composeur-carte.composeur-pill .btn-modele {
-  height: 26px;
-  padding: 2px 7px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+.composeur-carte.composeur-pill .composeur-action-pill {
+  height: 28px;
+  padding: 0 8px;
   font-size: 0.76rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--texte-doux);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.composeur-carte.composeur-pill .composeur-action-pill:hover {
+  background: var(--carte-doux);
+  color: var(--texte);
+}
+.composeur-carte.composeur-pill .composeur-action-pill .ico {
+  width: 13px;
+  height: 13px;
+}
+.composeur-carte.composeur-pill .hud-dossiers,
+.composeur-carte.composeur-pill #hud-contexte {
+  bottom: calc(100% + 10px);
+  top: auto;
 }
 #file-preview.file-preview {
   display: flex;
@@ -5803,6 +5857,7 @@ select.setting-champ:focus-visible,
   background: var(--survol);
   border: none;
   color: var(--texte-muet);
+  margin-top: 2px;
 }
 .bui-settings-modal .bui-close:hover {
   background: var(--bord-fort);
