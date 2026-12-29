@@ -6646,8 +6646,32 @@ const MAX_CONTENU_API = 380000;
 const MAX_TOTAL_API = 1200000;
 const MARQUEUR_COUPURE = '\n\n[… tronqué …]';
 
+function messagesEffectifsPourContexte(convo) {
+  const msgs = (convo && Array.isArray(convo.messages)) ? convo.messages : [];
+  const comp = convo && convo.compaction;
+  if (!comp || !comp.summary || typeof comp.cutIndex !== 'number' || comp.cutIndex <= 0 || comp.cutIndex > msgs.length) {
+    return msgs;
+  }
+  return [{ role: 'assistant', content: String(comp.summary), compacted: true }, ...msgs.slice(comp.cutIndex)];
+}
+
+function afficherMarqueurCompact() {
+  const zone = document.getElementById('msgs');
+  if (!zone) return;
+  const el = document.createElement('div');
+  el.className = 'msg-compact-marker';
+  el.setAttribute('role', 'status');
+  el.textContent = 'compact';
+  el.style.cssText = 'text-align:center;font-size:11px;letter-spacing:0.06em;text-transform:lowercase;opacity:0.55;margin:10px auto;padding:2px 10px;border-radius:999px;width:fit-content;border:1px solid currentColor;';
+  zone.appendChild(el);
+}
+
 function preparerHistorique(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return messages;
+  const activeConvo = (typeof conversationOuverte === 'function') ? conversationOuverte() : null;
+  if (activeConvo && messages === activeConvo.messages && activeConvo.compaction && activeConvo.compaction.summary) {
+    messages = messagesEffectifsPourContexte(activeConvo);
+  }
   const coupure = (c) => {
     // début + fin conservés : la question en cours est presque toujours
     // en queue du message ; seul le milieu est sacrifié.
@@ -8036,12 +8060,15 @@ async function genererReponse(convo, opts) {
          TDZ → ReferenceError → la boucle exec ne démarrait jamais (le
          défaut exact « la requête s'arrête après une commande »). */
       if (r.compaction && r.compaction.summary && Array.isArray(convo.messages)) {
+        const kept = r.compaction.kept || 6;
         convo.compaction = {
           summary: String(r.compaction.summary),
-          kept: r.compaction.kept || 6,
+          kept,
+          cutIndex: Math.max(0, convo.messages.length - kept),
           reduced: r.compaction.reduced || 0,
           at: Date.now(),
         };
+        afficherMarqueurCompact();
         notifier('compact');
       }
       convo.messages.push({ role: 'assistant', content: String(r.reponse || ''), outil: r.outil || null, verification: r.verification || null, rag: r.rag || null, raisonnement: etapesRaisonnement.length ? etapesRaisonnement : null, ...(Array.isArray(r.tool_calls) && r.tool_calls.length ? { tool_calls: r.tool_calls } : {}) });
@@ -9996,7 +10023,7 @@ function formatK(n) {
 }
 function calculerDetailContexte() {
   const c = typeof conversationOuverte === 'function' ? conversationOuverte() : null;
-  const msgs = (c && c.messages) || [];
+  const msgs = messagesEffectifsPourContexte(c);
   const systemTok = 1200;
   let toolsTok = 750;
   let convoTok = 0;
@@ -10231,9 +10258,11 @@ function rendreHudContexte() {
           const dComp = await rComp.json().catch(() => null);
           if (rComp.ok && dComp && dComp.ok && Array.isArray(dComp.messages)) {
             const firstSummary = dComp.messages[0] && dComp.messages[0].compacted ? String(dComp.messages[0].content || '') : '';
+            const kept = Number(dComp.kept) || 4;
             c.compaction = {
               summary: firstSummary,
-              kept: 4,
+              kept,
+              cutIndex: Math.max(0, c.messages.length - kept),
               reduced: dComp.reduced || 0,
               tokens_before: dComp.tokens_before || 0,
               tokens_after: dComp.tokens_after || 0,
@@ -10241,10 +10270,11 @@ function rendreHudContexte() {
             };
             c.maj = Date.now();
             try { sauverConversations(); } catch (_) {}
+            afficherMarqueurCompact();
             rendreHudContexte();
             majBadgeContexte();
             btnC.disabled = false;
-            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('compact'));
+            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('Compacter'));
             notifier('compact');
           } else {
             notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
