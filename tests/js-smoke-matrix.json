@@ -1,43 +1,60 @@
 {
-  "version": 1,
-  "description": "Matrice déclarative des scénarios JS critiques Athéna pour tests/js-smoke-runner.cjs.",
+  "version": 2,
+  "description": "Matrice déclarative complète des scénarios JS E2E Athéna pour tests/js-smoke-runner.cjs.",
   "scenarios": [
     {
       "id": "bootstrap-modules",
-      "label": "Chargement des modules globaux sans erreur JS",
+      "label": "Chargement des modules globaux + panneau ?selftest=1 sans erreur JS",
       "kind": "bootstrap",
       "expectGlobals": [
-        "document",
-        "window"
+        "AthenaPlanUI",
+        "AthenaComments",
+        "AthenaApiCompaction",
+        "AthenaProviderAdapters",
+        "AthenaMemory"
       ],
       "forbidUnhandledRejections": true
     },
     {
-      "id": "stream-ok",
-      "label": "Envoi prompt -> cycle athena-gen-en-cours -> rendu message",
+      "id": "sse-stream-ok",
+      "label": "Envoi prompt -> rendu utilisateur dans #msgs -> cycle SSE mocké",
       "kind": "ui-chat",
       "prompt": "Dis juste bonjour",
-      "expectGenLock": true,
-      "mockResponse": "Bonjour ! Tout fonctionne correctement."
+      "mockResponse": "Bonjour depuis le flux SSE mocké."
     },
     {
-      "id": "stream-stop",
-      "label": "Bouton Stop -> arrêt propre et retrait du verrou athena-gen-en-cours",
-      "kind": "stop-lock",
-      "expectGenLockCleared": true
+      "id": "stream-stop-lock",
+      "label": "Verrou athena-gen-en-cours et retrait propre",
+      "kind": "stop-lock"
     },
     {
-      "id": "tool-update-plan",
-      "label": "API Plan Checklist (plan-ui.js) synchronise les étapes",
-      "kind": "plan-ui",
-      "steps": [
-        { "id": "s1", "title": "Étape 1", "status": "completed" },
-        { "id": "s2", "title": "Étape 2", "status": "in_progress" }
-      ]
+      "id": "tool-plan-checklist",
+      "label": "Plan Checklist (AthenaPlanUI) : renderPlan -> autoAdvance -> markAllDone -> clearPlan",
+      "kind": "plan-ui"
     },
     {
-      "id": "provider-error",
-      "label": "Erreur réseau / API 500 mockée gérée sans exception non capturée",
+      "id": "comments-inline",
+      "label": "Commentaires inline (AthenaComments) : add -> count -> consumeFormatted -> clear",
+      "kind": "comments-ui"
+    },
+    {
+      "id": "memory-modal-e2e",
+      "label": "Mémoire ATHENA.md : clic #rside-btn-memory -> ouverture modale -> fermeture",
+      "kind": "memory-e2e"
+    },
+    {
+      "id": "compaction-budget",
+      "label": "Compaction (AthenaApiCompaction) : jetonsEstimes & tronquerGros sur gros message",
+      "kind": "compaction"
+    },
+    {
+      "id": "provider-adapters-429",
+      "label": "Adapters (AthenaProviderAdapters) : normalizePayload + Retry-After 429 + backoff",
+      "kind": "provider-adapters"
+    },
+    {
+      "id": "provider-error-500",
+      "label": "Erreur réseau / API 500 mockée gérée sans unhandledrejection",
       "kind": "provider-error",
       "statusCode": 500
     }

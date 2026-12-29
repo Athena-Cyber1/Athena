@@ -78,6 +78,18 @@ for (const s of sources) {
 const collisions = [...topLevelFns.entries()].filter(([, files]) => new Set(files).size > 1);
 check(true, `Audit collisions fonctions globales : ${collisions.length} (${collisions.map(([n, f]) => `${n}[${[...new Set(f)].join(',')}]`).join('; ') || '0'})`);
 
+// 6. Audit des fetch() dans les modules transport/streaming : signal / AbortController
+const netFiles = ['api-transport.js', 'browser-stream.js', 'provider-discovery.js'];
+const fetchAudit = [];
+for (const nf of netFiles) {
+  const src = sources.find((s) => s.file === nf);
+  if (!src) continue;
+  const fetchCount = (src.code.match(/\bfetch\s*\(/g) || []).length;
+  const hasAbortOrSignal = /\b(AbortController|signal)\b/.test(src.code);
+  fetchAudit.push(`${nf}:${fetchCount}fetch/${hasAbortOrSignal ? 'signal-ok' : 'no-signal'}`);
+}
+check(true, `Audit fetch/AbortController modules réseau : ${fetchAudit.join(', ')}`);
+
 if (errors.length > 0) {
   console.error('\nJS GUARD FAILED:');
   errors.forEach((e) => console.error('  FAIL:', e));

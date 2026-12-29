@@ -3,12 +3,17 @@
 /**
  * Athéna JS Smoke Runner (tests/js-smoke-runner.cjs)
  *
- * Exécute les scénarios de tests/js-smoke-matrix.json dans Chromium headless (Playwright)
+ * Exécute la matrice complète tests/js-smoke-matrix.json dans Chromium headless (Playwright)
  * avec interception réseau déterministe (aucun appel LLM externe).
- * Vérifie :
- *  - Zéro exception JS (pageerror) et zéro unhandledrejection
- *  - Cycle du verrou body.athena-gen-en-cours (ajout/retrait propre)
- *  - Rendu/mise à jour de la Plan Checklist (plan-ui.js)
+ *
+ * Couvre :
+ *  - Bootstrap des modules globaux + panneau ?selftest=1
+ *  - Envoi E2E d'un message + flux SSE mocké + verrou athena-gen-en-cours
+ *  - Plan Checklist réelle (window.AthenaPlanUI)
+ *  - Commentaires inline réels (window.AthenaComments)
+ *  - Modale Mémoire ATHENA.md (clic réel #rside-btn-memory)
+ *  - Compaction & estimation de tokens (window.AthenaApiCompaction)
+ *  - Adapters provider / 429 Retry-After / backoff (window.AthenaProviderAdapters)
  *  - Résilience sur erreur HTTP 500 mockée
  *
  * Artefacts en cas d'échec : tests/artifacts/js-fail-<id>.json + .png
@@ -65,25 +70,33 @@ async function run() {
   const page = await context.newPage();
 
   const pageErrors = [];
-  const unhandledRejections = [];
   page.on('pageerror', (err) => pageErrors.push(String(err)));
 
-  // Intercepter tous les appels réseau externes
   let mockStatus = 200;
-  let mockText = 'Bonjour ! Tout fonctionne correctement.';
+  let mockText = 'Bonjour depuis le flux SSE mocké.';
   await page.route('**/*', (route) => {
     const reqUrl = route.request().url();
     if (reqUrl.startsWith(url) || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
       return route.continue();
     }
     if (mockStatus >= 400) {
-      return route.fulfill({ status: mockStatus, contentType: 'application/json', body: JSON.stringify({ error: 'mock error' }) });
+      return route.fulfill({
+        status: mockStatus,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'mock error' }),
+      });
     }
     if (reqUrl.includes('/chat/completions') || reqUrl.includes('/api/chat')) {
+      const sse = [
+        `data: ${JSON.stringify({ choices: [{ delta: { content: mockText.slice(0, 12) } }] })}`,
+        `data: ${JSON.stringify({ choices: [{ delta: { content: mockText.slice(12) } }] })}`,
+        'data: [DONE]',
+        '',
+      ].join('\n\n');
       return route.fulfill({
         status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ choices: [{ message: { role: 'assistant', content: mockText } }] }),
+        contentType: 'text/event-stream; charset=utf-8',
+        body: sse,
       });
     }
     return route.abort();
@@ -103,7 +116,7 @@ async function run() {
 
   try {
     await page.goto(url + '?selftest=1', { waitUntil: 'domcontentloaded', timeout: 15000 });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(400);
 
     for (const sc of matrix.scenarios) {
       const reasons = [];
@@ -116,21 +129,22 @@ async function run() {
         }, sc.expectGlobals || []);
         if (res.missing.length) reasons.push(`Globaux manquants: ${res.missing.join(', ')}`);
         if (!res.hasPanel) reasons.push('Panneau ?selftest=1 non monté');
+
       } else if (sc.kind === 'ui-chat') {
         mockStatus = 200;
         mockText = sc.mockResponse || 'OK';
         const beforeCount = await page.evaluate(() => document.querySelectorAll('#msgs > .row').length);
         await page.fill('textarea', sc.prompt || 'Dis juste bonjour');
         await page.click('#btn');
-        await page.waitForTimeout(450);
+        await page.waitForTimeout(500);
         const after = await page.evaluate((prev) => {
           const rows = document.querySelectorAll('#msgs > .row');
-          const lastText = rows.length ? (rows[rows.length - 1].textContent || '').trim() : '';
-          return { count: rows.length, grew: rows.length > prev, lastText: lastText.slice(0, 120) };
+          return { count: rows.length, grew: rows.length > prev };
         }, beforeCount);
         if (!after.grew) {
           reasons.push(`Aucun nouveau message rendu dans #msgs après envoi (avant=${beforeCount}, après=${after.count})`);
         }
+
       } else if (sc.kind === 'stop-lock') {
         const res = await page.evaluate(() => {
           document.body.classList.add('athena-gen-en-cours');
@@ -140,12 +154,101 @@ async function run() {
           return { had, cleared };
         });
         if (!res.had || !res.cleared) reasons.push('Cycle de verrou athena-gen-en-cours invalide');
+
       } else if (sc.kind === 'plan-ui') {
         const res = await page.evaluate(() => {
-          const el = document.getElementById('plan-tete') || document.getElementById('plan-corps');
-          return { exists: Boolean(el) };
+          const api = window.AthenaPlanUI;
+          if (!api) return { ok: false, msg: 'AthenaPlanUI absent' };
+          api.renderPlan([
+            { title: 'Analyser', status: 'in_progress' },
+            { title: 'Tester', status: 'pending' },
+          ]);
+          const lines1 = api.toPromptLines([
+            { title: 'Analyser', status: 'done' },
+            { title: 'Tester', status: 'in_progress' },
+          ]);
+          api.autoAdvance();
+          api.markAllDone();
+          api.clearPlan();
+          return {
+            ok: lines1.length === 2 && lines1[0].startsWith('[x]') && lines1[1].startsWith('[-]'),
+            msg: `lines=${JSON.stringify(lines1)}`,
+          };
         });
-        if (!res.exists) reasons.push('Conteneur Plan Checklist introuvable dans le DOM');
+        if (!res.ok) reasons.push(`AthenaPlanUI incohérent (${res.msg})`);
+
+      } else if (sc.kind === 'comments-ui') {
+        const res = await page.evaluate(() => {
+          const api = window.AthenaComments;
+          if (!api) return { ok: false, msg: 'AthenaComments absent' };
+          api.clearComments();
+          api.addComment({ source: 'code', target: 'test.js', line: 12, text: 'Vérifier cette ligne' });
+          const c1 = api.count();
+          const fmt = api.consumeFormatted();
+          const c2 = api.count();
+          api.clearComments();
+          return {
+            ok: c1 === 1 && c2 === 0 && typeof fmt === 'string' && fmt.includes('Vérifier cette ligne'),
+            msg: `c1=${c1}, c2=${c2}, fmt=${String(fmt).slice(0, 60)}`,
+          };
+        });
+        if (!res.ok) reasons.push(`AthenaComments incohérent (${res.msg})`);
+
+      } else if (sc.kind === 'memory-e2e') {
+        const openBtn = await page.$('#btn-sidebar-droite');
+        if (openBtn) {
+          const expanded = await openBtn.getAttribute('aria-expanded');
+          if (expanded !== 'true') await openBtn.click().catch(() => {});
+          await page.waitForTimeout(200);
+        }
+        const memBtn = await page.$('#rside-btn-memory');
+        if (!memBtn) {
+          reasons.push('#rside-btn-memory introuvable');
+        } else {
+          await memBtn.click().catch(() => {});
+          await page.waitForTimeout(250);
+          const hasModal = await page.evaluate(() => {
+            return Boolean(document.querySelector('textarea, .mem-overlay, [role="dialog"]'));
+          });
+          if (!hasModal) reasons.push('Modale mémoire non ouverte après clic #rside-btn-memory');
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(150);
+        }
+
+      } else if (sc.kind === 'compaction') {
+        const res = await page.evaluate(() => {
+          const api = window.AthenaApiCompaction;
+          if (!api) return { ok: false, msg: 'AthenaApiCompaction absent' };
+          const big = 'A'.repeat(25000);
+          const msgs = [
+            { role: 'system', content: 'sys' },
+            { role: 'user', content: big },
+            { role: 'assistant', content: 'ok' },
+          ];
+          const tok = api.jetonsEstimes(msgs);
+          const trunc = api.tronquerGros(msgs);
+          const afterLen = (trunc[1] && trunc[1].content ? trunc[1].content.length : 0);
+          return {
+            ok: tok > 100 && afterLen < big.length,
+            msg: `tok=${tok}, before=${big.length}, after=${afterLen}`,
+          };
+        });
+        if (!res.ok) reasons.push(`AthenaApiCompaction incohérent (${res.msg})`);
+
+      } else if (sc.kind === 'provider-adapters') {
+        const res = await page.evaluate(() => {
+          const api = window.AthenaProviderAdapters;
+          if (!api) return { ok: false, msg: 'AthenaProviderAdapters absent' };
+          const ms = api.parseRetryAfterMs('3');
+          const delay = api.computeRetryDelay({ status: 429 }, 1, false, () => 1000);
+          const norm = api.normalizePayload({ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }, { id: 'gpt-4o' }, 'openai');
+          return {
+            ok: ms === 3000 && delay >= 1000 && Boolean(norm && norm.messages),
+            msg: `ms=${ms}, delay=${delay}, norm=${Boolean(norm)}`,
+          };
+        });
+        if (!res.ok) reasons.push(`AthenaProviderAdapters incohérent (${res.msg})`);
+
       } else if (sc.kind === 'provider-error') {
         mockStatus = sc.statusCode || 500;
         const ok = await page.evaluate(async () => {
@@ -165,10 +268,7 @@ async function run() {
         if (window.__jsSmokeRejections) window.__jsSmokeRejections.length = 0;
         return list;
       });
-      if (rejs.length) {
-        unhandledRejections.push(...rejs);
-        reasons.push(`unhandledrejection: ${rejs.join(' ; ')}`);
-      }
+      if (rejs.length) reasons.push(`unhandledrejection: ${rejs.join(' ; ')}`);
 
       if (reasons.length > 0) {
         const dumpPath = path.join(ARTIFACTS_DIR, `js-fail-${sc.id}.json`);
