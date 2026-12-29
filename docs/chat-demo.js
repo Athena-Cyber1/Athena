@@ -120,6 +120,7 @@ const SVG_ICOS = {
   thumbUp: '<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /> <path d="M7 10v12" />',
   volume: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
   x: '<path d="M18 6 6 18" /> <path d="m6 6 12 12" />',
+  plus: '<path d="M5 12h14" /> <path d="M12 5v14" />',
   play: '<polygon points="6 3 20 12 6 21 6 3" />',
   chevronsUpDown: '<path d="m7 15 5 5 5-5" /> <path d="m7 9 5-5 5 5" />',
   globe: '<circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />',
@@ -870,7 +871,7 @@ function rendreHudDossiers() {
   pan.replaceChildren();
   const titre = document.createElement('div');
   titre.className = 'hud-dossiers-titre';
-  titre.textContent = 'Local Folders';
+  titre.textContent = 'Dossiers locaux';
   pan.appendChild(titre);
   const actif = dossierActif();
   const recents = lireDossiersRecents();

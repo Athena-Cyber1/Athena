@@ -6532,3 +6532,199 @@ html[data-theme="light"] .composeur-carte.composeur-pill {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* ============================================================================
+ * v7 — Audit pixel & psychologie humaine (Loi de Fitts, contraste WCAG ≥ 4.5,
+ * hiérarchie d'action primaire, responsive 1024px & thème clair)
+ * ============================================================================ */
+
+/* 1. Context ring lisible en thème sombre ET clair */
+#btn-contexte {
+  color: var(--texte);
+}
+#btn-contexte .ctx-ring-track {
+  stroke: currentColor;
+  stroke-opacity: 0.24;
+}
+html[data-theme="light"] #btn-contexte .ctx-ring-track {
+  stroke-opacity: 0.2;
+}
+
+/* 2. Anti-collision du composeur en viewport étroit (ex: 1024×720 + sidebar droite) */
+.composeur-pill-ligne {
+  min-height: 32px;
+  gap: 8px;
+}
+.composeur-pill-gauche {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.composeur-pill-gauche .hud-reglages-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+#btn-reglages {
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+}
+#btn-reglages > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.composeur-pill-droite {
+  flex: 0 0 auto;
+  gap: 6px;
+}
+@media (max-width: 1120px) {
+  .composeur-carte.composeur-pill #dossier-barre-nom {
+    display: none;
+  }
+  .composeur-carte.composeur-pill #btn-dossiers-locaux {
+    padding: 0 7px;
+  }
+}
+
+/* 3. Cibles de clic confortables (Loi de Fitts ≥ 32 px) */
+button.side-item.conversation-item {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.composeur-carte.composeur-pill .btn-modele,
+.composeur-carte.composeur-pill .composeur-action-pill {
+  height: 32px;
+  min-height: 32px;
+}
+#attacher,
+#btn-contexte,
+#btn {
+  min-width: 32px;
+  min-height: 32px;
+  width: 32px;
+  height: 32px;
+}
+#rside-btn-menu,
+#sidebar-droite-fermer,
+.rside-tab-pill,
+.rside-plus-btn {
+  min-height: 32px;
+  min-width: 32px;
+}
+.rside-tabs-bar {
+  gap: 6px;
+}
+.bui-settings-modal .bui-close {
+  width: 32px;
+  height: 32px;
+  color: var(--texte-doux);
+}
+.message-actions button,
+.msg-actions button {
+  min-width: 32px;
+  min-height: 32px;
+}
+.code-bloc pre code {
+  padding-right: 40px;
+}
+.code-bloc .code-copier {
+  min-height: 30px;
+  min-width: 30px;
+}
+
+/* 4. Hiérarchie d'action primaire (Von Restorff) : Envoyer & Arrêter */
+#btn {
+  color: var(--texte-doux);
+  border-radius: 9px;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) ease, border-color var(--dur-fast) var(--ease-out), transform 110ms var(--ease-out);
+}
+#btn:hover:not(:disabled) {
+  background: var(--survol);
+  color: var(--texte);
+}
+.composeur-carte:has(#saisie:not(:placeholder-shown)) #btn:not([aria-label*="Arrêter"]),
+.composeur-carte:focus-within #btn.pret:not([aria-label*="Arrêter"]) {
+  background: var(--texte);
+  color: var(--fond);
+  border-color: transparent;
+}
+.composeur-carte:has(#saisie:not(:placeholder-shown)) #btn:not([aria-label*="Arrêter"]):hover {
+  opacity: 0.9;
+}
+#btn[aria-label*="Arrêter"] {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+#btn[aria-label*="Arrêter"]:hover {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+html[data-theme="light"] #btn[aria-label*="Arrêter"] {
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+/* 5. Contraste WCAG AA (≥ 4.5:1) sur icônes, nav paramètres & badges */
+#attacher {
+  color: var(--texte-doux);
+}
+#attacher:hover {
+  color: var(--texte);
+  background: var(--survol);
+}
+.bui-settings-modal .bui-nav-item:not(.active),
+#hud-reglages .hud-section-titre,
+.activite-tete.ui-tl {
+  color: var(--texte-doux);
+}
+.bui-settings-modal .bui-nav-item:hover,
+.bui-settings-modal .bui-close:hover {
+  color: var(--texte);
+}
+.rside-memory-presets button {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--bord-fort);
+  background: var(--carte);
+  color: var(--texte);
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.rside-memory-presets button:hover {
+  background: var(--survol);
+}
+
+/* 6. Popovers plus propres : fond séparé & dégradé de scroll sur la liste modèles */
+#hud-reglages.sh-ms-menu {
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--bord-fort) 70%, transparent);
+}
+#hud-reglages #hud-modeles {
+  padding-bottom: 14px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+}
+#hud-contexte:not([hidden]),
+#hud-dossiers:not([hidden]) {
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+}
+html[data-theme="light"] #hud-reglages.sh-ms-menu,
+html[data-theme="light"] #hud-contexte:not([hidden]),
+html[data-theme="light"] #hud-dossiers:not([hidden]) {
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+}
+
+/* 7. Overlay explorateur de fichiers : séparation figure-fond nette */
+.rside-fichiers {
+  background: rgba(0, 0, 0, 0.62);
+}
+html[data-theme="light"] .rside-fichiers {
+  background: rgba(15, 23, 42, 0.36);
+}

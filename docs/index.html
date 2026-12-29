@@ -14,10 +14,10 @@
   <meta name="description" content="Athéna — assistant conversationnel cyber" />
   <meta name="keywords" content="Athena" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https: http: http://127.0.0.1:* http://localhost:*; frame-src 'self' blob: data: https: http:; object-src 'self' blob: data:; base-uri 'self'; form-action 'self'" />
-  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261229ab" />
+  <link rel="icon" type="image/svg+xml" href="./design/logo.svg?v=20261229ad" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="./design/athena-demo.css?v=20261229ab" />
+  <link rel="stylesheet" href="./design/athena-demo.css?v=20261229ad" />
   <style>
     @import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Spectral:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap");
     :root {
@@ -250,7 +250,7 @@
                 <div class="hud-effort-wrap hud-effort-bas">
                   <button id="btn-contexte" type="button" class="meta-ctx-pill composeur-action-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="hud-contexte" title="Fenêtre de contexte" aria-label="Fenêtre de contexte">
                     <svg id="contexte-ring-svg" class="ctx-ring" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                      <circle class="ctx-ring-track" cx="12" cy="12" r="9" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2.5" />
+                      <circle class="ctx-ring-track" cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity="0.24" stroke-width="2.5" />
                       <circle id="contexte-ring-fill" class="ctx-ring-fill" cx="12" cy="12" r="9" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="56.55" stroke-dashoffset="56.55" transform="rotate(-90 12 12)" />
                     </svg>
                     <span id="contexte-actif-nom" class="sr-only" hidden>0</span>
@@ -473,61 +473,61 @@
       </aside>
     </div>
 
-    <script src="./tauri-bridge.js?v=20261229ab"></script>
-    <script src="./store.js?v=20261229ab"></script>
-    <script src="./athena-api.js?v=20261229ab"></script>
-    <script src="./keys.js?v=20261229ab"></script>
-    <script src="./completion-engine.js?v=20261229ab"></script>
-    <script src="./harness-guardrails.js?v=20261229ab"></script>
-    <script src="./harness-v2.js?v=20261229ab"></script>
-    <script src="./sandbox-tools.js?v=20261229ab"></script>
-    <script src="./harness-pruner.js?v=20261229ab"></script>
-    <script src="./sse-parser.js?v=20261229ab"></script>
-    <script src="./provider-adapters.js?v=20261229ab"></script>
-    <script src="./provider-discovery.js?v=20261229ab"></script>
-    <script src="./system-prompt-builder.js?v=20261229ab"></script>
-    <script src="./agent-loop.js?v=20261229ab"></script>
-    <script src="./browser-stream.js?v=20261229ab"></script>
-    <script src="./api-registry.js?v=20261229ab"></script>
-    <script src="./api-prompts.js?v=20261229ab"></script>
-    <script src="./api-compaction.js?v=20261229ab"></script>
-    <script src="./api-transport.js?v=20261229ab"></script>
-    <script src="./api-tools.js?v=20261229ab"></script>
-    <script src="./api-agent-relay.js?v=20261229ab"></script>
-    <script src="./api-cascade.js?v=20261229ab"></script>
-    <script src="./api-model-call.js?v=20261229ab"></script>
-    <script src="./api-shim.js?v=20261229ab"></script>
-    <script src="./vendor/hljs/highlight.min.js?v=20261229ab"></script>
-    <script src="./vendor/hljs/languages/powershell.min.js?v=20261229ab"></script>
-    <script src="./file-viewer.js?v=20261229ab"></script>
-    <script src="./agent-working.js?v=20261229ab"></script>
-    <script src="./tool-ui.js?v=20261229ab"></script>
-    <script src="./modals-ui.js?v=20261229ab"></script>
-    <script src="./chat-export.js?v=20261229ab"></script>
-    <script src="./skills-mcp-ui.js?v=20261229ab"></script>
-    <script src="./conversation-store.js?v=20261229ab"></script>
-    <script src="./hud-models.js?v=20261229ab"></script>
-    <script src="./plan-ui.js?v=20261229ab"></script>
-    <script src="./comments-ui.js?v=20261229ab"></script>
-    <script src="./markdown-utils.js?v=20261229ab"></script>
-    <script src="./settings-ui.js?v=20261229ab"></script>
-    <script src="./chat-context-hud.js?v=20261229ab"></script>
-    <script src="./chat-demo.js?v=20261229ab"></script>
-    <script src="./chat-settings-view.js?v=20261229ab"></script>
-    <script src="./chat-markdown.js?v=20261229ab"></script>
-    <script src="./chat-tools-exec.js?v=20261229ab"></script>
-    <script src="./chat-streaming.js?v=20261229ab"></script>
-    <script src="./chat-files-panel.js?v=20261229ab"></script>
-    <script src="./chat-hud-selectors.js?v=20261229ab"></script>
-    <script src="./browser-hud.js?v=20261229ab"></script>
-    <script src="./chat-init.js?v=20261229ab"></script>
-    <script src="./browser-panel.js?v=20261229ab"></script>
-    <script src="./ux-plus.js?v=20261229ab"></script>
-    <script src="./git-memory.js?v=20261229ab"></script>
-    <script src="./pty-terminal.js?v=20261229ab"></script>
-    <script src="./button-guard.js?v=20261229ab"></script>
-    <script src="./selftest-overlay.js?v=20261229ab"></script>
-    <script src="./orchestrator.js?v=20261229ab"></script>
+    <script src="./tauri-bridge.js?v=20261229ad"></script>
+    <script src="./store.js?v=20261229ad"></script>
+    <script src="./athena-api.js?v=20261229ad"></script>
+    <script src="./keys.js?v=20261229ad"></script>
+    <script src="./completion-engine.js?v=20261229ad"></script>
+    <script src="./harness-guardrails.js?v=20261229ad"></script>
+    <script src="./harness-v2.js?v=20261229ad"></script>
+    <script src="./sandbox-tools.js?v=20261229ad"></script>
+    <script src="./harness-pruner.js?v=20261229ad"></script>
+    <script src="./sse-parser.js?v=20261229ad"></script>
+    <script src="./provider-adapters.js?v=20261229ad"></script>
+    <script src="./provider-discovery.js?v=20261229ad"></script>
+    <script src="./system-prompt-builder.js?v=20261229ad"></script>
+    <script src="./agent-loop.js?v=20261229ad"></script>
+    <script src="./browser-stream.js?v=20261229ad"></script>
+    <script src="./api-registry.js?v=20261229ad"></script>
+    <script src="./api-prompts.js?v=20261229ad"></script>
+    <script src="./api-compaction.js?v=20261229ad"></script>
+    <script src="./api-transport.js?v=20261229ad"></script>
+    <script src="./api-tools.js?v=20261229ad"></script>
+    <script src="./api-agent-relay.js?v=20261229ad"></script>
+    <script src="./api-cascade.js?v=20261229ad"></script>
+    <script src="./api-model-call.js?v=20261229ad"></script>
+    <script src="./api-shim.js?v=20261229ad"></script>
+    <script src="./vendor/hljs/highlight.min.js?v=20261229ad"></script>
+    <script src="./vendor/hljs/languages/powershell.min.js?v=20261229ad"></script>
+    <script src="./file-viewer.js?v=20261229ad"></script>
+    <script src="./agent-working.js?v=20261229ad"></script>
+    <script src="./tool-ui.js?v=20261229ad"></script>
+    <script src="./modals-ui.js?v=20261229ad"></script>
+    <script src="./chat-export.js?v=20261229ad"></script>
+    <script src="./skills-mcp-ui.js?v=20261229ad"></script>
+    <script src="./conversation-store.js?v=20261229ad"></script>
+    <script src="./hud-models.js?v=20261229ad"></script>
+    <script src="./plan-ui.js?v=20261229ad"></script>
+    <script src="./comments-ui.js?v=20261229ad"></script>
+    <script src="./markdown-utils.js?v=20261229ad"></script>
+    <script src="./settings-ui.js?v=20261229ad"></script>
+    <script src="./chat-context-hud.js?v=20261229ad"></script>
+    <script src="./chat-demo.js?v=20261229ad"></script>
+    <script src="./chat-settings-view.js?v=20261229ad"></script>
+    <script src="./chat-markdown.js?v=20261229ad"></script>
+    <script src="./chat-tools-exec.js?v=20261229ad"></script>
+    <script src="./chat-streaming.js?v=20261229ad"></script>
+    <script src="./chat-files-panel.js?v=20261229ad"></script>
+    <script src="./chat-hud-selectors.js?v=20261229ad"></script>
+    <script src="./browser-hud.js?v=20261229ad"></script>
+    <script src="./chat-init.js?v=20261229ad"></script>
+    <script src="./browser-panel.js?v=20261229ad"></script>
+    <script src="./ux-plus.js?v=20261229ad"></script>
+    <script src="./git-memory.js?v=20261229ad"></script>
+    <script src="./pty-terminal.js?v=20261229ad"></script>
+    <script src="./button-guard.js?v=20261229ad"></script>
+    <script src="./selftest-overlay.js?v=20261229ad"></script>
+    <script src="./orchestrator.js?v=20261229ad"></script>
   </div>
 </body>
 </html>
