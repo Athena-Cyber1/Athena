@@ -20,49 +20,12 @@ function copy(source, destination) {
 
 run("sync-design.js");
 run("gen-pages-index.js");
-copy("docs/chat-demo.js", "public/chat-demo.js");
-copy("docs/store.js", "public/store.js");
-copy("docs/athena-api.js", "public/athena-api.js");
-copy("docs/file-viewer.js", "public/file-viewer.js");
-copy("docs/agent-working.js", "public/agent-working.js");
-copy("docs/tool-ui.js", "public/tool-ui.js");
-copy("docs/modals-ui.js", "public/modals-ui.js");
-copy("docs/chat-export.js", "public/chat-export.js");
-copy("docs/skills-mcp-ui.js", "public/skills-mcp-ui.js");
-copy("docs/conversation-store.js", "public/conversation-store.js");
-copy("docs/hud-models.js", "public/hud-models.js");
-copy("docs/browser-panel.js", "public/browser-panel.js");
-copy("docs/browser-stream.js", "public/browser-stream.js");
-copy("docs/harness-guardrails.js", "public/harness-guardrails.js");
-copy("docs/harness-v2.js", "public/harness-v2.js");
-copy("docs/harness-pruner.js", "public/harness-pruner.js");
-copy("docs/sse-parser.js", "public/sse-parser.js");
-copy("docs/provider-adapters.js", "public/provider-adapters.js");
-copy("docs/provider-discovery.js", "public/provider-discovery.js");
-copy("docs/system-prompt-builder.js", "public/system-prompt-builder.js");
-copy("docs/agent-loop.js", "public/agent-loop.js");
-copy("docs/ux-plus.js", "public/ux-plus.js");
-copy("docs/completion-engine.js", "public/completion-engine.js");
-copy("docs/sandbox-tools.js", "public/sandbox-tools.js");
-copy("docs/tauri-bridge.js", "public/tauri-bridge.js");
-copy("docs/git-memory.js", "public/git-memory.js");
-copy("docs/pty-terminal.js", "public/pty-terminal.js");
-copy("docs/button-guard.js", "public/button-guard.js");
-copy("docs/orchestrator.js", "public/orchestrator.js");
-copy("docs/api-registry.js", "public/api-registry.js");
-copy("docs/api-prompts.js", "public/api-prompts.js");
-copy("docs/api-compaction.js", "public/api-compaction.js");
-copy("docs/api-transport.js", "public/api-transport.js");
-copy("docs/api-tools.js", "public/api-tools.js");
-copy("docs/api-agent-relay.js", "public/api-agent-relay.js");
-copy("docs/api-cascade.js", "public/api-cascade.js");
-copy("docs/plan-ui.js", "public/plan-ui.js");
-copy("docs/comments-ui.js", "public/comments-ui.js");
-copy("docs/markdown-utils.js", "public/markdown-utils.js");
-copy("docs/settings-ui.js", "public/settings-ui.js");
-copy("docs/selftest-overlay.js", "public/selftest-overlay.js");
-copy("docs/api-shim.js", "public/api-shim.js");
-copy("docs/keys.js", "public/keys.js"); // v20260928 : sinon localhost sert une vieille clé.
+// Copie automatique de tous les scripts docs/*.js -> public/*.js (plus de liste en dur qui crée des 404).
+for (const entry of fs.readdirSync(path.join(root, "docs"), { withFileTypes: true })) {
+  if (entry.isFile() && entry.name.endsWith(".js")) {
+    copy(`docs/${entry.name}`, `public/${entry.name}`);
+  }
+}
 copy("docs/index.html", "public/_index.html");
 /* v20261008 (fj) : vendor highlight.js. Copie RECURSIVE — le fichier de
    langage (languages/powershell.min.js) est dans un sous-dossier, et une

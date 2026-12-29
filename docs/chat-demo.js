@@ -6648,48 +6648,13 @@ const MAX_TOTAL_API = 1200000;
 const MARQUEUR_COUPURE = '\n\n[… tronqué …]';
 
 function messagesEffectifsPourContexte(convo) {
-  const msgs = (convo && Array.isArray(convo.messages)) ? convo.messages : [];
-  const comp = convo && convo.compaction;
-  if (!comp || !comp.summary || typeof comp.cutIndex !== 'number' || comp.cutIndex <= 0 || comp.cutIndex > msgs.length) {
-    return msgs;
-  }
-  return [{ role: 'assistant', content: String(comp.summary), compacted: true }, ...msgs.slice(comp.cutIndex)];
+  return window.AthenaContextHUD
+    ? window.AthenaContextHUD.messagesEffectifsPourContexte(convo)
+    : ((convo && Array.isArray(convo.messages)) ? convo.messages : []);
 }
 
 function placerMarqueurCompact(convo) {
-  const zone = document.getElementById('msgs');
-  if (!zone) return;
-  zone.querySelectorAll('.msg-compact-marker').forEach((n) => n.remove());
-  const comp = convo && convo.compaction;
-  const msgs = (convo && Array.isArray(convo.messages)) ? convo.messages : [];
-  if (!comp) return;
-  // Position exacte où l'utilisateur a compacté (atIndex = longueur de la convo au clic)
-  const targetIdx = (typeof comp.atIndex === 'number' && comp.atIndex >= 0 && comp.atIndex <= msgs.length)
-    ? comp.atIndex
-    : (typeof comp.cutIndex === 'number' ? comp.cutIndex : -1);
-  if (targetIdx <= 0) return;
-  const el = document.createElement('div');
-  el.className = 'msg-compact-marker';
-  el.setAttribute('role', 'status');
-  el.textContent = 'compact';
-  el.style.cssText = 'text-align:center;font-size:11px;letter-spacing:0.06em;text-transform:lowercase;opacity:0.55;margin:10px auto;padding:2px 10px;border-radius:999px;width:fit-content;border:1px solid currentColor;';
-  // Compter les bulles visuelles (.row) ajoutées APRÈS targetIdx
-  let rowsAfter = 0;
-  let prevRole = '';
-  for (let i = targetIdx; i < msgs.length; i++) {
-    const m = msgs[i];
-    if (!m || m._exec) continue;
-    const role = m.role === 'user' ? 'user' : 'assistant';
-    if (role === 'assistant' && prevRole === 'assistant') continue;
-    rowsAfter++;
-    prevRole = role;
-  }
-  const rows = zone.querySelectorAll(':scope > .row');
-  if (rowsAfter > 0 && rowsAfter < rows.length) {
-    zone.insertBefore(el, rows[rows.length - rowsAfter]);
-  } else if (rows.length > 0) {
-    zone.appendChild(el);
-  }
+  if (window.AthenaContextHUD) window.AthenaContextHUD.placerMarqueurCompact(convo);
 }
 
 function afficherMarqueurCompact() {
@@ -10099,7 +10064,9 @@ function majBadgeContexte() {
     const circ = 56.55; // 2 * Math.PI * 9
     const visRatio = u > 0 ? Math.max(0.06, ratio) : 0;
     ring.setAttribute('stroke-dashoffset', (circ * (1 - visRatio)).toFixed(2));
-    const couleur = pct >= 85 ? '#ef4444' : pct >= 65 ? '#f97316' : pct >= 40 ? '#eab308' : '#3b82f6';
+    const couleur = window.AthenaContextHUD
+      ? window.AthenaContextHUD.couleurJaugeContexte(pct)
+      : (pct >= 85 ? '#ef4444' : pct >= 65 ? '#f97316' : pct >= 40 ? '#eab308' : '#3b82f6');
     ring.setAttribute('stroke', couleur);
   }
   const bouton = document.getElementById('btn-contexte');
