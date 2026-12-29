@@ -120,10 +120,13 @@ run('JS invariants: zéro octet NUL, athena-write, tiroir animé, code mort purg
   assert.strictEqual(chatBuf.includes(0), false, 'octet NUL présent dans chat-demo.js');
   const chatJs = chatBuf.toString('utf8');
   const chatMdJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-markdown.js'), 'utf8');
-  assert.ok(chatJs.includes("basBloc === 'athena-write'"), 'alias athena-write manquant');
-  assert.ok(!chatJs.includes('/api/entrainer'), 'code mort /api/entrainer encore présent');
-  assert.ok((chatJs + chatMdJs).includes('outil-tiroir-inner'), 'tiroir animé .outil-tiroir-inner manquant');
-  assert.ok(chatJs.includes('details.hidden = true;'), 'réflexion non masquée par défaut');
+  const chatStreamJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-streaming.js'), 'utf8');
+  const chatToolsJs = fs.readFileSync(path.join(ROOT, 'docs', 'chat-tools-exec.js'), 'utf8');
+  const allChatJs = chatJs + '\n' + chatMdJs + '\n' + chatStreamJs + '\n' + chatToolsJs;
+  assert.ok(allChatJs.includes("basBloc === 'athena-write'"), 'alias athena-write manquant');
+  assert.ok(!allChatJs.includes('/api/entrainer'), 'code mort /api/entrainer encore présent');
+  assert.ok(allChatJs.includes('outil-tiroir-inner'), 'tiroir animé .outil-tiroir-inner manquant');
+  assert.ok(allChatJs.includes('details.hidden = true;'), 'réflexion non masquée par défaut');
 });
 
 // 7. Git removed & Memory preserved

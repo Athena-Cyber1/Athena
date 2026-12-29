@@ -109,7 +109,7 @@ function charger(reponses) {
     });
   };
   const ctx = dom.getInternalVMContext();
-  for (const mod of ['chat-context-hud.js', 'chat-demo.js', 'chat-settings-view.js', 'chat-markdown.js', 'chat-files-panel.js', 'chat-hud-selectors.js', 'browser-hud.js', 'chat-init.js']) {
+  for (const mod of ['chat-context-hud.js', 'chat-demo.js', 'chat-settings-view.js', 'chat-markdown.js', 'chat-tools-exec.js', 'chat-streaming.js', 'chat-files-panel.js', 'chat-hud-selectors.js', 'browser-hud.js', 'chat-init.js']) {
     vm.runInContext(fs.readFileSync(path.join(REPO, 'docs', mod), 'utf8'), ctx, { filename: mod });
   }
   return { w, cap };

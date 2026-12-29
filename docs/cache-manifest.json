@@ -1,5 +1,5 @@
 {
-  "version": "20261229aa",
+  "version": "20261229ab",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "3ac463e999cbbcc2",
@@ -42,9 +42,11 @@
     "./markdown-utils.js": "aad8c7ee17816d56",
     "./settings-ui.js": "88aba90e8c487e0e",
     "./chat-context-hud.js": "16cc4ac83167fff5",
-    "./chat-demo.js": "c306a0b28b7b900d",
+    "./chat-demo.js": "b7541741c4d0cf0d",
     "./chat-settings-view.js": "301edbe1d266c044",
     "./chat-markdown.js": "27513cb58bb93d17",
+    "./chat-tools-exec.js": "b40a21ffda2e5aef",
+    "./chat-streaming.js": "f8d9a6ca91e4d8ee",
     "./chat-files-panel.js": "11baba7709879d7b",
     "./chat-hud-selectors.js": "2888a09bd877e756",
     "./browser-hud.js": "ed98eba6e2607c23",
