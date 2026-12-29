@@ -12,6 +12,36 @@
     var gestionPauses = deps.gestionPauses;
     var BUDGET_CASCADE = 1800000;
     var POSTS_MAX_TOUR = 120;
+    var CIRCUIT_SEUIL = 3;
+    var CIRCUIT_COOLDOWN_MS = 90000;
+    var circuitsModele = {};
+
+    function noterEchecModele(id, status) {
+      if (!id) return false;
+      var retryable = status === 429 || status === 502 || status === 503 || status === 504 || status === 0;
+      if (!retryable) return false;
+      var rec = circuitsModele[id] || { echecs: 0, jusqua: 0 };
+      rec.echecs += 1;
+      if (rec.echecs >= CIRCUIT_SEUIL) {
+        rec.jusqua = Date.now() + CIRCUIT_COOLDOWN_MS;
+        rec.echecs = 0;
+      }
+      circuitsModele[id] = rec;
+      return rec.jusqua > Date.now();
+    }
+    function noterSuccesModele(id) {
+      if (!id || !circuitsModele[id]) return;
+      delete circuitsModele[id];
+    }
+    function modeleEnCircuitOuvert(id) {
+      var rec = id ? circuitsModele[id] : null;
+      if (!rec || !rec.jusqua) return false;
+      if (rec.jusqua <= Date.now()) { delete circuitsModele[id]; return false; }
+      return true;
+    }
+    function resetCircuits() {
+      circuitsModele = {};
+    }
 
     function bornePour(entry, et) {
       var ef = 'medium';
@@ -73,6 +103,10 @@
       compterPost: compterPost,
       borneRestante: borneRestante,
       errAucuneTentative: errAucuneTentative,
+      noterEchecModele: noterEchecModele,
+      noterSuccesModele: noterSuccesModele,
+      modeleEnCircuitOuvert: modeleEnCircuitOuvert,
+      resetCircuits: resetCircuits,
     };
   }
 

@@ -505,10 +505,43 @@
     return morceaux.length ? morceaux.join('\n\n') : '';
   }
 
+  /**
+   * Parse et valide des tool_calls natifs en structures JSON prêtes à exécuter
+   * sans passer par un round-trip Markdown ```athena-*.
+   * @param {Array<any>} appels
+   * @returns {Array<{ id: string, name: string, ok: boolean, args: any, error?: string }>}
+   */
+  function parserToolCallsStructures(appels) {
+    const out = [];
+    const gr = (typeof window !== 'undefined' && /** @type {any} */ (window).AthenaGuardrails)
+      ? /** @type {any} */ (window).AthenaGuardrails
+      : null;
+    for (let i = 0; i < (appels || []).length; i++) {
+      const a = appels[i];
+      if (!a || !a.name) continue;
+      const name = String(a.name).trim();
+      const id = String(a.id || ('call_' + i));
+      const raw = a.args != null ? a.args : (a.function && a.function.arguments);
+      if (gr && typeof gr.parseAndValidateToolArgs === 'function') {
+        const val = gr.parseAndValidateToolArgs(name, raw);
+        out.push(val.ok ? { id, name, ok: true, args: val.args } : { id, name, ok: false, args: null, error: String(val.error || 'Arguments invalides') });
+      } else {
+        try {
+          const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+          out.push({ id, name, ok: true, args: parsed });
+        } catch (e) {
+          out.push({ id, name, ok: false, args: null, error: 'Arguments JSON invalides : ' + (e && e.message ? e.message : String(e)) });
+        }
+      }
+    }
+    return out;
+  }
+
   const api = {
     OUTILS_SCHEMA,
     accumulerToolCalls,
     formaterToolCallsNatifs,
+    parserToolCallsStructures,
     cloturePour,
     toolCallsVersBlocs,
   };

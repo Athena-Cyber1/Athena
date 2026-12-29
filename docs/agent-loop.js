@@ -142,41 +142,90 @@
 
   /**
    * Exécute les vagues d'outils en préservant l'ordre exact des résultats.
-   * Les lots lecture seule tournent en parallèle via `Promise.allSettled`.
+   * Les lots parallèles respectent `maxConcurrency` (défaut 4) pour éviter de saturer local-agent.
+   * En cas d'échec, retourne un objet structuré `{ ok: false, tool, code, error, retryable }`
+   * au lieu d'un `null` silencieux.
    * @template T, R
    * @param {Array<T & { kind: string }>} items
    * @param {(item: T & { kind: string }, index: number) => Promise<R>} runner
-   * @returns {Promise<Array<R | null>>}
+   * @param {{ maxConcurrency?: number }} [opts]
+   * @returns {Promise<Array<R | { ok: false, tool: string, code: string, error: string, retryable: boolean }>>}
    */
-  async function executeToolBatches(items, runner) {
+  async function executeToolBatches(items, runner, opts) {
+    const maxC = Math.max(1, Math.min(12, (opts && opts.maxConcurrency) || 4));
     const batches = planToolBatches(items);
-    /** @type {Array<R | null>} */
+    /** @type {Array<R | { ok: false, tool: string, code: string, error: string, retryable: boolean }>} */
     const results = [];
     let globalIdx = 0;
+
+    const toErr = (it, err) => ({
+      ok: /** @type {false} */ (false),
+      tool: String((it && it.kind) || 'unknown'),
+      code: 'tool_error',
+      error: String((err && err.message) || err || 'Erreur outil inconnue'),
+      retryable: false,
+    });
 
     for (let b = 0; b < batches.length; b++) {
       const batch = batches[b];
       if (batch.parallel && batch.items.length > 1) {
-        const startIdx = globalIdx;
-        const settled = await Promise.allSettled(
-          batch.items.map((item, offset) => runner(item, startIdx + offset))
-        );
-        globalIdx += batch.items.length;
-        for (let s = 0; s < settled.length; s++) {
-          const entry = settled[s];
-          results.push(entry.status === 'fulfilled' ? entry.value : null);
+        for (let off = 0; off < batch.items.length; off += maxC) {
+          const chunk = batch.items.slice(off, off + maxC);
+          const startIdx = globalIdx;
+          const settled = await Promise.allSettled(
+            chunk.map((item, k) => runner(item, startIdx + k))
+          );
+          globalIdx += chunk.length;
+          for (let s = 0; s < settled.length; s++) {
+            const entry = settled[s];
+            results.push(entry.status === 'fulfilled' ? entry.value : toErr(chunk[s], entry.reason));
+          }
         }
       } else {
         for (let k = 0; k < batch.items.length; k++) {
+          const it = batch.items[k];
           try {
-            results.push(await runner(batch.items[k], globalIdx++));
-          } catch {
-            results.push(null);
+            results.push(await runner(it, globalIdx++));
+          } catch (err) {
+            results.push(toErr(it, err));
           }
         }
       }
     }
     return results;
+  }
+
+  /**
+   * Cache léger FIFO anti-relecture de fichiers inchangés (évite de réinjecter
+   * 4 000+ tokens si le modèle relit le même chemin avec la même empreinte).
+   * @param {number} [maxEntries]
+   */
+  function createReadCache(maxEntries) {
+    const cap = Math.max(8, maxEntries || 64);
+    /** @type {Map<string, string>} */
+    const map = new Map();
+    const norm = (p) => String(p || '').trim().replace(/\\/g, '/').toLowerCase();
+    return {
+      isUnchanged(path, signature) {
+        const k = norm(path);
+        return Boolean(k && signature && map.get(k) === String(signature));
+      },
+      record(path, signature) {
+        const k = norm(path);
+        if (!k || !signature) return;
+        if (map.has(k)) map.delete(k);
+        map.set(k, String(signature));
+        while (map.size > cap) {
+          const oldest = map.keys().next().value;
+          if (oldest !== undefined) map.delete(oldest);
+        }
+      },
+      invalidate(path) {
+        const k = norm(path);
+        if (k) map.delete(k);
+      },
+      clear() { map.clear(); },
+    };
   }
 
   /**
@@ -367,6 +416,7 @@
     isFileMutationTool,
     planToolBatches,
     executeToolBatches,
+    createReadCache,
     detectToolLoop,
     computeAdaptiveTurnBudget,
     evaluateSelfVerifyGate,

@@ -29,6 +29,23 @@
     var saturation = deps.saturation;
     var delaiBackoff = deps.delaiBackoff;
 
+    function diagWarn(ctx, err) {
+      try {
+        if (typeof console !== 'undefined' && console.debug) {
+          console.debug('[athena:api-model-call] ' + ctx + ':', err && err.message ? err.message : err);
+        }
+      } catch (_) {}
+    }
+
+    function enregistrerTelemetrie(rec) {
+      try {
+        if (typeof window === 'undefined') return;
+        var ring = (window.__athenaTelemetry = Array.isArray(window.__athenaTelemetry) ? window.__athenaTelemetry : []);
+        ring.push(rec);
+        if (ring.length > 100) ring.splice(0, ring.length - 100);
+      } catch (_) {}
+    }
+
     function callModel(entry, messages, signal, onDelta, et) {
       var pk = entry.providerKey || entry.provider;
       var p = PROVIDERS[pk];
@@ -57,9 +74,10 @@
           var profTok = (window.AthenaProviderAdapters && typeof window.AthenaProviderAdapters.getModelProfile === 'function')
             ? window.AthenaProviderAdapters.getModelProfile(entry, pk)
             : null;
-          c.max_tokens = (profTok && profTok.maxTokens) ? profTok.maxTokens : 24576;
+          c.max_tokens = (profTok && profTok.maxTokens) ? profTok.maxTokens : 8192;
         }
-        if (pk === 'openrouter' && entry && !entry._effortIgnore && !effortsIgnores[entry.id] && Array.isArray(entry.efforts)) {
+        var estReasoning = Boolean(entry && !entry._effortIgnore && !effortsIgnores[entry.id] && Array.isArray(entry.efforts) && entry.efforts.length > 0);
+        if (pk === 'openrouter' && estReasoning) {
           var eOR = effortNvidia(entry, etReq);
           if (!c.reasoning) c.reasoning = { effort: eOR, exclude: false };
           else if (c.reasoning.enabled !== false && typeof c.reasoning.effort !== 'string') {
@@ -67,7 +85,7 @@
             if (c.reasoning.exclude === undefined) c.reasoning.exclude = false;
           }
         } else if ((pk === 'openai' || pk === 'xai' || pk === 'groq' || pk === 'gemini' || pk === 'cerebras' || pk === 'nvidia')
-            && entry && !entry._effortIgnore && !effortsIgnores[entry.id] && Array.isArray(entry.efforts)) {
+            && estReasoning) {
           if (typeof c.reasoning_effort !== 'string') c.reasoning_effort = effortNvidia(entry, etReq);
         }
         if (window.AthenaProviderAdapters && typeof window.AthenaProviderAdapters.applyPromptCaching === 'function') {
@@ -76,16 +94,21 @@
           c.prompt_cache_key = 'athena:' + String(entry.model || entry.id || 'inconnu');
         }
         if (enFlux && !c.stream_options) c.stream_options = { include_usage: true };
-        delete c.temperature;
+        /* Ne retirer temperature que pour les modèles reasoning (§8.6-4) */
+        if (estReasoning || (c.reasoning && c.reasoning.enabled !== false) || typeof c.reasoning_effort === 'string') {
+          delete c.temperature;
+        }
         if (liste) c.models = liste;
         else c.model = entry.model;
         try {
-          var ms = messages;
+          var ms = (etReq && Array.isArray(etReq._nudgeMessages)) ? etReq._nudgeMessages : messages;
           var der = ms && ms.length ? ms[ms.length - 1] : null;
-          if (der && der.role === 'user' && typeof der.content === 'string' && der.content.indexOf('<consigne>') < 0) {
-            c.messages = ms.slice(0, -1).concat([{ role: 'user', content: der.content + '\n\n' + consigneFin(langueDemande(messages)) }]);
+          if (der && der.role === 'user' && typeof der.content === 'string' && der.content.indexOf('<consigne>') < 0 && !(etReq && etReq._cacheStable)) {
+            c.messages = ms.slice(0, -1).concat([{ role: 'user', content: der.content + '\n\n' + consigneFin(langueDemande(ms)) }]);
+          } else {
+            c.messages = ms;
           }
-        } catch (_) {}
+        } catch (eCons) { diagWarn('consigneFin', eCons); }
         try { entry._corps = c; } catch (_) {}
         ajouterOutilsNatives(entry, c, etReq && etReq._toolsOpts ? etReq._toolsOpts : undefined);
         if (window.AthenaProviderAdapters && typeof window.AthenaProviderAdapters.normalizePayload === 'function') {
@@ -284,11 +307,16 @@
         }
         var tcNatifs = formaterToolCallsNatifs(appelsNT);
         if (tcNatifs.length) { try { entry._toolCalls = tcNatifs; } catch (_) {} }
+        if (typeof window !== 'undefined' && window.AthenaApiTools && typeof window.AthenaApiTools.parserToolCallsStructures === 'function' && appelsNT.length) {
+          try { entry._structuredToolCalls = window.AthenaApiTools.parserToolCallsStructures(appelsNT); } catch (eSt) { diagWarn('structuredToolCalls', eSt); }
+        }
         var blocsNT = toolCallsVersBlocs(appelsNT);
         if (blocsNT) contenu = (contenu ? contenu + '\n\n' : '') + blocsNT;
         var txt = contenu;
         if (!String(txt).trim()) {
-          throw new Error(entry.provider + ' : réponse vide' + (String(pensee).trim() ? ' (raisonnement seul, sans réponse)' : ''));
+          var eVide = new Error(entry.provider + ' : réponse vide' + (String(pensee).trim() ? ' (raisonnement seul, sans réponse)' : ''));
+          if (String(pensee).trim()) eVide.raisonnementSeul = true;
+          throw eVide;
         }
         txt = nettoyageCot(txt);
         if (txt === null) throw new Error(entry.provider + ' : réponse = raisonnement visible (CoT vomi)');
@@ -337,19 +365,45 @@
           body: corpsPour(liste, enFlux, etReq),
         }).then(function (r) {
           if (courseTete) clearTimeout(courseTete);
-          try { entry._ttfb = Date.now() - tRequete; entry._statut = r.status; } catch (_) {}
-          if (enFlux && r.ok && r.body) return lireSSE(r, etReq);
+          var ttft = Date.now() - tRequete;
+          try { entry._ttfb = ttft; entry._statut = r.status; } catch (_) {}
+          if (enFlux && r.ok && r.body) {
+            return lireSSE(r, etReq).then(function (out) {
+              var u = entry._usage || null;
+              enregistrerTelemetrie({
+                ts: Date.now(), provider: pk, model: entry._modeleReel || entry.model || entry.id,
+                promptTok: (u && (u.prompt_tokens || u.input_tokens)) || 0,
+                cachedTok: (u && u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0,
+                ttftMs: ttft, totalMs: Date.now() - tRequete,
+                finishReason: entry._fin || null, ok: true,
+              });
+              return out;
+            });
+          }
           return r.text().then(function (t) {
             if (!r.ok) throw erreurHttp(r, t);
             var d = null;
-            try { d = JSON.parse(t); } catch (_) { d = null; }
+            try { d = JSON.parse(t); } catch (eJson) { diagWarn('jsonParse', eJson); d = null; }
             var txt = nettoyageCot(texteDe(d));
             if (txt === null) throw new Error(entry.provider + ' : réponse = raisonnement visible (CoT vomi)');
             if (!txt || !String(txt).trim()) throw new Error(entry.provider + ' : réponse vide');
+            var uJ = entry._usage || null;
+            enregistrerTelemetrie({
+              ts: Date.now(), provider: pk, model: entry._modeleReel || entry.model || entry.id,
+              promptTok: (uJ && (uJ.prompt_tokens || uJ.input_tokens)) || 0,
+              cachedTok: (uJ && uJ.prompt_tokens_details && uJ.prompt_tokens_details.cached_tokens) || 0,
+              ttftMs: ttft, totalMs: Date.now() - tRequete,
+              finishReason: entry._fin || null, ok: true,
+            });
             return txt;
           });
         }, function (eErr) {
           if (courseTete) clearTimeout(courseTete);
+          enregistrerTelemetrie({
+            ts: Date.now(), provider: pk, model: entry.model || entry.id,
+            promptTok: 0, cachedTok: 0, ttftMs: Date.now() - tRequete, totalMs: Date.now() - tRequete,
+            finishReason: null, ok: false, error: String((eErr && eErr.message) || eErr || '').slice(0, 140),
+          });
           if (teteExpiree && (!signal || !signal.aborted)) {
             throw new Error('timeout ' + delaiTete + ' ms (en-têtes jamais reçus)');
           }
@@ -362,6 +416,13 @@
       function avecRetry(n, liste, etReq) {
         return uneTentative(liste, etReq).catch(function (err) {
           if (err && (err.name === 'AbortError' || err.pasRetry || err.partiel || err.quotidien)) throw err;
+          if (err && err.raisonnementSeul && !(etReq && etReq._nudgeRaisonnement) && !(signal && signal.aborted)) {
+            var nextEt = Object.assign({}, etReq || {}, {
+              _nudgeRaisonnement: true,
+              _nudgeMessages: messages.concat([{ role: 'user', content: 'Produis maintenant directement ta réponse finale ou ton appel d’outil.' }]),
+            });
+            return avecRetry(n + 1, liste, nextEt);
+          }
           if (err && (err.status === 400 || err.status === 422) && entry && !entry._effortIgnore
               && !effortsIgnores[entry.id] && /reasoning|effort/i.test(String(err.message || ''))) {
             entry._effortIgnore = true;
