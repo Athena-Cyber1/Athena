@@ -10235,12 +10235,16 @@ function rendreHudContexte() {
               summary: firstSummary,
               kept: 4,
               reduced: dComp.reduced || 0,
+              tokens_before: dComp.tokens_before || 0,
+              tokens_after: dComp.tokens_after || 0,
               at: Date.now(),
             };
             c.maj = Date.now();
             try { sauverConversations(); } catch (_) {}
             rendreHudContexte();
             majBadgeContexte();
+            btnC.disabled = false;
+            btnC.replaceChildren(icoSvg('minimize'), document.createTextNode('compact'));
             notifier('compact');
           } else {
             notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
