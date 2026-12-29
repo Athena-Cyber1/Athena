@@ -8035,9 +8035,14 @@ async function genererReponse(convo, opts) {
          ici était un bug : il est déclaré plus bas dans le bloc `if`, donc
          TDZ → ReferenceError → la boucle exec ne démarrait jamais (le
          défaut exact « la requête s'arrête après une commande »). */
-      if (r.compaction && r.compaction.summary && Array.isArray(convo.messages) && convo.messages.length > (r.compaction.kept || 6)) {
-        const recKeep = convo.messages.slice(-(r.compaction.kept || 6));
-        convo.messages = [{ role: 'assistant', content: String(r.compaction.summary), compacted: true }, ...recKeep];
+      if (r.compaction && r.compaction.summary && Array.isArray(convo.messages)) {
+        convo.compaction = {
+          summary: String(r.compaction.summary),
+          kept: r.compaction.kept || 6,
+          reduced: r.compaction.reduced || 0,
+          at: Date.now(),
+        };
+        notifier('compact');
       }
       convo.messages.push({ role: 'assistant', content: String(r.reponse || ''), outil: r.outil || null, verification: r.verification || null, rag: r.rag || null, raisonnement: etapesRaisonnement.length ? etapesRaisonnement : null, ...(Array.isArray(r.tool_calls) && r.tool_calls.length ? { tool_calls: r.tool_calls } : {}) });
       convo.maj = Date.now();
@@ -10225,13 +10230,18 @@ function rendreHudContexte() {
           });
           const dComp = await rComp.json().catch(() => null);
           if (rComp.ok && dComp && dComp.ok && Array.isArray(dComp.messages)) {
-            c.messages = dComp.messages;
+            const firstSummary = dComp.messages[0] && dComp.messages[0].compacted ? String(dComp.messages[0].content || '') : '';
+            c.compaction = {
+              summary: firstSummary,
+              kept: 4,
+              reduced: dComp.reduced || 0,
+              at: Date.now(),
+            };
             c.maj = Date.now();
-            try { sauverConversations(); ouvrirConversation(c.id); } catch (_) {}
+            try { sauverConversations(); } catch (_) {}
             rendreHudContexte();
             majBadgeContexte();
-            notifier('Historique compacté (' + dComp.reduced + ' messages résumés · '
-              + fmtTok(dComp.tokens_before || 0) + ' → ' + fmtTok(dComp.tokens_after || 0) + ').');
+            notifier('compact');
           } else {
             notifier((dComp && dComp.erreur) || 'Compaction impossible pour le moment.');
             btnC.disabled = false;

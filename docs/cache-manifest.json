@@ -1,5 +1,5 @@
 {
-  "version": "20261229i",
+  "version": "20261229j",
   "fichiers": {
     "./design/logo.svg": "4a633a28001b1d66",
     "./design/athena-demo.css": "1296e1e3e2ba1989",
@@ -40,7 +40,7 @@
     "./comments-ui.js": "16c3fdb3706a7233",
     "./markdown-utils.js": "aad8c7ee17816d56",
     "./settings-ui.js": "88aba90e8c487e0e",
-    "./chat-demo.js": "fa26b7f9720e4d9a",
+    "./chat-demo.js": "c324a6c3dea6c22c",
     "./browser-panel.js": "f7450ffd893d5533",
     "./ux-plus.js": "4c4728783be9c3ae",
     "./git-memory.js": "b5b6c19fbba87ea4",
