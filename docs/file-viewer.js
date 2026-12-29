@@ -237,7 +237,7 @@
       + 'document.addEventListener("mouseover",function(e){if(!picking)return;clearHl();if(e.target&&e.target.style){hl=e.target;hl.style.outline="2px solid #79c0ff";}},true);'
       + 'document.addEventListener("click",function(e){if(!picking)return;e.preventDefault();e.stopPropagation();picking=false;document.documentElement.style.cursor="";clearHl();var t=e.target;post("athena:preview-pick",{selector:cssPath(t),text:String((t&&t.innerText)||"").trim().slice(0,140)});},true);'
       + '})();'
-      + '<\\/script>';
+      + '<' + '/script>';
 
     async function assemblerHtmlComplet(htmlBrut, cheminHtml) {
       var out = String(htmlBrut || '');
